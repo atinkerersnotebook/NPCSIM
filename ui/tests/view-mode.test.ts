@@ -148,17 +148,22 @@ test("the player view is the default and admin view requires an explicit URL sel
   assert.equal(isAdminView("?other=value&view=admin"), true);
 });
 
-test("three views are addressable without changing the adventure", () => {
+test("all views, including Play adventure, are addressable from every page", () => {
   assert.equal(viewMode(""), "player");
   assert.equal(viewMode("?view=unknown"), "player");
   assert.equal(viewMode("?view=admin"), "admin");
   assert.equal(viewMode("?view=world"), "world");
-  for (const view of ["player", "admin", "world"] as const) {
+  assert.equal(viewMode("?view=play"), "play");
+  assert.equal(viewMode("?view=supply"), "supply");
+  for (const view of ["player", "play", "admin", "world", "supply"] as const) {
     const markup = viewNavigation(view);
     assert.equal((markup.match(/aria-current=/g) ?? []).length, 1);
     assert.ok(markup.includes('href="/"'));
+    assert.ok(markup.includes('href="/?view=play"'));
+    assert.ok(markup.includes("Play adventure"));
     assert.ok(markup.includes('href="/?view=admin"'));
     assert.ok(markup.includes('href="/?view=world"'));
+    assert.ok(markup.includes('href="/?view=supply"'));
   }
 });
 

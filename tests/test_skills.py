@@ -143,6 +143,38 @@ SOLUTIONS = {
 }
 
 
+def test_sealed_vault_verification_marks_reachable_abandoned_prism_recoverable(tmp_path):
+    scenario = Scenario.model_validate(read_json(ROOT / "data" / "scenarios" / "sealed-vault.json"))
+    owner = World(scenario, tmp_path / "world.json", "world", "thief", "thief-session")
+    world = owner.bind("thief", "thief-session")
+    world.act(uuid4().hex, world.revision(), "take", {"target": "lockpicks"})
+    world.act(uuid4().hex, world.revision(), "pick_gallery_lock", {"target": "gallery-lock"})
+    assert all(action["id"] != "unlock" for action in world.actions())
+    world.act(uuid4().hex, world.revision(), "go", {"target": "gallery-door"})
+    world = owner.bind("mage", "mage-session")
+    world.act(uuid4().hex, world.revision(), "go", {"target": "gallery-door"})
+
+    verification = world.evaluate_goal("all_actors_at_exit_location")
+
+    assert verification["status"] == "active"
+    recoverable = verification["evidence"]["recoverable_requirements"]
+    assert {
+        "challenge_id": "dispel_ward", "capable_actors": ["mage"],
+        "missing_items": [{"item_id": "prism", "location_id": "entrance", "reachable_by": ["mage"]}],
+    } in recoverable
+
+
+def test_unlock_action_only_lists_actively_locked_visible_targets(tmp_path):
+    scenario = Scenario.model_validate(read_json(ROOT / "data" / "scenarios" / "two-locked-rooms.json"))
+    world = World(scenario, tmp_path / "world.json", "world", "actor", "actor-session")
+    initial = {action["id"]: action for action in world.actions()}
+    assert "door-one" in initial["unlock"]["targets"]
+
+    world.state.entities["door-one"].locked = False
+    world.state.entities["lock-one"].locked = False
+    assert all(action["id"] != "unlock" for action in world.actions())
+
+
 def team(tmp_path, scenario_id):
     scenario = Scenario.model_validate(read_json(ROOT / "data" / "scenarios" / f"{scenario_id}.json"))
     first = scenario.agents[0]

@@ -50,6 +50,38 @@ class DailyDefeatProxy(TestProxy):
                     evidence_ids=[payload["evidence"][-1]["id"]])]), {}
 
 
+class ImmediateDefeatProxy(TestProxy):
+    async def review_progress(self, model, messages, correlation_id, timeout):
+        payload = json.loads(messages[1]["content"])
+        return DungeonMasterReview(verdict="defeat", findings=[
+            Finding(reason="No progress should be accepted yet.",
+                    evidence_ids=[payload["evidence"][-1]["id"]])]), {}
+
+
+@pytest.mark.asyncio
+async def test_defeat_waits_for_valid_deterministic_objective_step(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    controller.proxy = ImmediateDefeatProxy(controller.proxy, [
+        ("take", {"target": "lockpicks"}),
+        ("pick_gallery_lock", {"target": "gallery-lock"}),
+        ("take", {"target": "trap-kit"}),
+    ])
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "sealed-vault"})
+        await controller.command("step")
+        await controller.command("step")
+        controller.run["dungeon_master"]["last_review_action"] = 0
+        await controller.command("step")
+        assert controller.run["status"] == "paused"
+        assert any(event["kind"] == "dungeon_master_defeat_deferred"
+                   and event["payload"].get("next_step")
+                   for event in controller.events.events)
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
 @pytest.mark.asyncio
 async def test_recoverable_living_day_defers_ai_defeat_without_hiding_the_ruling(configuration):
     data, config = configuration

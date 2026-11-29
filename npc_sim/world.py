@@ -6,8 +6,8 @@ from typing import Any
 
 from jsonschema import ValidationError, validate
 
-from npc_sim.models import Actor, Body, ClockRequest, Entity, ERPState, RPSState, Scenario, SimulationClock, TicTacToeState, VoyageState, WorldState
-from npc_sim import bakery, bbq, equipment, erp, handling, recipes, rps, skills, spells, tic_tac_toe, village, village_conversation, voyage, village_equipment
+from npc_sim.models import Actor, Body, ClockRequest, Entity, ERPState, RPSState, RelicQuestState, Scenario, SimulationClock, TicTacToeState, VoyageState, WorldState
+from npc_sim import bakery, bbq, equipment, erp, handling, recipes, relic_quest, rps, skills, spells, tic_tac_toe, village, village_conversation, voyage, village_equipment
 from npc_sim.storage import read_json
 from npc_sim.world_storage import WorldStorage
 
@@ -43,7 +43,11 @@ class World:
                 bbq=bbq.initial_state(scenario.bbq) if scenario.bbq else None,
                 equipment=village_equipment.initial_world_state(scenario),
                 village=village.initial_state(scenario) if scenario.village else None,
+                relic_quest=RelicQuestState.model_validate(relic_quest.initial_state(self))
+                if scenario.relic_quest else None,
             )
+        if scenario.relic_quest is not None and self.state.relic_quest is None:
+            raise ValueError("Saved relic quest world is missing its persistent quest state")
         if scenario.voyage is not None and self.state.voyage is None:
             raise ValueError("Saved voyage world is missing its persistent voyage state")
         if scenario.rps is not None and self.state.rps is None:
@@ -187,6 +191,48 @@ class World:
                 return False
             entity_id = location
         return False
+
+    def _item_location(self, entity_id: str) -> tuple[str | None, bool]:
+        entity = self.state.entities.get(entity_id)
+        if entity is None or entity.hidden:
+            return None, False
+        exposed = not entity.broken
+        location = entity.location
+        seen: set[str] = set()
+        while location in self.state.entities and location not in seen:
+            seen.add(location)
+            parent = self.state.entities[location]
+            if parent.kind == "location":
+                return location, exposed
+            exposed = exposed and (parent.open is True or parent.broken)
+            location = parent.location
+        return None, exposed
+
+    def _actor_reachable_locations(self, actor_id: str) -> set[str]:
+        actor = self.state.actors.get(actor_id)
+        if actor is None:
+            return set()
+        reachable = {actor.location_id}
+        pending = [actor.location_id]
+        while pending:
+            location = pending.pop()
+            for entity in self.state.entities.values():
+                if entity.kind != "door":
+                    continue
+                if (not set(entity.traversal_capabilities) <= set(actor.body.capabilities)
+                        or handling.passage_reason(actor.body, entity)):
+                    continue
+                if entity.location == location:
+                    destination = entity.destination
+                elif entity.destination == location:
+                    destination = entity.location
+                else:
+                    continue
+                if (destination is not None and destination not in reachable
+                        and not self.unusable_exit(entity) and entity.open is True):
+                    reachable.add(destination)
+                    pending.append(destination)
+        return reachable
 
     def inventory_units_used(self) -> int:
         used = sum(self.state.entities[eid].inventory_units for eid in self.actor.inventory)
@@ -369,8 +415,9 @@ class World:
                     "visible_actors": [
                         {"actor_id": other.actor_id,
                          "capabilities": other.body.capabilities.copy(),
-                         "inventory": [{"id": eid, "name": self.state.entities[eid].name}
-                                       for eid in other.inventory]}
+                         **({"inventory": []} if self.scenario.relic_quest else {
+                             "inventory": [{"id": eid, "name": self.state.entities[eid].name}
+                                           for eid in other.inventory]} )}
                         for other in self.state.actors.values()
                         if other.actor_id != self.actor_id and other.location_id == actor.location_id],
                     "messages": copy.deepcopy(actor.messages),
@@ -385,6 +432,7 @@ class World:
                 **(bakery.observation(self) if self.scenario.bakery else {}),
                 **voyage.observation(self),
                 **skills.observation(self),
+                **relic_quest.observation(self),
                 **rps.observation(self),
                 **tic_tac_toe.observation(self),
                 **erp.observation(self),
@@ -459,7 +507,9 @@ class World:
             elif verb == "go":
                 targets = [eid for eid in visible if self.state.entities[eid].kind == "door"]
             elif verb == "unlock":
-                targets = [eid for eid in visible if self.state.entities[eid].kind in {"door", "lock"}]
+                targets = [eid for eid in visible
+                           if self.state.entities[eid].kind in {"door", "lock"}
+                           and self.lock_for(self.state.entities[eid]).locked is True]
             else:
                 targets = [eid for eid in visible if self.state.entities[eid].open is not None]
             if not targets:
@@ -525,6 +575,7 @@ class World:
         actions.extend(bakery.actions(self))
         actions.extend(voyage.actions(self))
         actions.extend(skills.actions(self))
+        actions.extend(relic_quest.actions(self))
         actions.extend(spells.actions(self))
         actions.extend(rps.actions(self))
         actions.extend(tic_tac_toe.actions(self))
@@ -621,6 +672,8 @@ class World:
             return village.evaluate_goal(self)
         if goal_type == "village_snapshot_completed":
             return village.evaluate_goal(self)
+        if goal_type == "relic_quest_completed":
+            return relic_quest.evaluate_goal(self)
         if goal_type == "all_actors_at_exit_location":
             checks: dict[str, Any] = {}
             team_ready = True
@@ -659,6 +712,30 @@ class World:
                     },
                     "observation_revision": self.revision(),
                 }
+            recoverable: list[dict[str, Any]] = []
+            for challenge in self.scenario.skill_challenges:
+                if challenge.id in self.state.skill_uses:
+                    continue
+                capable = [agent.id for agent in self.scenario.agents
+                           if agent.id in self.state.actors
+                           and challenge.capability in self.state.actors[agent.id].body.capabilities]
+                missing = []
+                for eid in challenge.carried:
+                    holders = [actor_id for actor_id, actor in self.state.actors.items()
+                               if eid in actor.inventory]
+                    if holders:
+                        continue
+                    location, exposed = self._item_location(eid)
+                    reachable_by = [actor_id for actor_id in capable
+                                    if location is not None and location in self._actor_reachable_locations(actor_id)]
+                    if exposed and reachable_by:
+                        missing.append({"item_id": eid, "location_id": location,
+                                        "reachable_by": reachable_by})
+                if capable and missing:
+                    recoverable.append({
+                        "challenge_id": challenge.id, "capable_actors": capable,
+                        "missing_items": missing,
+                    })
             completed_work = all(challenge.id in self.state.skill_uses for challenge in self.scenario.skill_challenges)
             achieved = all(check["status"] == "achieved" for check in checks.values()) and completed_work
             failed = any(check["status"] == "failed" for check in checks.values())
@@ -667,7 +744,8 @@ class World:
                     "evidence": {"agents": checks, **(
                         {"cooperative_work": {challenge.id: self.state.skill_uses.get(challenge.id)
                                               for challenge in self.scenario.skill_challenges}}
-                        if self.scenario.skill_challenges else {})},
+                        if self.scenario.skill_challenges else {}),
+                        **({"recoverable_requirements": recoverable} if recoverable else {})},
                     "observation_revision": self.revision()}
         if goal_type == "bread_batches_served":
             config = self.scenario.bakery
@@ -960,7 +1038,12 @@ class World:
                     other.messages = (other.messages + [message.copy()])[-20:]
             return "APPLIED", "SPOKEN", f'You say: "{args["message"]}"', None
         if action in {challenge.id for challenge in self.scenario.skill_challenges}:
-            return skills.apply(self, action)
+            result = skills.apply(self, action)
+            if result[0] == "APPLIED":
+                relic_quest.record_route_progress(self, action)
+            return result
+        if action in relic_quest.VERBS:
+            return relic_quest.apply(self, action, args)
         if action == "play_rps":
             return rps.apply(self, args["move"])
         if action == "play_tic_tac_toe":
@@ -1006,6 +1089,7 @@ class World:
             self.actor.inventory.remove(target)
             recipient.inventory.append(target)
             entity.location = recipient.actor_id
+            relic_quest.record_loss(self, target)
             return "APPLIED", "GIVEN", f"You give the {entity.name.lower()} to {recipient.actor_id}.", None
         if action in {"take", "drop"} and target in self.state.batches:
             batch = self.state.batches[target]
@@ -1051,6 +1135,9 @@ class World:
             permission = village.permission_reason(self, target)
             if permission:
                 return reject("PERMISSION_REQUIRED", permission)
+            permission = relic_quest.permission_reason(self, target)
+            if permission:
+                return reject("PERMISSION_REQUIRED", permission)
             if entity.plugged_into is not None:
                 return reject("APPLIANCE_CONNECTED", "Switch off and unplug the appliance before carrying it.")
             if not self.in_current_room(target):
@@ -1062,10 +1149,12 @@ class World:
                               f"your body is using {used} of {self.actor.body.capacity} units.")
             entity.location = self.actor.actor_id
             self.actor.inventory.append(target)
+            relic_quest.record_recovery(self, target)
             return "APPLIED", "APPLIED", f"You pick up the {entity.name.lower()}.", None
         elif action == "drop":
             self.actor.inventory.remove(target)
             entity.location = self.actor.location_id
+            relic_quest.record_loss(self, target)
             return "APPLIED", "APPLIED", f"You put down the {entity.name.lower()}.", None
         elif action == "unlock":
             item = args["item"]

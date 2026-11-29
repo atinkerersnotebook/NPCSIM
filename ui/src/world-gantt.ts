@@ -110,6 +110,8 @@ export function timelineEventProjection(event: RunEvent): RunEvent | null {
     : event.kind === "adjudication_context" ? adjudicationContextSchema.parse(event.payload)
     : event.kind === "world_state_context" ? worldStateContextSchema.parse(event.payload)
     : event.kind === "control" ? objectSchema.parse(event.payload)
+    : event.kind === "objective_planning_brief" ? objectSchema.parse(event.payload)
+    : event.kind === "loop_recovery" ? objectSchema.parse(event.payload)
     : event.kind === "dungeon_master_appeal_resolved" ? dungeonAppealSchema.parse(event.payload) : null;
   return payload === null ? null : { ...event, payload };
 }
@@ -134,6 +136,7 @@ export interface GanttScale {
   showConnections?: boolean;
   showUntracked?: boolean;
   showSupervisor?: boolean;
+  orientation?: "horizontal" | "vertical" | "grid";
 }
 interface Position {
   at: number;
@@ -991,6 +994,7 @@ export function worldGanttMarkup(state: State, events: readonly RunEvent[], agen
   const model = buildWorldTimeline(state, events, agents);
   if (!model || !model.rows.length) return "";
   const activity = scale.activity ?? "all";
+  const orientation = scale.orientation ?? "horizontal";
   const cutoff = scale.recent ? Math.max(model.start, model.now - (model.turns ? 20 : 60)) : model.start;
   const chart = { ...model, start: cutoff };
   const trackedByScenario: Record<string, Set<string>> = {
@@ -1019,6 +1023,100 @@ export function worldGanttMarkup(state: State, events: readonly RunEvent[], agen
   const visible = (item: { start: number; end: number }) => item.start === item.end ? item.start >= cutoff : item.end > cutoff;
   const format = (minute: number) => chart.turns ? `Turn ${minute}`
     : chart.village ? villageClockTime(minute) : clockTime(minute * 60);
+  const placeName = (id: string) => state.world?.entities[id]?.name ?? id.replaceAll("-", " ");
+  const orientationButton = (next: "horizontal" | "vertical" | "grid", label: string) =>
+    `<button type="button" class="button subtle" data-timeline-orientation="${next}">${label}</button>`;
+  if (orientation === "grid") {
+    const rows = chart.rows.filter(row => !hiddenRows.has(row.id));
+    const bucket = (value: number) => chart.turns ? Math.floor(value) : Math.floor(value / 5) * 5;
+    const cells = new Map<number, Map<string, GanttSpan[]>>();
+    for (const row of rows) {
+      for (const item of row.spans.filter(item => visible(item) && matches(item))) {
+        const turn = bucket(item.start);
+        const byActor = cells.get(turn) ?? new Map<string, GanttSpan[]>();
+        const items = byActor.get(row.id) ?? [];
+        items.push(item);
+        byActor.set(row.id, items);
+        cells.set(turn, byActor);
+      }
+    }
+    const turns = [...cells.keys()].sort((a, b) => a - b);
+    return `<section class="world-gantt timeline-grid" aria-label="Recorded agent activity timeline">
+      <div class="gantt-heading"><div><span class="eyebrow">RECORDED ACTIVITY</span><h2>World timeline grid</h2></div>
+        <div class="gantt-tools"><p>${escape(format(chart.start))} - ${escape(format(chart.now))} / ${escape(state.run?.status ?? "")}</p>
+          ${orientationButton("horizontal", "Timeline across")}</div></div>
+      ${scale.linkResidents ? `<div class="gantt-filters" aria-label="Timeline filters" role="group">
+        <button type="button" class="button subtle" data-timeline-recent aria-pressed="${Boolean(scale.recent)}">${model.turns ? "Full timeline" : "Last simulated hour"}</button>
+        <button type="button" class="button subtle" data-timeline-untracked aria-pressed="${Boolean(scale.showUntracked)}">${scale.showUntracked ? "Hide untracked" : "Show untracked"}</button>
+        <button type="button" class="button subtle" data-timeline-supervisor aria-pressed="${scale.showSupervisor !== false}">${scale.showSupervisor === false ? "Show Supervisor" : "Hide Supervisor"}</button>
+        <label>Timeline cells <select data-timeline-activity>${([
+          ["all", "All cells"], ["actions", "Other actions"], ["movement", "Walking"], ["route", "Routes"],
+          ["work", "Work"], ["planning", "Daily planning"], ["dialogue", "Dialogue"], ["meals", "Meals"], ["diary", "Diary entries"],
+          ["waiting", "Waiting"], ["sleeping", "Sleeping"], ["free", "Free actions"], ["rejected", "Rejected actions"],
+          ["events", "Events"], ["milestones", "Milestones"]
+        ] as const).map(([value, label]) => `<option value="${value}"${value === activity ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+      </div>` : ""}
+      <p class="gantt-help">NPCs run across the top. Each row is a ${chart.turns ? "turn" : "five-minute time bucket"}; multiple actions in one cell are stacked.</p>
+      <div id="gantt-tooltip" class="gantt-tooltip" role="tooltip" hidden></div>
+      <div class="timeline-grid-scroll"><table class="timeline-grid-table"><thead><tr><th scope="col">${chart.turns ? "Turn" : "Time"}</th>${rows.map(row => `<th scope="col">${escape(row.name)}<small>${escape(row.occupation)}</small></th>`).join("")}</tr></thead><tbody>
+        ${turns.map(turn => `<tr><th scope="row">${escape(chart.turns ? `Turn ${turn}` : format(turn))}</th>${rows.map(row => `<td>${(cells.get(turn)?.get(row.id) ?? []).map(item => {
+          const range = item.start === item.end ? format(item.start) : `${format(item.start)} - ${format(item.end)}`;
+          return `<article tabindex="0" role="img" data-gantt-focus="${escape(`${row.id}:${item.kind}:${item.start}:${item.label}`)}"
+            data-gantt-title="${escape(item.label)}" data-gantt-icon="${escape(activityIcon(item))}" data-gantt-status="${escape(item.status ?? item.kind)}"
+            data-gantt-range="${escape(range)}" data-gantt-place="${escape(item.location ? placeName(item.location) : "")}" data-gantt-model="${escape(item.model ?? "engine")}"
+            data-gantt-prompt="${escape(item.promptFormat ?? "deterministic")}" data-gantt-flags="${escape(item.debugFlags?.join(",") ?? "none")}"
+            data-gantt-detail="${escape(item.detail)}" data-gantt-arguments="${escape(item.arguments ?? "")}" data-gantt-expected="${escape(item.expectedOutcome ?? "")}"
+            data-gantt-subgoal="${escape(item.subgoal ?? "")}" data-gantt-plan="${escape(item.plan?.join("\n") ?? "")}" data-gantt-reasoning="${escape(item.reasoning ?? "")}"
+            data-gantt-agent-name="${escape(row.name)}" class="timeline-grid-cell-card ${item.kind}${item.kind === "rejected" ? " rejected" : ""}">
+            <strong>${escape(activityIcon(item))} ${escape(item.label)}</strong><span>${escape(item.detail)}</span></article>`;
+        }).join("")}</td>`).join("")}</tr>`).join("")}
+        ${turns.length ? "" : '<tr><td colspan="' + (rows.length + 1) + '">No matching activities in this time range.</td></tr>'}
+      </tbody></table></div></section>`;
+  }
+  if (orientation === "vertical") {
+    const entries = chart.rows.filter(row => !hiddenRows.has(row.id)).flatMap(row =>
+      row.spans.filter(item => visible(item) && matches(item)).map(item => ({ row, item })))
+      .sort((a, b) => a.item.start - b.item.start || a.item.end - b.item.end || a.row.name.localeCompare(b.row.name));
+    const milestones = activity === "all" || activity === "milestones" ? chart.milestones
+      .filter(mark => mark.at >= cutoff) : [];
+    return `<section class="world-gantt timeline-vertical" aria-label="Recorded agent activity timeline">
+      <div class="gantt-heading"><div><span class="eyebrow">RECORDED ACTIVITY</span><h2>World timeline</h2></div>
+        <div class="gantt-tools"><p>${escape(format(chart.start))} - ${escape(format(chart.now))} / ${escape(state.run?.status ?? "")}</p>
+          ${orientationButton("grid", "Timeline grid")}
+        </div></div>
+      ${scale.linkResidents ? `<div class="gantt-filters" aria-label="Timeline filters" role="group">
+        <button type="button" class="button subtle" data-timeline-recent aria-pressed="${Boolean(scale.recent)}">${model.turns ? "Full timeline" : "Last simulated hour"}</button>
+        <button type="button" class="button subtle" data-timeline-untracked aria-pressed="${Boolean(scale.showUntracked)}">${scale.showUntracked ? "Hide untracked" : "Show untracked"}</button>
+        <button type="button" class="button subtle" data-timeline-supervisor aria-pressed="${scale.showSupervisor !== false}">${scale.showSupervisor === false ? "Show Supervisor" : "Hide Supervisor"}</button>
+        <label>Timeline cells <select data-timeline-activity>${([
+          ["all", "All cells"], ["actions", "Other actions"], ["movement", "Walking"], ["route", "Routes"],
+          ["work", "Work"], ["planning", "Daily planning"], ["dialogue", "Dialogue"], ["meals", "Meals"], ["diary", "Diary entries"],
+          ["waiting", "Waiting"], ["sleeping", "Sleeping"], ["free", "Free actions"], ["rejected", "Rejected actions"],
+          ["events", "Events"], ["milestones", "Milestones"]
+        ] as const).map(([value, label]) => `<option value="${value}"${value === activity ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+      </div>` : ""}
+      <p class="gantt-help">Entries run from the beginning of the timeline at the top to the latest activity at the bottom. Hover or focus an entry for details.</p>
+      <div id="gantt-tooltip" class="gantt-tooltip" role="tooltip" hidden></div>
+      <div class="timeline-vertical-list">
+        ${entries.map(({ row, item }) => {
+          const range = item.start === item.end ? format(item.start) : `${format(item.start)} - ${format(item.end)}`;
+          const detail = `${row.name}: ${item.label}. ${item.detail}`;
+          return `<article tabindex="0" role="img" aria-label="${escape(detail)}" data-gantt-focus="${escape(`${row.id}:${item.kind}:${item.start}:${item.label}`)}"
+              data-gantt-title="${escape(item.label)}" data-gantt-icon="${escape(activityIcon(item))}" data-gantt-status="${escape(item.status ?? item.kind)}"
+              data-gantt-range="${escape(range)}" data-gantt-place="${escape(item.location ? placeName(item.location) : "")}" data-gantt-model="${escape(item.model ?? "engine")}"
+              data-gantt-prompt="${escape(item.promptFormat ?? "deterministic")}" data-gantt-flags="${escape(item.debugFlags?.join(",") ?? "none")}"
+              data-gantt-detail="${escape(item.detail)}" data-gantt-arguments="${escape(item.arguments ?? "")}" data-gantt-expected="${escape(item.expectedOutcome ?? "")}"
+              data-gantt-subgoal="${escape(item.subgoal ?? "")}" data-gantt-plan="${escape(item.plan?.join("\n") ?? "")}" data-gantt-reasoning="${escape(item.reasoning ?? "")}"
+              data-gantt-agent-name="${escape(row.name)}" class="timeline-vertical-entry ${item.kind}${item.kind === "rejected" ? " rejected" : ""}">
+            <div class="timeline-vertical-time">${escape(range)}</div><div class="timeline-vertical-marker">${escape(activityIcon(item))}</div>
+            <div class="timeline-vertical-body"><strong>${escape(row.name)}</strong><span>${escape(item.label)}</span><p>${escape(item.detail)}</p></div>
+          </article>`;
+        }).join("")}
+        ${milestones.map(mark => `<article class="timeline-vertical-entry milestone"><div class="timeline-vertical-time">${escape(format(mark.at))}</div><div class="timeline-vertical-marker">◆</div><div class="timeline-vertical-body"><strong>Milestone</strong><span>${escape(mark.label)}</span><p>${escape(mark.detail)}</p></div></article>`).join("")}
+        ${entries.length || milestones.length ? "" : '<p class="gantt-help">No matching activities in this time range.</p>'}
+      </div>
+    </section>`;
+  }
   const span = Math.max(chart.turns ? 1 : 10, chart.now - chart.start);
   const zoom = Math.max(1, Math.min(8, scale.zoom ?? 1));
   const roundCount = Math.max(1, Math.ceil(chart.now - chart.start));
@@ -1035,7 +1133,6 @@ export function worldGanttMarkup(state: State, events: readonly RunEvent[], agen
     const index = chart.rows.findIndex(row => row.id === id);
     return index < 0 ? null : top + index * rowHeight + (instant ? 92 : 51);
   };
-  const placeName = (id: string) => state.world?.entities[id]?.name ?? id.replaceAll("-", " ");
   const tooltip = (text: string) => `<title>${escape(text)}</title>`;
   const shorten = (text: string, characters: number) => text.length > characters
     ? `${text.slice(0, Math.max(0, characters - 3)).trimEnd()}...` : text;
@@ -1101,12 +1198,13 @@ export function worldGanttMarkup(state: State, events: readonly RunEvent[], agen
         ${w > 80 ? `<text x="${x(band.start) + w / 2}" y="${y + 16}" text-anchor="middle" class="gantt-place" clip-path="url(#${clip})">${escape(placeName(band.location))}</text>` : ""}</g>`;
     }).join("");
     const spans = row.spans.filter(visible);
-    const durationSpans = spans.filter(item => item.end > item.start)
+    const durationSpans = spans.filter(item => item.end > item.start || item.kind !== "event")
       .sort((a, b) => Number(a.kind !== "route" && a.kind !== "sleep") - Number(b.kind !== "route" && b.kind !== "sleep"));
     const bars = durationSpans.map((item, barIndex) => {
       const left = x(Math.max(cutoff, item.start));
-      const w = x(item.end) - left;
-      const inset = Math.min(10, w / 5);
+      const visualEnd = chart.turns && item.end === item.start ? item.end + 1 : item.end;
+      const w = Math.max(36, x(visualEnd) - left);
+      const inset = Math.min(2, w / 10);
       const tileWidth = w - inset * 2;
       const primaryHeight = row.id.startsWith("__dungeon_master") ? 128 : 64;
       const id = `gantt-clip-${index}-${barIndex}`;
@@ -1153,7 +1251,7 @@ export function worldGanttMarkup(state: State, events: readonly RunEvent[], agen
         ${item.dmComment ? `</g><g tabindex="0" role="img" aria-describedby="gantt-tooltip" data-gantt-focus="${escape(`${row.id}:dm:${item.start}:${item.label}`)}" data-gantt-kind="dm" data-gantt-title="Action Adjudication" data-gantt-icon="⚖" data-gantt-status="${escape(item.dmVerdict ?? "adjudication")}" data-gantt-range="${escape(range)}" data-gantt-place="${escape(location)}" data-gantt-model="${escape(item.dmModel ?? "engine")}" data-gantt-wording-model="${escape(item.dmWordingModel ?? "")}" data-gantt-prompt="${escape(item.dmPromptFormat ?? "deterministic")}" data-gantt-flags="${escape(item.dmDebugFlags?.join(",") || "none")}" data-gantt-detail="${escape(item.dmNarrative || item.dmComment)}" data-gantt-original-detail="${escape(item.dmComment)}" data-gantt-findings="${escape(JSON.stringify(item.dmFindings ?? []))}" data-gantt-agent-name="Supervisor" class="gantt-dm-tile${matches(item) ? "" : " is-filtered-out"}"><rect x="${left + inset}" y="${y + 88}" width="${tileWidth}" height="64" rx="7" class="gantt-dm-box"/>${dmCommentLines.map((line, lineIndex) => `<text x="${left + w / 2}" y="${y + 104 + lineIndex * 15}" text-anchor="middle" class="gantt-dm-text gantt-dm-comment">${escape(line)}</text>`).join("")}` : ""}</g>`;
     }).join("");
     const markers = new Map<number, GanttSpan[]>();
-    for (const item of spans.filter(item => item.end === item.start)) {
+    for (const item of spans.filter(item => item.end === item.start && item.kind === "event")) {
       const list = markers.get(item.start) ?? [];
       list.push(item);
       markers.set(item.start, list);
@@ -1237,6 +1335,8 @@ export function worldGanttMarkup(state: State, events: readonly RunEvent[], agen
     <div class="gantt-heading"><div><span class="eyebrow">RECORDED ACTIVITY</span><h2>World timeline</h2></div>
       <div class="gantt-tools"><p>${escape(format(chart.start))} - ${escape(format(chart.now))} / ${escape(state.run?.status ?? "")}</p>
         <div class="gantt-zoom" role="group" aria-label="Timeline timescale">
+          ${orientationButton("vertical", "Timeline down")}
+          ${orientationButton("grid", "Timeline grid")}
           <button type="button" class="button subtle" data-timeline-export>Export planning JSON</button>
           <button type="button" class="button subtle" data-timeline-zoom="out" aria-label="Zoom out timescale"${zoom <= 1 ? " disabled" : ""}>-</button>
           <output aria-label="Timeline zoom">${Math.round(zoom * 100)}%</output>

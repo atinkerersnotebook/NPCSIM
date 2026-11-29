@@ -50,6 +50,8 @@ export const skillModeSchema = z.enum(["scenario", "npc_only"]);
 export type SkillMode = z.infer<typeof skillModeSchema>;
 export const turnModeSchema = z.enum(["round_robin", "shared_round"]);
 export type TurnMode = z.infer<typeof turnModeSchema>;
+export const decisionModeSchema = z.enum(["hybrid", "deterministic", "llm"]);
+export type DecisionMode = z.infer<typeof decisionModeSchema>;
 export const dungeonMasterConfigSchema = z.strictObject({
   schema_version: z.literal("1.0"), enabled: z.boolean(), name: z.string().min(1),
   identity: z.string(), personality: z.string(),
@@ -579,7 +581,8 @@ export const configSchema = z.object({
     message_relevant_memory: z.boolean().default(false),
     message_aggregate_events: z.boolean().default(false),
     message_perception_delta: z.boolean().default(false),
-    action_context_mode: z.enum(["structured", "both", "narrative"]).default("structured")
+    action_context_mode: z.enum(["structured", "both", "narrative"]).default("structured"),
+    use_memory_tiers: z.boolean().default(false)
   }),
   world: z.object({
     transport: z.enum(["stdio", "streamable_http"]), scenario: z.string(),
@@ -631,6 +634,7 @@ export const runSchema = z.object({
   world_edit_proposals: z.record(z.string(), worldEditProposalSchema).optional(),
   skill_mode: skillModeSchema.optional(),
   turn_mode: turnModeSchema.optional(),
+  decision_mode: decisionModeSchema.optional(),
   dungeon_master: z.object({
     config: dungeonMasterConfigSchema, model_calls: z.number().int().nonnegative(),
     last_review_action: z.number().int().nonnegative()

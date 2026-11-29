@@ -6,7 +6,7 @@ import pytest
 from npc_sim.assessment import Finding
 from npc_sim.dungeon_master import DungeonMasterConfig, DungeonMasterReview, validate_review
 from npc_sim.models import ProxyConfig
-from npc_sim.prompt_context import RECENT_ACTIONS, RECENT_MESSAGES, REVIEW_EVENTS, memory_context, observation_delta, public_proxy_messages, review_context
+from npc_sim.prompt_context import RECENT_ACTIONS, RECENT_MESSAGES, REVIEW_EVENTS, current_memory_context, memory_context, observation_delta, public_proxy_messages, review_context
 from npc_sim.proxy import Proxy
 
 from npc_sim.prompt_codec import encode_prompt_payload
@@ -98,11 +98,13 @@ def test_npc_context_keeps_current_constraints_and_known_facts_but_bounds_short_
     assert len(value["observation"]["village"]["events"]) == RECENT_MESSAGES
     assert value["observation"]["village"]["notices"] == observation["village"]["notices"][-RECENT_MESSAGES:]
     assert value["observation"]["messages"] == observation["messages"][-RECENT_MESSAGES:]
-    assert value["memory"]["recent"] == memory["recent"][-RECENT_ACTIONS:]
-    assert value["memory"]["operator_conversation"] == memory["operator_conversation"][-RECENT_MESSAGES:]
-    assert value["memory"]["previous_attempt_feedback"]["failures"] == memory["previous_attempt_feedback"]["failures"][-3:]
-    for key in ("known_entities", "visited_locations", "discoveries", "plan", "subgoal"):
+    assert value["memory"]["recent"] == memory["recent"][-2:]
+    assert "operator_conversation" not in value["memory"]
+    assert "previous_attempt_feedback" not in value["memory"]
+    for key in ("discoveries", "plan", "subgoal"):
         assert value["memory"][key] == memory[key]
+    for key in ("known_entities", "visited_locations"):
+        assert key not in value["memory"]
     assert "agent_profile" not in value["memory"]
     assert "Do not teleport." in messages[0]["content"]
     assert "team" not in value
@@ -317,6 +319,26 @@ def test_memory_tiers_limit_context_and_escalate_without_mutating_source():
     assert long["memory_scope"] == "long"
     assert "enduring_facts" in long and "operator_conversation" in long
     assert memory == before
+
+
+def test_current_memory_is_default_and_excludes_historical_tiers():
+    memory = {
+        "recent": [{"action_id": f"action-{index}"} for index in range(4)],
+        "known_entities": {"key": {"id": "key"}}, "visited_locations": {"entrance": True},
+        "event_summaries": [{"id": "summary"}], "enduring_facts": ["The lock was closed."],
+        "operator_conversation": [{"question": "Remember stale state"}],
+        "previous_attempt_feedback": {"failures": [{"reason": "Old failure"}]},
+        "typed_plan": ["current-plan"],
+    }
+
+    current = current_memory_context(memory)
+
+    assert current["memory_scope"] == "current"
+    assert [item["action_id"] for item in current["recent"]] == ["action-2", "action-3"]
+    assert current["typed_plan"] == ["current-plan"]
+    for key in ("known_entities", "visited_locations", "event_summaries", "enduring_facts",
+                "operator_conversation", "previous_attempt_feedback"):
+        assert key not in current
 
 
 def test_fact_shorthand_preserves_debt_direction_and_source_without_mutating_memory():

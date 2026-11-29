@@ -20,6 +20,251 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "583130cf79394cfa80e5c548f421b632",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-11-29T11:35:43.041233+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "583130cf79394cfa80e5c548f421b632:57"
+          ]
+        },
+        {
+          "reason": "The final verification indicates the NPC remains in the workshop with no evidence of an exit being created or used.",
+          "evidence_ids": [
+            "583130cf79394cfa80e5c548f421b632:57"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "74f8588764a441f3a1f813bc96e57c68",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-11-29T12:07:58.927258+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "74f8588764a441f3a1f813bc96e57c68:14"
+          ]
+        },
+        {
+          "reason": "The objective to find a way out was not achieved",
+          "evidence_ids": [
+            "74f8588764a441f3a1f813bc96e57c68:14"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "e55e28d056c84412bad5aca54f6dadb1",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-11-29T12:08:36.198920+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "e55e28d056c84412bad5aca54f6dadb1:14"
+          ]
+        },
+        {
+          "reason": "Failed to exit workshop; door remains closed and no exit found",
+          "evidence_ids": [
+            "e55e28d056c84412bad5aca54f6dadb1:14"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "c469514f81e440e4b3f437f052da06b5",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-11-29T12:11:56.246593+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "c469514f81e440e4b3f437f052da06b5:41"
+          ]
+        },
+        {
+          "reason": "Failed to unlock the door despite attempting with available tools",
+          "evidence_ids": [
+            "c469514f81e440e4b3f437f052da06b5:41"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "2450497baa9744e8b83cd093fc0639fd",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-11-29T12:58:35.754715+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "2450497baa9744e8b83cd093fc0639fd:89"
+          ]
+        },
+        {
+          "reason": "The workshop door remains closed and only partially damaged (40/200 health), so it cannot be opened or broken to exit. NPC-001\u2019s food need is at level 100, blocking movement until recovered, preventing any attempt to reach an exit. No other exit path is discovered or accessed.",
+          "evidence_ids": [
+            "2450497baa9744e8b83cd093fc0639fd:61",
+            "2450497baa9744e8b83cd093fc0639fd:86",
+            "2450497baa9744e8b83cd093fc0639fd:89"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "8f21eea354d448998b2f2677a42869bc",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-11-29T13:07:31.472565+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "8f21eea354d448998b2f2677a42869bc:7"
+          ]
+        },
+        {
+          "reason": "The attempt was cancelled before a way out was found; the NPC remains in the workshop with movement blocked by hunger.",
+          "evidence_ids": [
+            "8f21eea354d448998b2f2677a42869bc:7"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "0204e3a475454f5ca432b152926bcff3",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-11-29T13:11:38.198113+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "0204e3a475454f5ca432b152926bcff3:25"
+          ]
+        },
+        {
+          "reason": "NPC\u2019s hunger prevented movement and interaction, so the door remained closed and the NPC never exited the workshop.",
+          "evidence_ids": [
+            "0204e3a475454f5ca432b152926bcff3:22",
+            "0204e3a475454f5ca432b152926bcff3:25"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "7e92fb2894c14e369af9175c5d7e9dc4",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-11-29T13:45:28.301237+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "7e92fb2894c14e369af9175c5d7e9dc4:7"
+          ]
+        },
+        {
+          "reason": "The NPC remains in the workshop with hunger preventing movement and no evidence of exiting the location.",
+          "evidence_ids": [
+            "7e92fb2894c14e369af9175c5d7e9dc4:7"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "e3f418d47ac941e49ebcf6e0ee6f5887",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-11-29T13:47:19.037022+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "e3f418d47ac941e49ebcf6e0ee6f5887:28"
+          ]
+        },
+        {
+          "reason": "The NPC did not find a way out of the workshop; the door remains locked and the NPC\u2019s movement is blocked by hunger, with no evidence of escape or key acquisition.",
+          "evidence_ids": [
+            "e3f418d47ac941e49ebcf6e0ee6f5887:28"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "a4806ef7a0244eb29848f222039776f6",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-11-29T13:48:03.362000+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "a4806ef7a0244eb29848f222039776f6:27"
+          ]
+        },
+        {
+          "reason": "The attempt did not locate or open an exit; the workshop door remained locked and no other exit was discovered.",
+          "evidence_ids": [
+            "a4806ef7a0244eb29848f222039776f6:27"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "c4ad75e5ec1d4cdb9d8414a5fa4805dc",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-11-29T14:04:22.613916+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "c4ad75e5ec1d4cdb9d8414a5fa4805dc:211"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "67fd419978684edf9c10f64b25efb7a3",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-11-29T14:20:07.679035+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "67fd419978684edf9c10f64b25efb7a3:97"
+          ]
+        },
+        {
+          "reason": "The actor remains in the passage with the wooden gate closed, so no exit has been found.",
+          "evidence_ids": [
+            "67fd419978684edf9c10f64b25efb7a3:89",
+            "67fd419978684edf9c10f64b25efb7a3:97"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "2fc4da92f3ac4ac388a0f9a18690cf1a",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-11-29T14:36:48.272723+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "2fc4da92f3ac4ac388a0f9a18690cf1a:7"
+          ]
+        },
+        {
+          "reason": "Objective not achieved; NPC remains in workshop and no exit found",
+          "evidence_ids": [
+            "2fc4da92f3ac4ac388a0f9a18690cf1a:7"
+          ]
+        }
+      ]
     }
   ]
 }

@@ -1322,7 +1322,7 @@ test("timeline panels show recorded decision reasons for both instant and timed 
   assert.equal(spans.find(span => span.label === "search")!.reasoning, "Find the <shovel> in the stable.");
   assert.equal(spans.find(span => span.kind === "travel")!.reasoning, "Visit Bren to ask about the shovel.");
   const markup = worldGanttMarkup(state, projected, monitoredAgents(state));
-  assert.match(markup, /class="gantt-marker[^\"]*"/);
+  assert.doesNotMatch(markup, /class="gantt-marker[^\"]*"[^>]*data-gantt-title="search"/);
   assert.match(markup, /data-gantt-reasoning="Find the &lt;shovel&gt; in the stable\."/);
   assert.match(markup, /data-gantt-reasoning="Visit Bren to ask about the shovel\."/);
   assert.doesNotMatch(markup, /<title>Torvin \/ 08:05 \/ search/);
@@ -1598,6 +1598,9 @@ test("Gantt keeps free and rejected actions instantaneous and clips committed wo
   assert.equal(spans[1].end, spans[1].start);
   assert.equal(spans[2].end, 500);
   assert.ok(spans.every(span => span.end <= 500));
+  const markup = worldGanttMarkup(state, events, monitoredAgents(state));
+  assert.match(markup, /data-gantt-title="read"/);
+  assert.match(markup, /data-gantt-title="village work"/);
 });
 
 test("Gantt includes actual rest, automatic wagon movement, route spans and public milestones", () => {
@@ -2038,6 +2041,26 @@ test("Gantt meal filter highlights eating and greys out all other actions", () =
   assert.ok(markup.includes("is-filtered-out"));
 });
 
+test("world timeline renders a vertical orientation toggle and readable entries", () => {
+  const state = expanded();
+  state.world!.village!.minute = 500;
+  const markup = worldGanttMarkup(state, [], monitoredAgents(state), { orientation: "vertical" });
+  assert.match(markup, /timeline-vertical/);
+  assert.match(markup, /data-timeline-orientation/);
+  assert.match(markup, /Timeline grid/);
+  assert.match(markup, /timeline-vertical-entry/);
+});
+
+test("world timeline grid puts NPCs across columns and turns down rows", () => {
+  const state = expanded();
+  state.world!.village!.minute = 500;
+  const markup = worldGanttMarkup(state, [], monitoredAgents(state), { orientation: "grid" });
+  assert.match(markup, /timeline-grid-table/);
+  assert.match(markup, /<thead><tr><th scope="col">Time<\/th>/);
+  assert.match(markup, /timeline-grid-cell-card/);
+  assert.match(markup, /NPCs run across the top/);
+});
+
 test("Gantt diary cells contain the authored note and diary can be filtered like every cell type", () => {
   const state = expanded();
   state.world!.village!.minute = 510;
@@ -2216,7 +2239,7 @@ test("untimed Gantt counts rejected attempts once, ignores stale runs and unconf
   assert.equal(model.rows[0].spans[0].end, 0);
   assert.ok(model.rows[0].locations.every(band => band.location === "room-one"));
   const markup = worldGanttMarkup(state, events, monitoredAgents(state));
-  assert.ok(markup.includes('class="gantt-marker rejected"'));
+  assert.ok(markup.includes('class="gantt-bar rejected'));
   assert.ok(markup.includes("Turn 1 / open: The door is locked."));
   assert.ok(!markup.includes("Outside"));
 });

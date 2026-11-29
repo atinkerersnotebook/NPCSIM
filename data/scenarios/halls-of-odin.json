@@ -1,0 +1,1339 @@
+{
+  "schema_version": "1.0",
+  "id": "halls-of-odin",
+  "title": "Halls of Odin - The Six Relics",
+  "public_details": "A persistent Norse-inspired court where independent characters work, trade and keep promises while Wren seeks six named relics.",
+  "private_details": "Quest solutions are original to this NPCSIM adaptation. Observer data is never actor input.",
+  "start_location": "guest_quarters",
+  "exit_location": "great_hall",
+  "initial_objective": "Learn the customs of Asgard and discover what Odin expects of a court outsider.",
+  "objective": "Recover and deposit Ofnir, Drapnir, Skornir, Skalir, Felstrong and Grimnir in order, then attend Odin's final recognition hearing. The simulation continues after recognition.",
+  "goal_note_id": "public_quest_board",
+  "opening_narrative": "Day 1, 06:00. Wren wakes in a guest room in Asgard. Six court relics are missing, but only the first public clue is common knowledge. The halls are already waking to independent work and obligations.",
+  "goal_type": "relic_quest_completed",
+  "body": {
+    "description": "A minor deity with two hands, basic travel and court learning.",
+    "capabilities": [
+      "move",
+      "manipulate",
+      "travel",
+      "speech",
+      "law",
+      "judgement",
+      "ward_work",
+      "smithing",
+      "crafting",
+      "tracking",
+      "bargaining",
+      "combat",
+      "diplomacy",
+      "oath_keeping",
+      "mechanism_work"
+    ],
+    "capacity": 3,
+    "max_held_items": 4
+  },
+  "needs": {},
+  "entities": {
+    "great_hall": {
+      "name": "Great Hall",
+      "kind": "location",
+      "description": "Feasts, public announcements and court gatherings."
+    },
+    "odins_chamber": {
+      "name": "Odin's chamber",
+      "kind": "location",
+      "description": "Odin's office and private audience chamber."
+    },
+    "relic_vault": {
+      "name": "Relic vault",
+      "kind": "location",
+      "description": "Six protected stands hold the court's recovered relics."
+    },
+    "guest_quarters": {
+      "name": "Guest quarters",
+      "kind": "location",
+      "description": "Wren's room with a bed and personal chest."
+    },
+    "kitchen": {
+      "name": "Kitchen",
+      "kind": "location",
+      "description": "Food stores and preparation for the court."
+    },
+    "orchard": {
+      "name": "Idun's orchard",
+      "kind": "location",
+      "description": "Apple trees and a small healing-herb store."
+    },
+    "thor_hall": {
+      "name": "Thor's hall",
+      "kind": "location",
+      "description": "Thor's home, training yard and patrol base."
+    },
+    "freyja_garden": {
+      "name": "Freyja's garden",
+      "kind": "location",
+      "description": "A sheltered place for private hospitality and negotiation."
+    },
+    "market": {
+      "name": "Market",
+      "kind": "location",
+      "description": "Trade, a public notice board and order records."
+    },
+    "forge": {
+      "name": "Forge",
+      "kind": "location",
+      "description": "Brokkr and Sindri's workshop."
+    },
+    "loki_corner": {
+      "name": "Loki's corner",
+      "kind": "location",
+      "description": "Loki's usual meeting place, not a home."
+    },
+    "bifrost": {
+      "name": "Bifrost",
+      "kind": "location",
+      "description": "Heimdall's guarded crossing into Midgard."
+    },
+    "midgard_forest": {
+      "name": "Midgard forest",
+      "kind": "location",
+      "description": "Timber, tracks and hunting grounds."
+    },
+    "midgard_farm": {
+      "name": "Midgard farm",
+      "kind": "location",
+      "description": "Grain, livestock and communal provisions."
+    },
+    "ruined_shrine": {
+      "name": "Ruined shrine",
+      "kind": "location",
+      "description": "A forgotten shrine with an ancient locked chest."
+    },
+    "crossroads": {
+      "name": "Crossroads",
+      "kind": "location",
+      "description": "A road junction and exchange for local news."
+    },
+    "hel_gate": {
+      "name": "Hel gate",
+      "kind": "location",
+      "description": "The guarded entry and return point for the dead."
+    },
+    "hel_hall": {
+      "name": "Hel's hall",
+      "kind": "location",
+      "description": "Hel's court and the return register."
+    },
+    "mist_cavern": {
+      "name": "Mist cavern",
+      "kind": "location",
+      "description": "A cold cave holding Hel's locked coffer."
+    },
+    "mountain_pass": {
+      "name": "Mountain pass",
+      "kind": "location",
+      "description": "A dangerous but passable trail to Jotunheim."
+    },
+    "giant_hall": {
+      "name": "Giant hall",
+      "kind": "location",
+      "description": "Thrym's household and trophy store."
+    },
+    "old_quarry": {
+      "name": "Old quarry",
+      "kind": "location",
+      "description": "Stone, ore and a blocked cache tunnel."
+    },
+    "sealed_sanctum": {
+      "name": "Sealed sanctum",
+      "kind": "location",
+      "description": "The final warded relic chamber."
+    },
+    "great_hall-odins_chamber": {
+      "name": "Great Hall to Odin's chamber path",
+      "kind": "door",
+      "description": "A physical route between Great Hall and Odin's chamber. Travel is logged at 2 simulated minutes.",
+      "location": "great_hall",
+      "destination": "odins_chamber",
+      "open": true,
+      "health": null
+    },
+    "odins_chamber-relic_vault": {
+      "name": "Odin's chamber to Relic vault path",
+      "kind": "door",
+      "description": "A physical route between Odin's chamber and Relic vault. Travel is logged at 2 simulated minutes.",
+      "location": "odins_chamber",
+      "destination": "relic_vault",
+      "open": true,
+      "health": null
+    },
+    "great_hall-guest_quarters": {
+      "name": "Great Hall to Guest quarters path",
+      "kind": "door",
+      "description": "A physical route between Great Hall and Guest quarters. Travel is logged at 3 simulated minutes.",
+      "location": "great_hall",
+      "destination": "guest_quarters",
+      "open": true,
+      "health": null
+    },
+    "great_hall-kitchen": {
+      "name": "Great Hall to Kitchen path",
+      "kind": "door",
+      "description": "A physical route between Great Hall and Kitchen. Travel is logged at 2 simulated minutes.",
+      "location": "great_hall",
+      "destination": "kitchen",
+      "open": true,
+      "health": null
+    },
+    "kitchen-orchard": {
+      "name": "Kitchen to Idun's orchard path",
+      "kind": "door",
+      "description": "A physical route between Kitchen and Idun's orchard. Travel is logged at 5 simulated minutes.",
+      "location": "kitchen",
+      "destination": "orchard",
+      "open": true,
+      "health": null
+    },
+    "great_hall-thor_hall": {
+      "name": "Great Hall to Thor's hall path",
+      "kind": "door",
+      "description": "A physical route between Great Hall and Thor's hall. Travel is logged at 5 simulated minutes.",
+      "location": "great_hall",
+      "destination": "thor_hall",
+      "open": true,
+      "health": null
+    },
+    "great_hall-freyja_garden": {
+      "name": "Great Hall to Freyja's garden path",
+      "kind": "door",
+      "description": "A physical route between Great Hall and Freyja's garden. Travel is logged at 5 simulated minutes.",
+      "location": "great_hall",
+      "destination": "freyja_garden",
+      "open": true,
+      "health": null
+    },
+    "great_hall-market": {
+      "name": "Great Hall to Market path",
+      "kind": "door",
+      "description": "A physical route between Great Hall and Market. Travel is logged at 5 simulated minutes.",
+      "location": "great_hall",
+      "destination": "market",
+      "open": true,
+      "health": null
+    },
+    "market-forge": {
+      "name": "Market to Forge path",
+      "kind": "door",
+      "description": "A physical route between Market and Forge. Travel is logged at 3 simulated minutes.",
+      "location": "market",
+      "destination": "forge",
+      "open": true,
+      "health": null
+    },
+    "market-loki_corner": {
+      "name": "Market to Loki's corner path",
+      "kind": "door",
+      "description": "A physical route between Market and Loki's corner. Travel is logged at 3 simulated minutes.",
+      "location": "market",
+      "destination": "loki_corner",
+      "open": true,
+      "health": null
+    },
+    "market-bifrost": {
+      "name": "Market to Bifrost path",
+      "kind": "door",
+      "description": "A physical route between Market and Bifrost. Travel is logged at 8 simulated minutes.",
+      "location": "market",
+      "destination": "bifrost",
+      "open": true,
+      "health": null
+    },
+    "bifrost-midgard_forest": {
+      "name": "Bifrost to Midgard forest path",
+      "kind": "door",
+      "description": "A physical route between Bifrost and Midgard forest. Travel is logged at 10 simulated minutes.",
+      "location": "bifrost",
+      "destination": "midgard_forest",
+      "open": true,
+      "health": null
+    },
+    "midgard_forest-midgard_farm": {
+      "name": "Midgard forest to Midgard farm path",
+      "kind": "door",
+      "description": "A physical route between Midgard forest and Midgard farm. Travel is logged at 8 simulated minutes.",
+      "location": "midgard_forest",
+      "destination": "midgard_farm",
+      "open": true,
+      "health": null
+    },
+    "midgard_forest-ruined_shrine": {
+      "name": "Midgard forest to Ruined shrine path",
+      "kind": "door",
+      "description": "A physical route between Midgard forest and Ruined shrine. Travel is logged at 10 simulated minutes.",
+      "location": "midgard_forest",
+      "destination": "ruined_shrine",
+      "open": true,
+      "health": null
+    },
+    "midgard_farm-crossroads": {
+      "name": "Midgard farm to Crossroads path",
+      "kind": "door",
+      "description": "A physical route between Midgard farm and Crossroads. Travel is logged at 5 simulated minutes.",
+      "location": "midgard_farm",
+      "destination": "crossroads",
+      "open": true,
+      "health": null
+    },
+    "ruined_shrine-crossroads": {
+      "name": "Ruined shrine to Crossroads path",
+      "kind": "door",
+      "description": "A physical route between Ruined shrine and Crossroads. Travel is logged at 7 simulated minutes.",
+      "location": "ruined_shrine",
+      "destination": "crossroads",
+      "open": true,
+      "health": null
+    },
+    "crossroads-hel_gate": {
+      "name": "Crossroads to Hel gate path",
+      "kind": "door",
+      "description": "A physical route between Crossroads and Hel gate. Travel is logged at 15 simulated minutes.",
+      "location": "crossroads",
+      "destination": "hel_gate",
+      "open": true,
+      "health": null
+    },
+    "hel_gate-hel_hall": {
+      "name": "Hel gate to Hel's hall path",
+      "kind": "door",
+      "description": "A physical route between Hel gate and Hel's hall. Travel is logged at 5 simulated minutes.",
+      "location": "hel_gate",
+      "destination": "hel_hall",
+      "open": true,
+      "health": null
+    },
+    "hel_hall-mist_cavern": {
+      "name": "Hel's hall to Mist cavern path",
+      "kind": "door",
+      "description": "A physical route between Hel's hall and Mist cavern. Travel is logged at 8 simulated minutes.",
+      "location": "hel_hall",
+      "destination": "mist_cavern",
+      "open": true,
+      "health": null
+    },
+    "crossroads-mountain_pass": {
+      "name": "Crossroads to Mountain pass path",
+      "kind": "door",
+      "description": "A physical route between Crossroads and Mountain pass. Travel is logged at 15 simulated minutes.",
+      "location": "crossroads",
+      "destination": "mountain_pass",
+      "open": true,
+      "health": null
+    },
+    "mountain_pass-giant_hall": {
+      "name": "Mountain pass to Giant hall path",
+      "kind": "door",
+      "description": "A physical route between Mountain pass and Giant hall. Travel is logged at 10 simulated minutes.",
+      "location": "mountain_pass",
+      "destination": "giant_hall",
+      "open": true,
+      "health": null
+    },
+    "mountain_pass-old_quarry": {
+      "name": "Mountain pass to Old quarry path",
+      "kind": "door",
+      "description": "A physical route between Mountain pass and Old quarry. Travel is logged at 8 simulated minutes.",
+      "location": "mountain_pass",
+      "destination": "old_quarry",
+      "open": true,
+      "health": null
+    },
+    "forge-sealed_sanctum": {
+      "name": "Forge to Sealed sanctum path",
+      "kind": "door",
+      "description": "A physical route between Forge and Sealed sanctum. Travel is logged at 5 simulated minutes.",
+      "location": "forge",
+      "destination": "sealed_sanctum",
+      "open": true,
+      "health": null
+    },
+    "court_relic_ledger": {
+      "name": "Court relic ledger",
+      "kind": "item",
+      "description": "The authoritative six-stage deposit record.",
+      "location": "relic_vault",
+      "takable": false,
+      "inventory_units": 1,
+      "health": null
+    },
+    "oath_tablet": {
+      "name": "Oath tablet",
+      "kind": "item",
+      "description": "A recorded obligation held in the market records.",
+      "location": "market",
+      "takable": true,
+      "inventory_units": 1,
+      "health": null
+    },
+    "shrine_key": {
+      "name": "Shrine key",
+      "kind": "item",
+      "description": "An ordinary key matched to the shrine chest; distinct from Ofnir.",
+      "location": "forge",
+      "takable": true,
+      "inventory_units": 1,
+      "health": null
+    },
+    "hel_coffer_key": {
+      "name": "Hel coffer key",
+      "kind": "item",
+      "description": "An ordinary key for Hel's coffer.",
+      "location": "hel_hall",
+      "takable": true,
+      "inventory_units": 1,
+      "health": null
+    },
+    "giant_chest_key": {
+      "name": "Giant chest key",
+      "kind": "item",
+      "description": "An ordinary key for Thrym's trophy chest.",
+      "location": "giant_hall",
+      "takable": true,
+      "inventory_units": 1,
+      "health": null
+    },
+    "iron_bundle": {
+      "name": "Iron bundle",
+      "kind": "item",
+      "description": "Two units of iron ready for a smithy order.",
+      "location": "midgard_forest",
+      "takable": true,
+      "inventory_units": 2,
+      "health": null
+    },
+    "charcoal_bundle": {
+      "name": "Charcoal bundle",
+      "kind": "item",
+      "description": "One unit of charcoal for a repair.",
+      "location": "forge",
+      "takable": true,
+      "inventory_units": 1,
+      "health": null
+    },
+    "timber_supports": {
+      "name": "Timber supports",
+      "kind": "item",
+      "description": "Two prepared supports for safe quarry work.",
+      "location": "midgard_forest",
+      "takable": true,
+      "inventory_units": 2,
+      "health": null
+    },
+    "fitting_batch": {
+      "name": "Fitting batch",
+      "kind": "item",
+      "description": "A complete iron fitting batch.",
+      "location": "forge",
+      "takable": true,
+      "inventory_units": 1,
+      "health": null
+    },
+    "tool_set": {
+      "name": "Tool set",
+      "kind": "item",
+      "description": "Tools for repair and ward work.",
+      "location": "forge",
+      "takable": true,
+      "inventory_units": 1,
+      "health": null
+    },
+    "ordinary_ring": {
+      "name": "Ordinary ring",
+      "kind": "item",
+      "description": "A plain ring; it is not Drapnir.",
+      "location": "market",
+      "takable": true,
+      "inventory_units": 1,
+      "health": null
+    },
+    "guest_meal": {
+      "name": "Meal portion",
+      "kind": "item",
+      "description": "Wren's initial meal.",
+      "location": "guest_quarters",
+      "takable": true,
+      "inventory_units": 1,
+      "health": null
+    },
+    "water_flask": {
+      "name": "Water flask",
+      "kind": "item",
+      "description": "Wren's initial water flask.",
+      "location": "guest_quarters",
+      "takable": true,
+      "inventory_units": 1,
+      "health": null
+    },
+    "ordinary_knife": {
+      "name": "Ordinary knife",
+      "kind": "item",
+      "description": "A plain self-defence and travel knife.",
+      "location": "guest_quarters",
+      "takable": true,
+      "inventory_units": 1,
+      "health": null
+    },
+    "silver_pouch": {
+      "name": "Silver pouch",
+      "kind": "item",
+      "description": "Six silver coins in a bounded purse.",
+      "location": "guest_quarters",
+      "takable": true,
+      "inventory_units": 1,
+      "health": null
+    },
+    "kitchen_stores": {
+      "name": "Court food stores",
+      "kind": "item",
+      "description": "24 meal portions, 30 grain, 24 water, 12 meat, 12 mead and 12 firewood, physically accounted.",
+      "location": "kitchen",
+      "takable": false,
+      "inventory_units": 1,
+      "health": null
+    },
+    "orchard_stores": {
+      "name": "Orchard stores",
+      "kind": "item",
+      "description": "16 apples and 8 healing herbs in Idun's care.",
+      "location": "orchard",
+      "takable": false,
+      "inventory_units": 1,
+      "health": null
+    },
+    "farm_stores": {
+      "name": "Farm stores",
+      "kind": "item",
+      "description": "24 grain, 16 meat, 24 water and 8 firewood.",
+      "location": "midgard_farm",
+      "takable": false,
+      "inventory_units": 1,
+      "health": null
+    },
+    "shrine_chest": {
+      "name": "Shrine chest",
+      "kind": "container",
+      "description": "An ancient locked chest with a hidden compartment.",
+      "location": "ruined_shrine",
+      "open": false,
+      "health": null,
+      "locked": true,
+      "key_id": "shrine_key"
+    },
+    "hel_coffer": {
+      "name": "Hel's coffer",
+      "kind": "container",
+      "description": "A locked coffer holding an item entrusted to Hel.",
+      "location": "mist_cavern",
+      "open": false,
+      "health": null,
+      "locked": true,
+      "key_id": "hel_coffer_key"
+    },
+    "forge_relic_rack": {
+      "name": "Court relic rack",
+      "kind": "container",
+      "description": "A secure rack containing the damaged court shield.",
+      "location": "forge",
+      "open": false,
+      "health": null
+    },
+    "giant_trophy_chest": {
+      "name": "Giant trophy chest",
+      "kind": "container",
+      "description": "Thrym's locked chest for agreed trophies.",
+      "location": "giant_hall",
+      "open": false,
+      "health": null,
+      "locked": true,
+      "key_id": "giant_chest_key"
+    },
+    "quarry_cache": {
+      "name": "Quarry cache",
+      "kind": "container",
+      "description": "A sealed cache beyond the fallen support.",
+      "location": "old_quarry",
+      "open": false,
+      "health": null
+    },
+    "sanctum_stand": {
+      "name": "Sanctum stand",
+      "kind": "container",
+      "description": "A secured stand beneath Odin's ward.",
+      "location": "sealed_sanctum",
+      "open": false,
+      "health": null
+    },
+    "vault_stand_01": {
+      "name": "Vault stand 1",
+      "kind": "container",
+      "description": "A protected vault stand. Deposited relics cannot be removed through ordinary actions.",
+      "location": "relic_vault",
+      "open": true,
+      "health": null
+    },
+    "vault_stand_02": {
+      "name": "Vault stand 2",
+      "kind": "container",
+      "description": "A protected vault stand. Deposited relics cannot be removed through ordinary actions.",
+      "location": "relic_vault",
+      "open": true,
+      "health": null
+    },
+    "vault_stand_03": {
+      "name": "Vault stand 3",
+      "kind": "container",
+      "description": "A protected vault stand. Deposited relics cannot be removed through ordinary actions.",
+      "location": "relic_vault",
+      "open": true,
+      "health": null
+    },
+    "vault_stand_04": {
+      "name": "Vault stand 4",
+      "kind": "container",
+      "description": "A protected vault stand. Deposited relics cannot be removed through ordinary actions.",
+      "location": "relic_vault",
+      "open": true,
+      "health": null
+    },
+    "vault_stand_05": {
+      "name": "Vault stand 5",
+      "kind": "container",
+      "description": "A protected vault stand. Deposited relics cannot be removed through ordinary actions.",
+      "location": "relic_vault",
+      "open": true,
+      "health": null
+    },
+    "vault_stand_06": {
+      "name": "Vault stand 6",
+      "kind": "container",
+      "description": "A protected vault stand. Deposited relics cannot be removed through ordinary actions.",
+      "location": "relic_vault",
+      "open": true,
+      "health": null
+    },
+    "public_notice_board": {
+      "name": "Public Notice Board",
+      "kind": "container",
+      "description": "A fixed physical record at Market.",
+      "location": "market",
+      "open": true,
+      "health": null,
+      "readable_text": "Only locally read records are transferred as knowledge."
+    },
+    "guest_chest": {
+      "name": "Guest Chest",
+      "kind": "container",
+      "description": "A fixed physical record at Guest quarters.",
+      "location": "guest_quarters",
+      "open": true,
+      "health": null,
+      "readable_text": "Only locally read records are transferred as knowledge."
+    },
+    "market_records": {
+      "name": "Market Records",
+      "kind": "container",
+      "description": "A fixed physical record at Market.",
+      "location": "market",
+      "open": true,
+      "health": null,
+      "readable_text": "Only locally read records are transferred as knowledge."
+    },
+    "return_register": {
+      "name": "Return Register",
+      "kind": "container",
+      "description": "A fixed physical record at Hel's hall.",
+      "location": "hel_hall",
+      "open": true,
+      "health": null,
+      "readable_text": "Only locally read records are transferred as knowledge."
+    },
+    "sanctum_ward": {
+      "name": "Sanctum ward",
+      "kind": "lock",
+      "description": "An active ward protecting the final chamber.",
+      "location": "sanctum_stand",
+      "locked": true,
+      "key_id": "tool_set",
+      "health": null
+    },
+    "relic_ofnir": {
+      "name": "Ofnir, key of the court",
+      "kind": "item",
+      "description": "The unique Ofnir relic. Its identity and custody must be lawfully confirmed.",
+      "location": "shrine_chest",
+      "takable": true,
+      "inventory_units": 1,
+      "health": null
+    },
+    "relic_drapnir": {
+      "name": "Drapnir, ring of the court",
+      "kind": "item",
+      "description": "The unique Drapnir relic. Its identity and custody must be lawfully confirmed.",
+      "location": "hel_coffer",
+      "takable": true,
+      "inventory_units": 1,
+      "health": null
+    },
+    "relic_skornir": {
+      "name": "Skornir, shield of the court",
+      "kind": "item",
+      "description": "The unique Skornir relic. Its identity and custody must be lawfully confirmed.",
+      "location": "forge_relic_rack",
+      "takable": true,
+      "inventory_units": 1,
+      "health": null
+    },
+    "relic_skalir": {
+      "name": "Skalir, sword of the court",
+      "kind": "item",
+      "description": "The unique Skalir relic. Its identity and custody must be lawfully confirmed.",
+      "location": "giant_trophy_chest",
+      "takable": true,
+      "inventory_units": 1,
+      "health": null
+    },
+    "relic_felstrong": {
+      "name": "Felstrong, axe of the court",
+      "kind": "item",
+      "description": "The unique Felstrong relic. Its identity and custody must be lawfully confirmed.",
+      "location": "quarry_cache",
+      "takable": true,
+      "inventory_units": 1,
+      "health": null
+    },
+    "relic_grimnir": {
+      "name": "Grimnir, helmet of the court",
+      "kind": "item",
+      "description": "The unique Grimnir relic. Its identity and custody must be lawfully confirmed.",
+      "location": "sanctum_stand",
+      "takable": true,
+      "inventory_units": 1,
+      "health": null
+    },
+    "q1_primary_record": {
+      "name": "Q1 primary record",
+      "kind": "item",
+      "description": "Odin's recovery authority has been formally recorded.",
+      "location": "ruined_shrine",
+      "health": null,
+      "readable_text": "Odin's recovery authority has been formally recorded."
+    },
+    "q1_alternate_record": {
+      "name": "Q1 alternate record",
+      "kind": "item",
+      "description": "Tyr witnesses the old court claim and authorizes recovery.",
+      "location": "ruined_shrine",
+      "health": null,
+      "readable_text": "Tyr witnesses the old court claim and authorizes recovery."
+    },
+    "q2_primary_record": {
+      "name": "Q2 primary record",
+      "kind": "item",
+      "description": "Hel accepts the missing oath tablet as fulfilment.",
+      "location": "hel_hall",
+      "health": null,
+      "readable_text": "Hel accepts the missing oath tablet as fulfilment."
+    },
+    "q2_alternate_record": {
+      "name": "Q2 alternate record",
+      "kind": "item",
+      "description": "Tyr witnesses an approved return service for Hel.",
+      "location": "hel_hall",
+      "health": null,
+      "readable_text": "Tyr witnesses an approved return service for Hel."
+    },
+    "q3_primary_record": {
+      "name": "Q3 primary record",
+      "kind": "item",
+      "description": "Brokkr repairs and releases the court shield with real materials.",
+      "location": "forge",
+      "health": null,
+      "readable_text": "Brokkr repairs and releases the court shield with real materials."
+    },
+    "q3_alternate_record": {
+      "name": "Q3 alternate record",
+      "kind": "item",
+      "description": "A court-funded service releases the repaired shield.",
+      "location": "forge",
+      "health": null,
+      "readable_text": "A court-funded service releases the repaired shield."
+    },
+    "q4_primary_record": {
+      "name": "Q4 primary record",
+      "kind": "item",
+      "description": "Thrym accepts a replacement fitting agreement for the sword.",
+      "location": "giant_hall",
+      "health": null,
+      "readable_text": "Thrym accepts a replacement fitting agreement for the sword."
+    },
+    "q4_alternate_record": {
+      "name": "Q4 alternate record",
+      "kind": "item",
+      "description": "Tyr witnesses a nonlethal agreed contest for the sword.",
+      "location": "giant_hall",
+      "health": null,
+      "readable_text": "Tyr witnesses a nonlethal agreed contest for the sword."
+    },
+    "q5_primary_record": {
+      "name": "Q5 primary record",
+      "kind": "item",
+      "description": "A safe quarry work order is completed with two timber supports and one fitting batch.",
+      "location": "old_quarry",
+      "health": null,
+      "readable_text": "A safe quarry work order is completed with two timber supports and one fitting batch."
+    },
+    "q5_alternate_record": {
+      "name": "Q5 alternate record",
+      "kind": "item",
+      "description": "Skadi and Sindri complete a validated safe side survey.",
+      "location": "old_quarry",
+      "health": null,
+      "readable_text": "Skadi and Sindri complete a validated safe side survey."
+    },
+    "q6_primary_record": {
+      "name": "Q6 primary record",
+      "kind": "item",
+      "description": "Odin approves a concrete witnessed service and Sindri opens the ward.",
+      "location": "sealed_sanctum",
+      "health": null,
+      "readable_text": "Odin approves a concrete witnessed service and Sindri opens the ward."
+    },
+    "q6_alternate_record": {
+      "name": "Q6 alternate record",
+      "kind": "item",
+      "description": "The court reviews prior committed deeds and authorizes ward passage.",
+      "location": "sealed_sanctum",
+      "health": null,
+      "readable_text": "The court reviews prior committed deeds and authorizes ward passage."
+    },
+    "public_quest_board": {
+      "name": "Public quest board",
+      "kind": "item",
+      "description": "A public notice of court order and current missing relics.",
+      "location": "great_hall",
+      "health": null,
+      "readable_text": "Odin will recognize a court outsider who lawfully recovers and deposits Ofnir, Drapnir, Skornir, Skalir, Felstrong and Grimnir, in that order. Exact clues are held by people and records across the realms."
+    }
+  },
+  "recovery": {},
+  "budgets": {
+    "max_actions": 1000,
+    "max_model_calls": 600,
+    "max_seconds": 7200,
+    "repetition_window": 4
+  },
+  "agents": [
+    {
+      "id": "odin",
+      "role": "Odin, independently pursue judgement-related duties and personal goals. Start at odins_chamber.",
+      "start_location": "odins_chamber",
+      "body": {
+        "description": "Odin's embodied form.",
+        "capabilities": [
+          "move",
+          "manipulate",
+          "speech",
+          "judgement"
+        ],
+        "capacity": 3,
+        "max_held_items": 4
+      }
+    },
+    {
+      "id": "thor",
+      "role": "Thor, independently pursue combat-related duties and personal goals. Start at thor_hall.",
+      "start_location": "thor_hall",
+      "body": {
+        "description": "Thor's embodied form.",
+        "capabilities": [
+          "move",
+          "manipulate",
+          "speech",
+          "combat"
+        ],
+        "capacity": 3,
+        "max_held_items": 4
+      }
+    },
+    {
+      "id": "loki",
+      "role": "Loki, independently pursue bargaining-related duties and personal goals. Start at loki_corner.",
+      "start_location": "loki_corner",
+      "body": {
+        "description": "Loki's embodied form.",
+        "capabilities": [
+          "move",
+          "manipulate",
+          "speech",
+          "bargaining"
+        ],
+        "capacity": 3,
+        "max_held_items": 4
+      }
+    },
+    {
+      "id": "freyja",
+      "role": "Freyja, independently pursue diplomacy-related duties and personal goals. Start at freyja_garden.",
+      "start_location": "freyja_garden",
+      "body": {
+        "description": "Freyja's embodied form.",
+        "capabilities": [
+          "move",
+          "manipulate",
+          "speech",
+          "diplomacy"
+        ],
+        "capacity": 3,
+        "max_held_items": 4
+      }
+    },
+    {
+      "id": "frigg",
+      "role": "Frigg, independently pursue planning-related duties and personal goals. Start at great_hall.",
+      "start_location": "great_hall",
+      "body": {
+        "description": "Frigg's embodied form.",
+        "capabilities": [
+          "move",
+          "manipulate",
+          "speech",
+          "planning"
+        ],
+        "capacity": 3,
+        "max_held_items": 4
+      }
+    },
+    {
+      "id": "heimdall",
+      "role": "Heimdall, independently pursue guarding-related duties and personal goals. Start at bifrost.",
+      "start_location": "bifrost",
+      "body": {
+        "description": "Heimdall's embodied form.",
+        "capabilities": [
+          "move",
+          "manipulate",
+          "speech",
+          "guarding"
+        ],
+        "capacity": 3,
+        "max_held_items": 4
+      }
+    },
+    {
+      "id": "tyr",
+      "role": "Tyr, independently pursue law-related duties and personal goals. Start at thor_hall.",
+      "start_location": "thor_hall",
+      "body": {
+        "description": "Tyr's embodied form.",
+        "capabilities": [
+          "move",
+          "manipulate",
+          "speech",
+          "law"
+        ],
+        "capacity": 3,
+        "max_held_items": 4
+      }
+    },
+    {
+      "id": "idun",
+      "role": "Idun, independently pursue healing-related duties and personal goals. Start at orchard.",
+      "start_location": "orchard",
+      "body": {
+        "description": "Idun's embodied form.",
+        "capabilities": [
+          "move",
+          "manipulate",
+          "speech",
+          "healing"
+        ],
+        "capacity": 3,
+        "max_held_items": 4
+      }
+    },
+    {
+      "id": "bragi",
+      "role": "Bragi, independently pursue lore-related duties and personal goals. Start at great_hall.",
+      "start_location": "great_hall",
+      "body": {
+        "description": "Bragi's embodied form.",
+        "capabilities": [
+          "move",
+          "manipulate",
+          "speech",
+          "lore"
+        ],
+        "capacity": 3,
+        "max_held_items": 4
+      }
+    },
+    {
+      "id": "brokkr",
+      "role": "Brokkr, independently pursue smithing-related duties and personal goals. Start at forge.",
+      "start_location": "forge",
+      "body": {
+        "description": "Brokkr's embodied form.",
+        "capabilities": [
+          "move",
+          "manipulate",
+          "speech",
+          "smithing"
+        ],
+        "capacity": 3,
+        "max_held_items": 4
+      }
+    },
+    {
+      "id": "sindri",
+      "role": "Sindri, independently pursue crafting-related duties and personal goals. Start at forge.",
+      "start_location": "forge",
+      "body": {
+        "description": "Sindri's embodied form.",
+        "capabilities": [
+          "move",
+          "manipulate",
+          "speech",
+          "crafting"
+        ],
+        "capacity": 3,
+        "max_held_items": 4
+      }
+    },
+    {
+      "id": "hel",
+      "role": "Hel, independently pursue oath_keeping-related duties and personal goals. Start at hel_hall.",
+      "start_location": "hel_hall",
+      "body": {
+        "description": "Hel's embodied form.",
+        "capabilities": [
+          "move",
+          "manipulate",
+          "speech",
+          "oath_keeping"
+        ],
+        "capacity": 3,
+        "max_held_items": 4
+      }
+    },
+    {
+      "id": "skadi",
+      "role": "Skadi, independently pursue tracking-related duties and personal goals. Start at mountain_pass.",
+      "start_location": "mountain_pass",
+      "body": {
+        "description": "Skadi's embodied form.",
+        "capabilities": [
+          "move",
+          "manipulate",
+          "speech",
+          "tracking"
+        ],
+        "capacity": 3,
+        "max_held_items": 4
+      }
+    },
+    {
+      "id": "thrym",
+      "role": "Thrym, independently pursue bargaining-related duties and personal goals. Start at giant_hall.",
+      "start_location": "giant_hall",
+      "body": {
+        "description": "Thrym's embodied form.",
+        "capabilities": [
+          "move",
+          "manipulate",
+          "speech",
+          "bargaining"
+        ],
+        "capacity": 3,
+        "max_held_items": 4
+      }
+    },
+    {
+      "id": "wren",
+      "role": "Wren, independently pursue travel-related duties and personal goals. Start at guest_quarters.",
+      "start_location": "guest_quarters",
+      "body": {
+        "description": "Wren's embodied form.",
+        "capabilities": [
+          "move",
+          "manipulate",
+          "speech",
+          "travel"
+        ],
+        "capacity": 3,
+        "max_held_items": 4
+      }
+    }
+  ],
+  "skill_challenges": [
+    {
+      "id": "q1_primary",
+      "description": "Odin's recovery authority has been formally recorded.",
+      "target": "q1_primary_record",
+      "capability": "crafting",
+      "requires": [],
+      "carried": [],
+      "installs": [],
+      "opens": []
+    },
+    {
+      "id": "q1_alternate",
+      "description": "Tyr witnesses the old court claim and authorizes recovery.",
+      "target": "q1_alternate_record",
+      "capability": "law",
+      "requires": [],
+      "carried": [],
+      "installs": [],
+      "opens": []
+    },
+    {
+      "id": "q2_primary",
+      "description": "Hel accepts the missing oath tablet as fulfilment.",
+      "target": "q2_primary_record",
+      "capability": "oath_keeping",
+      "requires": [],
+      "carried": [],
+      "installs": [],
+      "opens": []
+    },
+    {
+      "id": "q2_alternate",
+      "description": "Tyr witnesses an approved return service for Hel.",
+      "target": "q2_alternate_record",
+      "capability": "law",
+      "requires": [],
+      "carried": [],
+      "installs": [],
+      "opens": []
+    },
+    {
+      "id": "q3_primary",
+      "description": "Brokkr repairs and releases the court shield with real materials.",
+      "target": "q3_primary_record",
+      "capability": "smithing",
+      "requires": [],
+      "carried": [],
+      "installs": [],
+      "opens": []
+    },
+    {
+      "id": "q3_alternate",
+      "description": "A court-funded service releases the repaired shield.",
+      "target": "q3_alternate_record",
+      "capability": "diplomacy",
+      "requires": [],
+      "carried": [],
+      "installs": [],
+      "opens": []
+    },
+    {
+      "id": "q4_primary",
+      "description": "Thrym accepts a replacement fitting agreement for the sword.",
+      "target": "q4_primary_record",
+      "capability": "bargaining",
+      "requires": [],
+      "carried": [],
+      "installs": [],
+      "opens": []
+    },
+    {
+      "id": "q4_alternate",
+      "description": "Tyr witnesses a nonlethal agreed contest for the sword.",
+      "target": "q4_alternate_record",
+      "capability": "combat",
+      "requires": [],
+      "carried": [],
+      "installs": [],
+      "opens": []
+    },
+    {
+      "id": "q5_primary",
+      "description": "A safe quarry work order is completed with two timber supports and one fitting batch.",
+      "target": "q5_primary_record",
+      "capability": "crafting",
+      "requires": [],
+      "carried": [],
+      "installs": [],
+      "opens": []
+    },
+    {
+      "id": "q5_alternate",
+      "description": "Skadi and Sindri complete a validated safe side survey.",
+      "target": "q5_alternate_record",
+      "capability": "tracking",
+      "requires": [],
+      "carried": [],
+      "installs": [],
+      "opens": []
+    },
+    {
+      "id": "q6_primary",
+      "description": "Odin approves a concrete witnessed service and Sindri opens the ward.",
+      "target": "q6_primary_record",
+      "capability": "crafting",
+      "requires": [],
+      "carried": [],
+      "installs": [],
+      "opens": []
+    },
+    {
+      "id": "q6_alternate",
+      "description": "The court reviews prior committed deeds and authorizes ward passage.",
+      "target": "q6_alternate_record",
+      "capability": "judgement",
+      "requires": [],
+      "carried": [],
+      "installs": [],
+      "opens": []
+    }
+  ],
+  "relic_quest": {
+    "actor_id": "wren",
+    "ledger_id": "court_relic_ledger",
+    "recognition_location": "odins_chamber",
+    "recognition_witness": "odin",
+    "stages": [
+      {
+        "id": "quest-1",
+        "relic_id": "relic_ofnir",
+        "container_id": "shrine_chest",
+        "vault_stand_id": "vault_stand_01",
+        "routes": [
+          {
+            "id": "q1_primary",
+            "description": "Odin's recovery authority has been formally recorded.",
+            "requires": [
+              "q1_primary"
+            ]
+          },
+          {
+            "id": "q1_alternate",
+            "description": "Tyr witnesses the old court claim and authorizes recovery.",
+            "requires": [
+              "q1_alternate"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "quest-2",
+        "relic_id": "relic_drapnir",
+        "container_id": "hel_coffer",
+        "vault_stand_id": "vault_stand_02",
+        "routes": [
+          {
+            "id": "q2_primary",
+            "description": "Hel accepts the missing oath tablet as fulfilment.",
+            "requires": [
+              "q2_primary"
+            ]
+          },
+          {
+            "id": "q2_alternate",
+            "description": "Tyr witnesses an approved return service for Hel.",
+            "requires": [
+              "q2_alternate"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "quest-3",
+        "relic_id": "relic_skornir",
+        "container_id": "forge_relic_rack",
+        "vault_stand_id": "vault_stand_03",
+        "routes": [
+          {
+            "id": "q3_primary",
+            "description": "Brokkr repairs and releases the court shield with real materials.",
+            "requires": [
+              "q3_primary"
+            ]
+          },
+          {
+            "id": "q3_alternate",
+            "description": "A court-funded service releases the repaired shield.",
+            "requires": [
+              "q3_alternate"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "quest-4",
+        "relic_id": "relic_skalir",
+        "container_id": "giant_trophy_chest",
+        "vault_stand_id": "vault_stand_04",
+        "routes": [
+          {
+            "id": "q4_primary",
+            "description": "Thrym accepts a replacement fitting agreement for the sword.",
+            "requires": [
+              "q4_primary"
+            ]
+          },
+          {
+            "id": "q4_alternate",
+            "description": "Tyr witnesses a nonlethal agreed contest for the sword.",
+            "requires": [
+              "q4_alternate"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "quest-5",
+        "relic_id": "relic_felstrong",
+        "container_id": "quarry_cache",
+        "vault_stand_id": "vault_stand_05",
+        "routes": [
+          {
+            "id": "q5_primary",
+            "description": "A safe quarry work order is completed with two timber supports and one fitting batch.",
+            "requires": [
+              "q5_primary"
+            ]
+          },
+          {
+            "id": "q5_alternate",
+            "description": "Skadi and Sindri complete a validated safe side survey.",
+            "requires": [
+              "q5_alternate"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "quest-6",
+        "relic_id": "relic_grimnir",
+        "container_id": "sanctum_stand",
+        "vault_stand_id": "vault_stand_06",
+        "routes": [
+          {
+            "id": "q6_primary",
+            "description": "Odin approves a concrete witnessed service and Sindri opens the ward.",
+            "requires": [
+              "q6_primary"
+            ]
+          },
+          {
+            "id": "q6_alternate",
+            "description": "The court reviews prior committed deeds and authorizes ward passage.",
+            "requires": [
+              "q6_alternate"
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

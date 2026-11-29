@@ -66,6 +66,36 @@ def test_live_event_projection_keeps_original_details_available(monkeypatch):
     assert client.get("/api/events?compact=true&after=1").json()["events"] == []
 
 
+def test_player_can_take_an_authoritative_action_without_model_decision(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    data = tmp_path / "data"
+    shutil.copytree(ROOT / "data" / "scenarios", data / "scenarios")
+    shutil.copy(ROOT / "data" / "config.json", data / "config.json")
+    monkeypatch.setattr(application, "DATA", data)
+    monkeypatch.setattr(application.Controller, "_describe_world_state", AsyncMock())
+    with TestClient(application.app) as client:
+        initial = client.post("/api/control/start", json={"scenario_id": "escape-room"}).json()
+        actor_id = initial["run"]["actor_id"]
+        payload = {
+            "run_id": initial["run"]["id"], "actor_id": actor_id,
+            "action_id": "look", "arguments": {}, "command": "look",
+        }
+        response = client.post("/api/adventure/action", json=payload)
+
+        assert response.status_code == 200
+        played = response.json()
+        assert played["run"]["status"] == "paused"
+        assert played["run"]["actions"] == 1
+        assert played["observation"]["self"]["actor_id"] == actor_id
+        events = client.get("/api/events").json()["events"]
+        kinds = [event["kind"] for event in events]
+        assert kinds.index("action_request") < kinds.index("action_result") < kinds.index("verification")
+        assert events[-1]["kind"] == "control"
+        stale = {**payload, "run_id": "0" * 32}
+        assert client.post("/api/adventure/action", json=stale).status_code == 409
+
+
 def test_recorded_story_pages_and_resumable_backfill(tmp_path, monkeypatch):
     from npc_sim.storage import StoryStore, write_json
     from types import SimpleNamespace

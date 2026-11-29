@@ -248,6 +248,7 @@ export function startWorldMonitor(app: HTMLDivElement): void {
   let showSupervisor = true;
   let activity: GanttActivity = "all";
   let showConnections = true;
+  let timelineOrientation: "horizontal" | "vertical" | "grid" = "horizontal";
   let resetTimelineScroll = false;
   const playbackHost = document.createElement("div");
   const playback = mountScenarioPlayback(playbackHost, {
@@ -338,7 +339,7 @@ export function startWorldMonitor(app: HTMLDivElement): void {
     const timelineEvents = [...events.values()]
       .filter(event => !playback.active || event.sequence <= state!.event_count);
     const markup = worldMonitorMarkup(state, historyReady ? timelineEvents : [],
-      { zoom, viewportWidth, recent, activity, showConnections, showUntracked, showSupervisor },
+      { zoom, viewportWidth, recent, activity, showConnections, showUntracked, showSupervisor, orientation: timelineOrientation },
       { zoom: mapViews["monitor-map"].zoom, selectedActorId, dialogue, now }, historyReady, mapViews["monitor-scene"].zoom);
     clearTimeout(bubbleTimer);
     const expiries = dialogue.active(now).map(line => line.expiresAt);
@@ -411,7 +412,7 @@ export function startWorldMonitor(app: HTMLDivElement): void {
         const target = focused ? [...scroll.querySelectorAll<SVGElement>("[data-gantt-focus]")]
           .find(element => element.getAttribute("data-gantt-focus") === focused) : undefined;
         (target ?? scroll).focus({ preventScroll: true });
-        if (target?.matches(".gantt-bar, .gantt-marker, .gantt-dm-tile")) showGanttTooltip(target);
+        if (target?.matches(".gantt-bar, .gantt-marker, .gantt-dm-tile, .timeline-vertical-entry[data-gantt-focus], .timeline-grid-cell-card[data-gantt-focus]")) showGanttTooltip(target);
       }
       if (zoomFocus) {
         const button = content.querySelector<HTMLButtonElement>(`[data-timeline-zoom="${zoomFocus}"]`);
@@ -419,7 +420,7 @@ export function startWorldMonitor(app: HTMLDivElement): void {
           ?.focus({ preventScroll: true });
       }
       if (pointerPosition) {
-        const hovered = document.elementFromPoint(pointerPosition.x, pointerPosition.y)?.closest(".gantt-bar, .gantt-marker, .gantt-dm-tile");
+        const hovered = document.elementFromPoint(pointerPosition.x, pointerPosition.y)?.closest(".gantt-bar, .gantt-marker, .gantt-dm-tile, .timeline-vertical-entry[data-gantt-focus], .timeline-grid-cell-card[data-gantt-focus]");
         if (hovered) showGanttTooltip(hovered);
       }
       resetTimelineScroll = false;
@@ -619,7 +620,7 @@ export function startWorldMonitor(app: HTMLDivElement): void {
   };
   content.addEventListener("pointerover", event => {
     if (event.target instanceof Element) {
-      const bar = event.target.closest(".gantt-bar, .gantt-marker, .gantt-dm-tile");
+      const bar = event.target.closest(".gantt-bar, .gantt-marker, .gantt-dm-tile, .timeline-vertical-entry[data-gantt-focus], .timeline-grid-cell-card[data-gantt-focus]");
       if (bar) {
         pointerPosition = { x: event.clientX, y: event.clientY };
         showGanttTooltip(bar);
@@ -649,22 +650,22 @@ export function startWorldMonitor(app: HTMLDivElement): void {
       event.target.scrollTo(sceneDrag.left + sceneDrag.x - event.clientX, sceneDrag.top + sceneDrag.y - event.clientY);
       return;
     }
-    pointerPosition = event.target instanceof Element && event.target.closest(".gantt-bar, .gantt-marker")
+    pointerPosition = event.target instanceof Element && event.target.closest(".gantt-bar, .gantt-marker, .timeline-vertical-entry[data-gantt-focus], .timeline-grid-cell-card[data-gantt-focus]")
       ? { x: event.clientX, y: event.clientY } : null;
   });
   content.addEventListener("pointerout", event => {
     if (!(event.target instanceof Element)) return;
-    const bar = event.target.closest(".gantt-bar, .gantt-marker");
+    const bar = event.target.closest(".gantt-bar, .gantt-marker, .timeline-vertical-entry[data-gantt-focus], .timeline-grid-cell-card[data-gantt-focus]");
     if (bar && !(event.relatedTarget instanceof Element && bar.contains(event.relatedTarget))) {
       pointerPosition = null;
       hideGanttTooltip();
     }
   });
   content.addEventListener("focusin", event => {
-    if (event.target instanceof Element && event.target.matches(".gantt-bar, .gantt-marker, .gantt-dm-tile")) showGanttTooltip(event.target);
+    if (event.target instanceof Element && event.target.matches(".gantt-bar, .gantt-marker, .gantt-dm-tile, .timeline-vertical-entry[data-gantt-focus], .timeline-grid-cell-card[data-gantt-focus]")) showGanttTooltip(event.target);
   });
   content.addEventListener("focusout", event => {
-    if (event.target instanceof Element && event.target.matches(".gantt-bar, .gantt-marker, .gantt-dm-tile")) hideGanttTooltip();
+    if (event.target instanceof Element && event.target.matches(".gantt-bar, .gantt-marker, .gantt-dm-tile, .timeline-vertical-entry[data-gantt-focus], .timeline-grid-cell-card[data-gantt-focus]")) hideGanttTooltip();
   });
   content.addEventListener("scroll", hideGanttTooltip, true);
   content.addEventListener("keydown", event => {
@@ -719,6 +720,14 @@ export function startWorldMonitor(app: HTMLDivElement): void {
     if (event.target.closest("[data-timeline-connections]")) {
       showConnections = !showConnections;
       selectedGanttLink = undefined;
+      schedule();
+      return;
+    }
+    const orientation = event.target.closest<HTMLButtonElement>("[data-timeline-orientation]");
+    if (orientation) {
+      const value = orientation.dataset.timelineOrientation;
+      if (value === "horizontal" || value === "vertical" || value === "grid") timelineOrientation = value;
+      resetTimelineScroll = true;
       schedule();
       return;
     }

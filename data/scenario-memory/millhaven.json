@@ -20,6 +20,26 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "ab803f2d02dc43d8957ef0b3e6a03bd1",
+      "objective": "Help Millhaven recover: ask Torvin to retrieve the borrowed shovel, receive it at your agreed meeting place, then arrange a real well-digging crew behind Elsie's tavern. When the mill drive fails at 14:00, ask Hobb to repair it with Mara and let the grain-to-flour-to-bread trade resume. Use village_ask, village_request, village_tell and village_wait to cooperate with the residents. Drop supplies at the crew's location; tell them only locations you actually know. Task progress is verified by the engine, never by dialogue.",
+      "recorded_at": "2026-11-28T13:02:42.402314+00:00",
+      "findings": [
+        {
+          "reason": "Village recovery requires real delivery, cooperative work, repair and resumed bread trade.",
+          "evidence_ids": [
+            "ab803f2d02dc43d8957ef0b3e6a03bd1:7"
+          ]
+        },
+        {
+          "reason": "The attempt was cancelled/replaced, and final verification confirms all required checks (shovel_delivered, well_dug, mill_repaired, bread_supply_resumed) failed.",
+          "evidence_ids": [
+            "ab803f2d02dc43d8957ef0b3e6a03bd1:4",
+            "ab803f2d02dc43d8957ef0b3e6a03bd1:7"
+          ]
+        }
+      ]
     }
   ]
 }

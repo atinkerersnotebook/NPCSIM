@@ -639,6 +639,44 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "ecc954543a864615af04dc66b84b8d32",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-11-29T14:38:20.434920+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "ecc954543a864615af04dc66b84b8d32:45"
+          ]
+        },
+        {
+          "reason": "The NPC did not leave the room; the final observation and verification show the actor remaining in the room after unlocking the door.",
+          "evidence_ids": [
+            "ecc954543a864615af04dc66b84b8d32:45"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "652f8ce53a02418d8cb3e4599a7a0984",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-11-29T14:39:11.308028+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "652f8ce53a02418d8cb3e4599a7a0984:33"
+          ]
+        },
+        {
+          "reason": "The actor remained in the room; the objective to leave the room was not achieved.",
+          "evidence_ids": [
+            "652f8ce53a02418d8cb3e4599a7a0984:33"
+          ]
+        }
+      ]
     }
   ]
 }

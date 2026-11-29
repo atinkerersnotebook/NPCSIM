@@ -38,6 +38,7 @@ class Body(StrictModel):
 
 SkillMode = Literal["scenario", "npc_only"]
 TurnMode = Literal["round_robin", "shared_round"]
+DecisionMode = Literal["hybrid", "deterministic", "llm"]
 
 
 class AgentProfile(StrictModel):
@@ -226,6 +227,28 @@ class SkillChallenge(StrictModel):
     carried: list[str] = Field(default_factory=list)
     installs: list[str] = Field(default_factory=list)
     opens: list[str] = Field(default_factory=list)
+
+
+class RelicQuestRoute(StrictModel):
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    description: str = Field(min_length=1)
+    requires: list[str] = Field(min_length=1)
+
+
+class RelicQuestStage(StrictModel):
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    relic_id: str = Field(min_length=1)
+    container_id: str = Field(min_length=1)
+    vault_stand_id: str = Field(min_length=1)
+    routes: list[RelicQuestRoute] = Field(min_length=1)
+
+
+class RelicQuestConfig(StrictModel):
+    actor_id: str = Field(min_length=1)
+    ledger_id: str = Field(min_length=1)
+    recognition_location: str = Field(min_length=1)
+    recognition_witness: str = Field(min_length=1)
+    stages: list[RelicQuestStage] = Field(min_length=1, max_length=12)
 
 
 class DigSite(StrictModel):
@@ -1321,7 +1344,7 @@ class Scenario(StrictModel):
     initial_objective: str | None = None
     goal_note_id: str | None = None
     opening_narrative: str | None = None
-    goal_type: Literal["actor_outside_start_location", "actor_at_exit_location", "all_actors_at_exit_location", "entity_prepared", "bread_batches_served", "treasures_returned", "rps_match_completed", "tic_tac_toe_completed", "erp_invoice_released", "bbq_temperature_controlled", "village_restored", "village_snapshot_completed"]
+    goal_type: Literal["actor_outside_start_location", "actor_at_exit_location", "all_actors_at_exit_location", "entity_prepared", "bread_batches_served", "treasures_returned", "rps_match_completed", "tic_tac_toe_completed", "erp_invoice_released", "bbq_temperature_controlled", "village_restored", "village_snapshot_completed", "relic_quest_completed"]
     goal_entity_id: str | None = None
     goal_location_id: str | None = None
     failure_outputs: dict[str, str] = Field(default_factory=dict)
@@ -1341,9 +1364,10 @@ class Scenario(StrictModel):
     village: VillageConfig | None = None
     equipment: VillageEquipmentConfig | None = None
     budgets: Budgets | None = None
-    agents: list[ScenarioAgent] = Field(default_factory=list, max_length=12)
+    agents: list[ScenarioAgent] = Field(default_factory=list, max_length=24)
     skill_mode: SkillMode = "scenario"
     skill_challenges: list[SkillChallenge] = Field(default_factory=list)
+    relic_quest: RelicQuestConfig | None = None
 
     @property
     def resolved_public_details(self) -> str:
@@ -1366,8 +1390,8 @@ class Scenario(StrictModel):
         if self.start_location not in self.entities or self.exit_location not in self.entities:
             raise ValueError("Scenario locations must exist")
         ids = [agent.id for agent in self.agents]
-        if len(ids) > 3 and not (self.village and self.village.ai_controlled):
-            raise ValueError("Ordinary scenarios support at most 3 agents; AI villages support up to 12")
+        if len(ids) > 3 and not (self.village and self.village.ai_controlled) and self.relic_quest is None:
+            raise ValueError("Ordinary scenarios support at most 3 agents unless configured for an autonomous relic quest")
         if len(ids) != len(set(ids)) or set(ids) & self.entities.keys():
             raise ValueError("Agent IDs must be unique and distinct from entity IDs")
         for agent in self.agents:
@@ -1379,6 +1403,8 @@ class Scenario(StrictModel):
         if self.goal_type == "village_snapshot_completed" and (self.village is None
                 or not self.village.ai_controlled or self.village.snapshot is None):
             raise ValueError("Snapshot goals require an AI-controlled village with snapshot criteria")
+        if (self.goal_type == "relic_quest_completed") != (self.relic_quest is not None):
+            raise ValueError("Relic quest goals and configuration must be selected together")
         if self.goal_note_id is not None:
             note = self.entities.get(self.goal_note_id)
             if (note is None or not note.readable_text or not note.readable_text.strip()
@@ -1437,6 +1463,31 @@ class Scenario(StrictModel):
             if any(eid not in self.entities or self.entities[eid].kind not in {"door", "container"}
                    or self.entities[eid].open is None for eid in challenge.opens):
                 raise ValueError("Skill effects must open existing doors or containers")
+        if self.relic_quest is not None:
+            quest = self.relic_quest
+            if quest.actor_id not in ids or quest.recognition_witness not in ids:
+                raise ValueError("Relic quests require declared quest and witness actors")
+            if quest.ledger_id not in self.entities:
+                raise ValueError("Relic quest ledger must be an existing entity")
+            if quest.recognition_location not in self.entities or self.entities[quest.recognition_location].kind != "location":
+                raise ValueError("Relic recognition location must be an existing location")
+            stage_ids = [stage.id for stage in quest.stages]
+            relics = [stage.relic_id for stage in quest.stages]
+            stands = [stage.vault_stand_id for stage in quest.stages]
+            if (len(stage_ids) != len(set(stage_ids)) or len(relics) != len(set(relics))
+                    or len(stands) != len(set(stands))):
+                raise ValueError("Relic quest stage, relic and stand IDs must be unique")
+            for stage in quest.stages:
+                if (stage.relic_id not in self.entities or not self.entities[stage.relic_id].takable
+                        or stage.container_id not in self.entities or stage.vault_stand_id not in self.entities):
+                    raise ValueError("Relic quest stages require an existing portable relic, container and vault stand")
+                if self.entities[stage.relic_id].location != stage.container_id:
+                    raise ValueError("A relic must begin inside its configured container")
+                route_ids = [route.id for route in stage.routes]
+                if len(route_ids) != len(set(route_ids)):
+                    raise ValueError("Relic quest route IDs must be unique within each stage")
+                if any(not set(route.requires) <= challenge_ids for route in stage.routes):
+                    raise ValueError("Relic quest routes must reference existing skill challenges")
         pending = set(challenge_ids)
         while pending:
             ready = {challenge.id for challenge in self.skill_challenges
@@ -1709,6 +1760,14 @@ class Actor(StrictModel):
     discovered_entities: list[str] = Field(default_factory=list)
 
 
+class RelicQuestState(StrictModel):
+    active_stage: int = Field(default=0, ge=0)
+    stages: list[Literal["locked", "available", "in_progress", "recovered", "deposited"]]
+    rank: int = Field(default=0, ge=0)
+    recognized: bool = False
+    milestones: list[dict[str, Any]] = Field(default_factory=list)
+
+
 class SecondaryCondition(StrictModel):
     kind: Literal["discovered", "carrying", "at_location", "item_at", "opened", "unlocked", "read"]
     target: str = Field(min_length=1)
@@ -1772,6 +1831,7 @@ class WorldState(StrictModel):
     bbq: BBQState | None = None
     equipment: VillageEquipmentState | None = None
     village: VillageState | None = None
+    relic_quest: RelicQuestState | None = None
 
 
 class ProxyConfig(StrictModel):
@@ -1809,6 +1869,7 @@ class ProxyConfig(StrictModel):
     reasoning_message_perception_delta: bool | None = None
     evaluation_message_perception_delta: bool | None = None
     action_context_mode: Literal["structured", "both", "narrative"] = "structured"
+    use_memory_tiers: bool = False
 
     def model_for(self, task: Literal["text_generation", "decision", "reasoning", "evaluation"]) -> str | None:
         return {
@@ -1869,7 +1930,17 @@ class StartRequest(StrictModel):
     agent_assignments: dict[str, str] | None = None
     skill_mode: SkillMode | None = None
     turn_mode: TurnMode | None = None
+    decision_mode: DecisionMode = "hybrid"
     generation_save_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    player_controlled: bool = False
+
+
+class PlayerActionRequest(StrictModel):
+    run_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    actor_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    action_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    arguments: dict[str, Any] = Field(default_factory=dict)
+    command: str | None = Field(default=None, min_length=1, max_length=2000)
 
 
 class ReopenRequest(StrictModel):

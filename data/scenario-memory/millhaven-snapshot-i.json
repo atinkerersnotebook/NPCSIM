@@ -743,6 +743,141 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "b557b16ebbf74f79a10b0797cdb276bc",
+      "objective": "Continue your ordinary local duties. Act only on personally observed conditions, received messages, and funded requests; do not infer another resident's private task.",
+      "recorded_at": "2026-11-29T14:28:05.118035+00:00",
+      "findings": [
+        {
+          "reason": "Brunch supplies or cooking prerequisites are not yet ready.",
+          "evidence_ids": [
+            "b557b16ebbf74f79a10b0797cdb276bc:18"
+          ]
+        },
+        {
+          "reason": "No observable action was taken by Torvin to continue ordinary local duties; the attempt ended with an HTTP 400 error and the final verification shows the brunch supplies task still incomplete.",
+          "evidence_ids": [
+            "b557b16ebbf74f79a10b0797cdb276bc:18"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "ba3e650376c248a2b46ec0763b6b9b53",
+      "objective": "Continue your ordinary local duties. Act only on personally observed conditions, received messages, and funded requests; do not infer another resident's private task.",
+      "recorded_at": "2026-11-29T14:30:47.129673+00:00",
+      "findings": [
+        {
+          "reason": "Brunch supplies or cooking prerequisites are not yet ready.",
+          "evidence_ids": [
+            "ba3e650376c248a2b46ec0763b6b9b53:18"
+          ]
+        },
+        {
+          "reason": "No observable actions were taken to advance the ordinary local duties; the final verification indicates cooking prerequisites are still incomplete.",
+          "evidence_ids": [
+            "ba3e650376c248a2b46ec0763b6b9b53:18"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "b34db90f35974cf9b4568969f787165e",
+      "objective": "Continue your ordinary local duties. Act only on personally observed conditions, received messages, and funded requests; do not infer another resident's private task.",
+      "recorded_at": "2026-11-29T14:35:33.635117+00:00",
+      "findings": [
+        {
+          "reason": "Brunch supplies or cooking prerequisites are not yet ready.",
+          "evidence_ids": [
+            "b34db90f35974cf9b4568969f787165e:18"
+          ]
+        },
+        {
+          "reason": "No actions were performed to continue ordinary local duties; the final verification shows the task is still incomplete.",
+          "evidence_ids": [
+            "b34db90f35974cf9b4568969f787165e:18"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "c2bd36ca3ffb4fa684d9b21047fe4091",
+      "objective": "Continue your ordinary local duties. Act only on personally observed conditions, received messages, and funded requests; do not infer another resident's private task.",
+      "recorded_at": "2026-11-29T16:48:29.074156+00:00",
+      "findings": [
+        {
+          "reason": "Brunch supplies or cooking prerequisites are not yet ready.",
+          "evidence_ids": [
+            "c2bd36ca3ffb4fa684d9b21047fe4091:18"
+          ]
+        },
+        {
+          "reason": "The attempt did not perform any actions to continue ordinary local duties; the final verification indicates brunch supplies or cooking prerequisites are not yet ready, meaning no progress was made toward the required tasks.",
+          "evidence_ids": [
+            "c2bd36ca3ffb4fa684d9b21047fe4091:18"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "4e8ea8263741482da0722f36eff8154b",
+      "objective": "Continue your ordinary local duties. Act only on personally observed conditions, received messages, and funded requests; do not infer another resident's private task.",
+      "recorded_at": "2026-11-29T16:49:25.475076+00:00",
+      "findings": [
+        {
+          "reason": "Brunch supplies or cooking prerequisites are not yet ready.",
+          "evidence_ids": [
+            "4e8ea8263741482da0722f36eff8154b:18"
+          ]
+        },
+        {
+          "reason": "Brunch supplies and required ingredients were not delivered to the tavern before the deadline, so the funded request to provide 12 portions and six loaves was not fulfilled.",
+          "evidence_ids": [
+            "4e8ea8263741482da0722f36eff8154b:18"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "38e3ea535ea241f39854e02f7b9527c3",
+      "objective": "Continue your ordinary local duties. Act only on personally observed conditions, received messages, and funded requests; do not infer another resident's private task.",
+      "recorded_at": "2026-11-29T16:49:55.618980+00:00",
+      "findings": [
+        {
+          "reason": "Brunch supplies or cooking prerequisites are not yet ready.",
+          "evidence_ids": [
+            "38e3ea535ea241f39854e02f7b9527c3:18"
+          ]
+        },
+        {
+          "reason": "Brunch supplies or cooking prerequisites are not yet ready; ingredients missing at tavern",
+          "evidence_ids": [
+            "38e3ea535ea241f39854e02f7b9527c3:18"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "513a1447f12440f4a3ccf5ae2cbb9960",
+      "objective": "Continue your ordinary local duties. Act only on personally observed conditions, received messages, and funded requests; do not infer another resident's private task.",
+      "recorded_at": "2026-11-29T23:29:33.903929+00:00",
+      "findings": [
+        {
+          "reason": "Brunch supplies or cooking prerequisites are not yet ready.",
+          "evidence_ids": [
+            "513a1447f12440f4a3ccf5ae2cbb9960:140"
+          ]
+        },
+        {
+          "reason": "The attempt to supply bread to Elsie for the travelling party failed because the request object included unexpected properties ('deadline', 'product', 'quantity', 'required_fresh_until') that violate the schema's restriction of only allowing 'supplier' as a property. The final verification confirms that brunch supplies are not yet ready, with no bread available at the tavern, directly evidencing the failure to fulfill the objective.",
+          "evidence_ids": [
+            "513a1447f12440f4a3ccf5ae2cbb9960:136",
+            "513a1447f12440f4a3ccf5ae2cbb9960:137",
+            "513a1447f12440f4a3ccf5ae2cbb9960:140"
+          ]
+        }
+      ]
     }
   ]
 }

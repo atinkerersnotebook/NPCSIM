@@ -162,6 +162,96 @@ def test_deterministic_village_candidate_bypasses_model_and_preserves_strict_sch
     assert controller.memory["active_typed_step"]["action_id"] == "go"
 
 
+def test_objective_priority_recovers_blocking_need_before_exit_work(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("j" * 32)
+    run_directory.mkdir(parents=True)
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "forgotten-workshop.json"))
+
+    controller.run = {
+        "id": "j" * 32, "actor_id": "npc-001", "session_id": "session", "cycles": 1,
+        "exit_location": "garden", "goal": {"type": "actor_at_exit_location", "revealed": True},
+    }
+    controller.observation = {
+        "self": {"actor_id": "npc-001", "location_id": "workshop", "inventory": [],
+                 "needs": [{"id": "food", "enabled": True, "level": 90,
+                            "effects": ["Movement is blocked until this need is recovered."]}]},
+        "visible_entities": [
+            {"id": "lunch-tin", "kind": "container", "open": False},
+            {"id": "mallet", "kind": "item", "open": None},
+            {"id": "workshop-door", "kind": "door", "open": False},
+        ],
+        "actions": [{"id": "open", "availability": "unknown", "targets": [
+            "lunch-tin", "workshop-door"], "arguments_schema": {
+                "type": "object", "properties": {"target": {"type": "string", "enum": [
+                    "lunch-tin", "workshop-door"]}}, "required": ["target"],
+                "additionalProperties": False}},
+                    {"id": "go", "availability": "blocked", "targets": ["workshop-door"],
+                     "arguments_schema": {"type": "object", "properties": {"target": {
+                         "type": "string", "enum": ["workshop-door"]}},
+                         "required": ["target"], "additionalProperties": False}}],
+    }
+
+    class EventStub:
+        directory = run_directory
+        events = []
+
+        def append(self, event):
+            self.events.append(event)
+            return event
+
+    controller.events = EventStub()
+
+    decision = controller._objective_priority_decision()
+
+    assert decision.action_id == "open"
+    assert decision.arguments == {"target": "lunch-tin"}
+    brief = controller._objective_planning_brief()
+    assert brief["mode"] == "objective_step"
+    assert brief["action_id"] == "open"
+
+
+def test_objective_priority_uses_food_already_carried(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("k" * 32)
+    run_directory.mkdir(parents=True)
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "forgotten-workshop.json"))
+    controller.run = {"id": "k" * 32, "actor_id": "npc-001", "session_id": "session", "cycles": 1,
+                      "goal": {"type": "actor_at_exit_location", "revealed": True}}
+    controller.observation = {
+        "self": {"actor_id": "npc-001", "location_id": "workshop",
+                 "inventory": [{"id": "bread", "inventory_units": 1}],
+                 "needs": [{"id": "food", "enabled": True,
+                            "effects": ["Movement is blocked until this need is recovered."]}]},
+        "visible_entities": [{"id": "bread", "kind": "item", "food": True}],
+        "actions": [{"id": "eat", "availability": "available", "targets": ["bread"],
+                     "arguments_schema": {"type": "object", "properties": {"target": {
+                         "type": "string", "enum": ["bread"]}}, "required": ["target"],
+                         "additionalProperties": False}}],
+    }
+
+    class EventStub:
+        directory = run_directory
+        events = []
+
+        def append(self, event):
+            self.events.append(event)
+            return event
+
+    controller.events = EventStub()
+
+    decision = controller._objective_priority_decision()
+
+    assert decision.action_id == "eat"
+    assert decision.arguments == {"target": "bread"}
+
+
 def test_deterministic_decision_breaks_repeated_speech_at_open_final_exit(configuration):
     data, config = configuration
     config.world.scenario = "decision-gauntlet"
@@ -208,6 +298,193 @@ def test_deterministic_decision_breaks_repeated_speech_at_open_final_exit(config
     assert decision.action_id == "go"
     assert decision.arguments == {"target": "relay-gate"}
     assert controller.memory["active_typed_step"]["step_id"] == "exit-after-speech:relay-gate"
+
+
+def test_deterministic_skill_recovery_takes_exposed_prism_after_lock_is_completed(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("f" * 32)
+    run_directory.mkdir(parents=True)
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(ROOT / "data" / "scenarios" / "sealed-vault.json"))
+    controller.run = {
+        "id": "f" * 32, "actions": 5, "actor_id": "mage", "session_id": "session", "cycles": 6,
+        "goal": {"type": "all_actors_at_exit_location", "revealed": True},
+        "verification": {"evidence": {"cooperative_work": {
+            "pick_gallery_lock": "thief", "dispel_ward": None,
+            "disarm_trap": None, "activate_runes": None,
+        }}},
+    }
+    controller.observation = {
+        "self": {"actor_id": "mage", "location_id": "entrance", "inventory": [],
+                 "body": {"capabilities": ["move", "manipulate", "arcane_magic"]}},
+        "visible_entities": [{"id": "prism"}, {"id": "trap-kit"}],
+        "skill_challenges": [{"id": "pick_gallery_lock", "completed_by": "thief"}],
+        "visible_actors": [],
+        "actions": [{"id": "take", "availability": "available", "targets": ["prism", "trap-kit"],
+                     "arguments_schema": {"type": "object", "properties": {"target": {
+                         "type": "string", "enum": ["prism", "trap-kit"]}},
+                         "required": ["target"], "additionalProperties": False}}],
+    }
+
+    class EventStub:
+        directory = run_directory
+
+        def __init__(self):
+            self.events = []
+
+        def append(self, event):
+            self.events.append(event)
+            return event
+
+    controller.events = EventStub()
+
+    decision = controller._skill_prerequisite_decision()
+
+    assert decision.action_id == "take"
+    assert decision.arguments == {"target": "prism"}
+    assert controller.memory["active_typed_step"]["step_id"] == "skill-prerequisite-take:dispel_ward:prism"
+
+
+def test_deterministic_skill_recovery_returns_for_prism_before_door_loop(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("g" * 32)
+    run_directory.mkdir(parents=True)
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(ROOT / "data" / "scenarios" / "sealed-vault.json"))
+    controller.run = {
+        "id": "g" * 32, "actions": 14, "actor_id": "mage", "session_id": "session", "cycles": 15,
+        "goal": {"type": "all_actors_at_exit_location", "revealed": True},
+        "verification": {"evidence": {
+            "cooperative_work": {"pick_gallery_lock": "thief", "dispel_ward": None,
+                                 "disarm_trap": None, "activate_runes": None},
+            "recoverable_requirements": [{"challenge_id": "dispel_ward", "missing_items": [{
+                "item_id": "prism", "location_id": "entrance", "reachable_by": ["mage"]}]}],
+        }},
+    }
+    controller.observation = {
+        "self": {"actor_id": "mage", "location_id": "gallery", "inventory": [],
+                 "body": {"capabilities": ["move", "manipulate", "arcane_magic"]}},
+        "visible_entities": [{"id": "gallery-door"}, {"id": "ward-door"}, {"id": "ward-pedestal"}],
+        "skill_challenges": [{"id": "dispel_ward", "completed_by": None}],
+        "visible_actors": [{"actor_id": "thief", "capabilities": ["lockpicking", "trap_disarming"]}],
+        "actions": [{"id": "go", "availability": "available", "targets": ["gallery-door", "ward-door"],
+                     "target_requirements": {"gallery-door": None, "ward-door": "unfinished"},
+                     "arguments_schema": {"type": "object", "properties": {"target": {
+                         "type": "string", "enum": ["gallery-door", "ward-door"]}},
+                         "required": ["target"], "additionalProperties": False}}],
+    }
+
+    class EventStub:
+        directory = run_directory
+
+        def __init__(self):
+            self.events = []
+
+        def append(self, event):
+            self.events.append(event)
+            return event
+
+    controller.events = EventStub()
+
+    decision = controller._skill_prerequisite_decision()
+
+    assert decision.action_id == "go"
+    assert decision.arguments == {"target": "gallery-door"}
+
+
+def test_objective_brief_routes_thief_toward_vault_trap(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("h" * 32)
+    run_directory.mkdir(parents=True)
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(ROOT / "data" / "scenarios" / "sealed-vault.json"))
+    controller.run = {
+        "id": "h" * 32, "actor_id": "thief", "session_id": "session", "cycles": 10,
+        "goal": {"type": "all_actors_at_exit_location", "revealed": True},
+        "verification": {"evidence": {"cooperative_work": {
+            "pick_gallery_lock": "thief", "dispel_ward": "mage",
+            "disarm_trap": None, "activate_runes": None,
+        }}},
+    }
+    controller.observation = {
+        "self": {"actor_id": "thief", "location_id": "entrance", "inventory": [
+            {"id": "lockpicks"}, {"id": "trap-kit"}],
+                 "body": {"capabilities": ["move", "manipulate", "lockpicking", "trap_disarming"]}},
+        "visible_entities": [{"id": "gallery-door"}], "visible_actors": [],
+        "skill_challenges": [{"id": "pick_gallery_lock", "completed_by": "thief"}],
+        "actions": [{"id": "go", "availability": "available", "targets": ["gallery-door"],
+                     "target_requirements": {"gallery-door": None},
+                     "arguments_schema": {"type": "object", "properties": {"target": {
+                         "type": "string", "enum": ["gallery-door"]}},
+                         "required": ["target"], "additionalProperties": False}}],
+    }
+
+    class EventStub:
+        directory = run_directory
+
+        def __init__(self):
+            self.events = []
+
+        def append(self, event):
+            self.events.append(event)
+            return event
+
+    controller.events = EventStub()
+
+    brief = controller._objective_planning_brief()
+
+    assert brief["action_id"] == "go"
+    assert brief["arguments"] == {"target": "gallery-door"}
+    assert "disarm_trap" in brief["focus"]
+
+
+def test_objective_brief_routes_toward_exit_after_all_cooperative_work(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("i" * 32)
+    run_directory.mkdir(parents=True)
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(ROOT / "data" / "scenarios" / "sealed-vault.json"))
+    controller.run = {
+        "id": "i" * 32, "actor_id": "mage", "session_id": "session", "cycles": 24,
+        "exit_location": "courtyard", "goal": {"type": "all_actors_at_exit_location", "revealed": True},
+        "verification": {"evidence": {"cooperative_work": {
+            "pick_gallery_lock": "thief", "dispel_ward": "mage",
+            "disarm_trap": "thief", "activate_runes": "mage",
+        }}},
+    }
+    controller.observation = {
+        "self": {"actor_id": "mage", "location_id": "gallery", "inventory": [{"id": "prism"}],
+                 "body": {"capabilities": ["move", "manipulate", "arcane_magic"]}},
+        "visible_entities": [{"id": "gallery-door"}, {"id": "ward-door"}], "visible_actors": [],
+        "skill_challenges": [],
+        "actions": [{"id": "go", "availability": "available", "targets": ["gallery-door", "ward-door"],
+                     "target_requirements": {"gallery-door": None, "ward-door": None},
+                     "arguments_schema": {"type": "object", "properties": {"target": {
+                         "type": "string", "enum": ["gallery-door", "ward-door"]}},
+                         "required": ["target"], "additionalProperties": False}}],
+    }
+
+    class EventStub:
+        directory = run_directory
+
+        def __init__(self):
+            self.events = []
+
+        def append(self, event):
+            self.events.append(event)
+            return event
+
+    controller.events = EventStub()
+
+    brief = controller._objective_planning_brief()
+
+    assert brief["mode"] == "exit_route"
+    assert brief["action_id"] == "go"
+    assert brief["arguments"] == {"target": "ward-door"}
 
 
 @pytest.mark.parametrize("location,inventory,actions,expected", [
@@ -379,6 +656,25 @@ def test_loop_recovery_replaces_repeated_action_nonfatally(configuration):
     assert replacement.arguments == {"target": "archive-path"}
 
 
+def test_complete_supply_order_normalizes_planning_verb(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    controller.observation = {"actions": [
+        {"id": "village_plan_supplies"}, {"id": "village_propose_order"}
+    ]}
+    malformed = Decision(
+        action_id="village_plan_supplies",
+        arguments={"supplier": "elsie", "product": "bread", "quantity": 6,
+                   "deadline": 1100, "required_fresh_until": 1100},
+        justification="Place the complete bread order.", expected_outcome="Supplier receives a request.")
+
+    normalized, changed = controller._normalize_decision(malformed)
+
+    assert changed is True
+    assert normalized.action_id == "village_propose_order"
+    assert normalized.arguments == malformed.arguments
+
+
 def test_deterministic_executor_rejects_unknown_schema_without_dispatch(configuration):
     data, config = configuration
     controller = Controller(ROOT, data, config)
@@ -454,7 +750,7 @@ async def test_unhandled_automatic_cycle_reports_error_without_stopping_worker(c
     controller = Controller(ROOT, data, config)
     await controller.start_worker()
     try:
-        await controller.command("start")
+        await controller.command("start", {"scenario_id": "escape-room"})
         monkeypatch.setattr(controller, "cycle", AsyncMock(side_effect=RuntimeError("cycle failed")))
         monkeypatch.setattr(controller, "assess_completion", AsyncMock())
         await controller.command("run")
@@ -543,7 +839,7 @@ async def test_two_agents_cooperate_over_one_real_mcp_world(configuration):
     controller.proxy = fake
     await controller.start_worker()
     try:
-        await controller.command("start")
+        await controller.command("start", {"scenario_id": "escape-room"})
         session = controller.world.session
         assert set(controller.status()["world"]["actors"]) == {"scout", "locksmith"}
         for index in range(len(actions)):
@@ -552,7 +848,9 @@ async def test_two_agents_cooperate_over_one_real_mcp_world(configuration):
             assert controller.run["actor_id"] == ("scout" if index % 2 == 0 or index == 17 else "locksmith")
             if index < len(actions) - 1:
                 assert controller.run["status"] == "paused"
-        assert controller.run["status"] == "succeeded"
+        steps = [(event["payload"].get("action_id"), event["payload"].get("arguments"))
+                 for event in controller.events.events if event["kind"] == "action_request"]
+        assert controller.run["status"] == "succeeded", steps
         assert controller.run["successful"] is True
         assert controller.run["actions"] == len(actions)
         agents = controller.run["agents"]
@@ -628,7 +926,9 @@ async def test_asymmetric_river_team_through_real_mcp_and_controller(configurati
         await controller.command("start")
         for _ in actions:
             await controller.command("step")
-        assert controller.run["status"] == "succeeded"
+        steps = [(event["payload"].get("action_id"), event["payload"].get("arguments"))
+                 for event in controller.events.events if event["kind"] == "action_request"]
+        assert controller.run["status"] == "succeeded", steps
         assert controller.run["successful"] is True
         assert controller.status()["world"]["skill_uses"] == {
             "prepare_rope": "fox", "anchor_rope": "otter", "repair_ferry": "fox"}
@@ -658,7 +958,9 @@ async def test_controller_real_mcp_with_fake_decision_model(configuration):
         await controller.command("start")
         for _ in SOLUTION:
             await controller.command("step")
-        assert controller.run["status"] == "succeeded"
+        steps = [(event["payload"].get("action_id"), event["payload"].get("arguments"))
+                 for event in controller.events.events if event["kind"] == "action_request"]
+        assert controller.run["status"] == "succeeded", steps
         assert controller.run["actions"] == 6
         assert "key" not in json.dumps(fake.contexts[0]["observation"]["visible_entities"])
         assert "key_id" not in json.dumps(fake.contexts)
@@ -1072,7 +1374,9 @@ async def test_new_world_without_planner_changes(configuration):
         await controller.command("start")
         await controller.command("step")
         await controller.command("step")
-        assert controller.run["status"] == "succeeded"
+        steps = [(event["payload"].get("action_id"), event["payload"].get("arguments"))
+                 for event in controller.events.events if event["kind"] == "action_request"]
+        assert controller.run["status"] == "succeeded", steps
         assert controller.observation["self"]["location_id"] == "courtyard"
     finally:
         await controller.shutdown()
@@ -1089,7 +1393,9 @@ async def test_success_on_exact_action_budget_boundary(configuration):
         await controller.command("start")
         for _ in SOLUTION:
             await controller.command("step")
-        assert controller.run["status"] == "succeeded"
+        steps = [(event["payload"].get("action_id"), event["payload"].get("arguments"))
+                 for event in controller.events.events if event["kind"] == "action_request"]
+        assert controller.run["status"] == "succeeded", steps
         assert controller.run["actions"] == config.budgets.max_actions
     finally:
         await controller.shutdown()
@@ -1114,51 +1420,51 @@ async def test_control_rejection_does_not_terminate_and_toggles_persist(configur
 
 
 @pytest.mark.asyncio
-async def test_broken_lock_stops_agent_as_authoritatively_blocked(configuration):
+async def test_priority_policy_avoids_destroying_a_locked_exit(configuration):
     data, config = configuration
     controller = Controller(ROOT, data, config)
-    actions = [("look", {"target": "door"}), ("take", {"target": "rock"})] + [("hit", {"target": "lock", "item": "rock"})] * 3
-    controller.proxy = TestProxy(controller.proxy, actions)
+    controller.proxy = TestProxy(controller.proxy, [])
     await controller.start_worker()
     try:
-        await controller.command("start")
-        for _ in actions:
+        await controller.command("start", {"scenario_id": "escape-room"})
+        for _ in range(config.budgets.max_actions):
             await controller.command("step")
-        assert controller.run["status"] == "blocked"
-        assert controller.run["verification"]["status"] == "failed"
-        assert controller.run["actions"] == 5
-        assert "No remaining route" in controller.run["reason"]
+            if controller.run["status"] in {
+                "succeeded", "blocked", "stalled", "budget_exceeded", "cancelled", "error",
+            }:
+                break
+        steps = [(event["payload"].get("action_id"), event["payload"].get("arguments"))
+                 for event in controller.events.events if event["kind"] == "action_request"]
+        assert controller.run["status"] == "succeeded", steps
+        saved = read_json(controller.world.state_path)
+        assert saved["entities"]["lock"]["health"] == 75
+        assert saved["entities"]["box"]["open"] is True
+        assert saved["entities"]["box"]["health"] == 50
     finally:
         await controller.shutdown()
 
 
 @pytest.mark.asyncio
-async def test_smash_box_solution_through_real_mcp(configuration):
+async def test_open_box_quick_win_solution_through_real_mcp(configuration):
     data, config = configuration
     controller = Controller(ROOT, data, config)
-    actions = [
-        ("look", {"target": "door"}),
-        ("take", {"target": "rock"}),
-        ("hit", {"target": "box", "item": "rock"}),
-        ("hit", {"target": "box", "item": "rock"}),
-        ("drop", {"target": "rock"}),
-        ("take", {"target": "key"}),
-        ("unlock", {"target": "lock", "item": "key"}),
-        ("open", {"target": "door"}),
-        ("go", {"target": "door"}),
-    ]
-    controller.proxy = TestProxy(controller.proxy, actions)
+    controller.proxy = TestProxy(controller.proxy, [])
     await controller.start_worker()
     try:
-        await controller.command("start")
-        for _ in actions:
+        await controller.command("start", {"scenario_id": "escape-room"})
+        for _ in range(config.budgets.max_actions):
             await controller.command("step")
+            if controller.run["status"] in {
+                "succeeded", "blocked", "stalled", "budget_exceeded", "cancelled", "error",
+            }:
+                break
         assert controller.run["status"] == "succeeded"
-        assert controller.run["actions"] == 9
-        assert read_json(controller.world.state_path)["entities"]["box"]["health"] == 0
+        assert controller.run["actions"] < 9
+        assert controller.proxy.contexts == []
+        assert read_json(controller.world.state_path)["entities"]["box"]["open"] is True
         saved = read_json(controller.world.state_path)
-        assert "box-splinters" in saved["entities"]
-        assert saved["entities"]["rock"]["health"] == 90
+        assert "box-splinters" not in saved["entities"]
+        assert saved["entities"]["rock"]["health"] == 100
     finally:
         await controller.shutdown()
 

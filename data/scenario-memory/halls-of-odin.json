@@ -1,0 +1,78 @@
+{
+  "schema_version": "1.0",
+  "scenario_id": "halls-of-odin",
+  "failures": [
+    {
+      "run_id": "d6f7cde321994ee989d7b3956ed5b16f",
+      "objective": "Learn the customs of Asgard and discover what Odin expects of a court outsider.",
+      "recorded_at": "2026-11-29T23:10:08.634795+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "d6f7cde321994ee989d7b3956ed5b16f:145"
+          ]
+        },
+        {
+          "reason": "The objective is to learn Asgard's customs and discover what Odin expects of a court outsider, but no evidence shows that Wren (or any actor) has observed or interpreted customs, rituals, or specific expectations from Odin. All actions are limited to physical navigation and inspection of locations and objects, such as paths and the public quest board, without any interaction with Odin or any direct revelation of customs or expectations. The public quest board contains information about missing relics, not customs or Odin's expectations for outsiders. The final verification confirms the presence of relics but does not indicate that customs have been learned or that Odin's expectations have been discovered.",
+          "evidence_ids": [
+            "d6f7cde321994ee989d7b3956ed5b16f:84",
+            "d6f7cde321994ee989d7b3956ed5b16f:136",
+            "d6f7cde321994ee989d7b3956ed5b16f:145"
+          ]
+        },
+        {
+          "reason": "The attempt ends with a cancelled status due to replacement by a fresh episode, and no conclusive evidence exists that the objective was fulfilled. The final verification does not confirm that any customs were learned or that Odin communicated expectations to the outsider. The narrative lacks any dialogue, ritual, or symbolic action that would demonstrate understanding of Asgardian customs or Odin's expectations.",
+          "evidence_ids": [
+            "d6f7cde321994ee989d7b3956ed5b16f:142",
+            "d6f7cde321994ee989d7b3956ed5b16f:145"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "547714aa1f5d46db83303d6342a61cd7",
+      "objective": "Learn the customs of Asgard and discover what Odin expects of a court outsider.",
+      "recorded_at": "2026-11-29T23:16:45.072588+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "547714aa1f5d46db83303d6342a61cd7:860"
+          ]
+        },
+        {
+          "reason": "The objective is to learn Asgard's customs and discover what Odin expects of a court outsider, but the final verification shows that no customs have been learned or Odin's expectations understood; the public quest board was inspected, but no interpretation of customs or expectations is present in the final observation or verification. The final state confirms the relics are available but not recovered or understood in context, and no evidence of cultural practices, rituals, or behavioral expectations is recorded.",
+          "evidence_ids": [
+            "547714aa1f5d46db83303d6342a61cd7:289",
+            "547714aa1f5d46db83303d6342a61cd7:292",
+            "547714aa1f5d46db83303d6342a61cd7:345",
+            "547714aa1f5d46db83303d6342a61cd7:468",
+            "547714aa1f5d46db83303d6342a61cd7:569",
+            "547714aa1f5d46db83303d6342a61cd7:584",
+            "547714aa1f5d46db83303d6342a61cd7:689",
+            "547714aa1f5d46db83303d6342a61cd7:700",
+            "547714aa1f5d46db83303d6342a61cd7:716",
+            "547714aa1f5d46db83303d6342a61cd7:729",
+            "547714aa1f5d46db83303d6342a61cd7:740",
+            "547714aa1f5d46db83303d6342a61cd7:755",
+            "547714aa1f5d46db83303d6342a61cd7:769",
+            "547714aa1f5d46db83303d6342a61cd7:782",
+            "547714aa1f5d46db83303d6342a61cd7:795",
+            "547714aa1f5d46db83303d6342a61cd7:808",
+            "547714aa1f5d46db83303d6342a61cd7:821",
+            "547714aa1f5d46db83303d6342a61cd7:838",
+            "547714aa1f5d46db83303d6342a61cd7:851",
+            "547714aa1f5d46db83303d6342a61cd7:857"
+          ]
+        },
+        {
+          "reason": "The final verification shows that the relics are not recovered or deposited, and the quest is not recognized by Odin. The objective requires understanding Odin's expectations of a court outsider, but no such understanding is demonstrated in the final state. The public quest board only states a procedural requirement without revealing cultural customs or Odin's expectations beyond a mechanical task.",
+          "evidence_ids": [
+            "547714aa1f5d46db83303d6342a61cd7:860"
+          ]
+        }
+      ]
+    }
+  ]
+}

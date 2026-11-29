@@ -53,6 +53,183 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "7a6e7a1d63d04a0082a6072cc643c201",
+      "objective": "Combine lockpicking, trap disarming and magic to open the vault route and bring both adventurers to the courtyard.",
+      "recorded_at": "2026-11-28T13:07:43.642459+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "7a6e7a1d63d04a0082a6072cc643c201:41"
+          ]
+        },
+        {
+          "reason": "Neither lockpicking nor trap disarming was performed; the gallery door and cache remain closed.",
+          "evidence_ids": [
+            "7a6e7a1d63d04a0082a6072cc643c201:41"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "f57d8a29f01b42c19b5d0db790db9449",
+      "objective": "Combine lockpicking, trap disarming and magic to open the vault route and bring both adventurers to the courtyard.",
+      "recorded_at": "2026-11-28T13:10:09.421903+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "f57d8a29f01b42c19b5d0db790db9449:204"
+          ]
+        },
+        {
+          "reason": "The vault\u2019s arcane ward was not dispelled; the mage lacked a prism and no action produced or acquired one.",
+          "evidence_ids": [
+            "f57d8a29f01b42c19b5d0db790db9449:201"
+          ]
+        },
+        {
+          "reason": "Trap disarming was never performed, so the required trap was still active.",
+          "evidence_ids": [
+            "f57d8a29f01b42c19b5d0db790db9449:68"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "a55f3698860040519407ff1e7281cbed",
+      "objective": "Combine lockpicking, trap disarming and magic to open the vault route and bring both adventurers to the courtyard.",
+      "recorded_at": "2026-11-28T13:55:03.958452+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "a55f3698860040519407ff1e7281cbed:88"
+          ]
+        },
+        {
+          "reason": "Neither the trap was disarmed nor the magic ward dispelled; the vault route remains closed and both adventurers are not in the courtyard.",
+          "evidence_ids": [
+            "a55f3698860040519407ff1e7281cbed:88"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "3f3e898a10aa4df19835b1ccd78cd327",
+      "objective": "Combine lockpicking, trap disarming and magic to open the vault route and bring both adventurers to the courtyard.",
+      "recorded_at": "2026-11-28T14:17:05.222532+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "3f3e898a10aa4df19835b1ccd78cd327:61"
+          ]
+        },
+        {
+          "reason": "Neither the trap was disarmed nor the ward prism dispelled, so the vault route remains inaccessible and both adventurers cannot be brought to the courtyard.",
+          "evidence_ids": [
+            "3f3e898a10aa4df19835b1ccd78cd327:61"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "905d954a3c434dd48dd67b91173db583",
+      "objective": "Combine lockpicking, trap disarming and magic to open the vault route and bring both adventurers to the courtyard.",
+      "recorded_at": "2026-11-28T14:42:41.601863+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "905d954a3c434dd48dd67b91173db583:1117"
+          ]
+        },
+        {
+          "reason": "Both actors remain in the entrance; no action disarmed the pressure trap or activated the courtyard runes, so the vault route to the courtyard was not opened.",
+          "evidence_ids": [
+            "905d954a3c434dd48dd67b91173db583:1117"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "c94da98391ec4e268faa10bdae168307",
+      "objective": "Combine lockpicking, trap disarming and magic to open the vault route and bring both adventurers to the courtyard.",
+      "recorded_at": "2026-11-28T14:51:29.516350+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "c94da98391ec4e268faa10bdae168307:10"
+          ]
+        },
+        {
+          "reason": "Neither lockpicking nor trap disarming was performed, and the vault route remains closed; both adventurers have not been moved to the courtyard.",
+          "evidence_ids": [
+            "c94da98391ec4e268faa10bdae168307:10"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "92f8b88ea7284df3a273c3738fdc7647",
+      "objective": "Combine lockpicking, trap disarming and magic to open the vault route and bring both adventurers to the courtyard.",
+      "recorded_at": "2026-11-28T15:16:10.319934+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "92f8b88ea7284df3a273c3738fdc7647:1120"
+          ]
+        },
+        {
+          "reason": "Neither the thief nor the mage reached the courtyard exit; they remain in the gallery.",
+          "evidence_ids": [
+            "92f8b88ea7284df3a273c3738fdc7647:1120"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "3dbbe1dd9edc4ed3ad2ba1fdb5841904",
+      "objective": "Combine lockpicking, trap disarming and magic to open the vault route and bring both adventurers to the courtyard.",
+      "recorded_at": "2026-11-28T15:27:29.888380+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "3dbbe1dd9edc4ed3ad2ba1fdb5841904:640"
+          ]
+        },
+        {
+          "reason": "Both actors are not at the required exit location (courtyard). The final verification event shows the thief at \"courtyard\" but the mage remains in \"gallery\", so the cooperative state of both adventurers at the exit has not been achieved.",
+          "evidence_ids": [
+            "3dbbe1dd9edc4ed3ad2ba1fdb5841904:640"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "8647a1249606425a819bbe9a96884271",
+      "objective": "Combine lockpicking, trap disarming and magic to open the vault route and bring both adventurers to the courtyard.",
+      "recorded_at": "2026-11-28T15:30:54.512929+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "8647a1249606425a819bbe9a96884271:216"
+          ]
+        },
+        {
+          "reason": "Both adventurers are not in the courtyard; the thief remains at the entrance and the trap has not been disarmed or runes activated.",
+          "evidence_ids": [
+            "8647a1249606425a819bbe9a96884271:216"
+          ]
+        }
+      ]
     }
   ]
 }

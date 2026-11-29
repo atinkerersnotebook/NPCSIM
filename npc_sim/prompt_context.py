@@ -10,6 +10,7 @@ REVIEW_EVENTS = 40
 RESULT_CHARACTERS = 600
 EVENT_RESULT_CHARACTERS = 800
 ACTION_DESCRIPTION_CHARACTERS = 240
+WORLD_STATE_DESCRIPTION_CHARACTERS = 300
 
 
 def _trim_text(value: Any, limit: int) -> Any:
@@ -105,6 +106,34 @@ def observation_context(value: dict[str, Any], *, supervisor: bool = False) -> d
     return result
 
 
+def world_state_observation_context(value: dict[str, Any]) -> dict[str, Any]:
+    result = {key: copy.deepcopy(value[key]) for key in (
+        "observation_revision", "opening", "narrative", "role", "self", "location",
+        "visible_entities", "visible_actors", "messages",
+    ) if key in value}
+    if "visible_entities" in result:
+        retained = {
+            "id", "name", "kind", "description", "status", "location", "location_id",
+            "broken", "open", "locked", "takable", "readable", "quantity", "stock",
+        }
+        result["visible_entities"] = [
+            {key: (_trim_text(item, WORLD_STATE_DESCRIPTION_CHARACTERS)
+                    if key == "description" else item)
+             for key, item in entity.items() if key in retained}
+            for entity in result["visible_entities"] if isinstance(entity, dict)
+        ]
+    village = value.get("village")
+    if isinstance(village, dict):
+        omitted = {
+            "policy", "social", "communication", "personal", "legacy", "fallback",
+            "public_schedules", "events", "notices",
+        }
+        result["village"] = {
+            key: copy.deepcopy(item) for key, item in village.items() if key not in omitted
+        }
+    return result
+
+
 def memory_context(value: dict[str, Any], tier: str = "long") -> dict[str, Any]:
     result = copy.deepcopy(value)
     result.pop("agent_profile", None)
@@ -146,7 +175,7 @@ def memory_context(value: dict[str, Any], tier: str = "long") -> dict[str, Any]:
     result.pop("last_observation", None)
     if tier == "short":
         short_keys = {"schema_version", "recent", "discoveries", "plan", "subgoal", "active_typed_step",
-                      "replan_warning", "previous_attempt_feedback"}
+                      "objective_brief", "replan_warning", "previous_attempt_feedback"}
         result = {key: item for key, item in result.items() if key in short_keys}
         if "recent" in result:
             result["recent"] = result["recent"][-3:]
@@ -163,6 +192,25 @@ def memory_context(value: dict[str, Any], tier: str = "long") -> dict[str, Any]:
         result["memory_scope"] = "short"
     elif tier == "long":
         result["memory_scope"] = "long"
+    return result
+
+
+def current_memory_context(value: dict[str, Any]) -> dict[str, Any]:
+    result = copy.deepcopy(value)
+    result.pop("agent_profile", None)
+    result.pop("scenario_details", None)
+    result.pop("last_observation", None)
+    result.pop("known_entities", None)
+    result.pop("visited_locations", None)
+    result.pop("event_summaries", None)
+    result.pop("enduring_facts", None)
+    result.pop("operator_conversation", None)
+    result.pop("previous_attempt_feedback", None)
+    if "recent" in result:
+        result["recent"] = result["recent"][-2:]
+        for item in result["recent"]:
+            _trim_explanation(item)
+    result["memory_scope"] = "current"
     return result
 
 

@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from npc_sim.controller import Controller
-from npc_sim.models import AgentProfile, AppConfig, BudgetExtension, ClockRequest, EpisodeLoadRequest, EpisodeSaveRequest, NeedToggle, ReopenRequest, RunModeRequest, Scenario, StartRequest, VillageConfigurationRequest
+from npc_sim.models import AgentProfile, AppConfig, BudgetExtension, ClockRequest, EpisodeLoadRequest, EpisodeSaveRequest, NeedToggle, PlayerActionRequest, ReopenRequest, RunModeRequest, Scenario, StartRequest, VillageConfigurationRequest
 from npc_sim.storage import EventStore, StoryStore, read_json, write_json
 from npc_sim.report_formats import REPORT_FORMATS
 from npc_sim.agents import default_profile_id, load_profiles, save_profile, slots
@@ -259,6 +259,17 @@ async def run_mode(body: RunModeRequest, request: Request) -> dict[str, Any]:
     except ValueError as error:
         raise HTTPException(409, str(error)) from error
     except Exception as error:
+        raise HTTPException(500, controller(request).safe_error(error)) from error
+
+
+@app.post("/api/adventure/action")
+async def player_action(body: PlayerActionRequest, request: Request) -> dict[str, Any]:
+    try:
+        return await controller(request).command("player_action", body.model_dump())
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+    except Exception as error:
+        LOGGER.exception("Player action failed")
         raise HTTPException(500, controller(request).safe_error(error)) from error
 
 

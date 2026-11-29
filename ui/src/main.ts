@@ -2,11 +2,11 @@ import { z } from "zod";
 import {
   stateSchema, eventSchema, eventsSchema, modelsSchema, scenariosSchema, historySchema, historyDetailSchema,
   recordedStorySchema, reportFormatSchema,
-  agentsSchema, agentProfileSchema, skillModeSchema, turnModeSchema, dungeonMasterConfigSchema, dungeonMasterRulingSchema,
+  agentsSchema, agentProfileSchema, skillModeSchema, turnModeSchema, decisionModeSchema, dungeonMasterConfigSchema, dungeonMasterRulingSchema,
   completionAnalysisSchema, npcChatSchema, budgetExtensionSchema, runModeSchema,
   episodeSaveRequestSchema, episodeLoadRequestSchema, episodeSavesSchema, episodeSaveResultSchema
 } from "./contracts";
-import type { AgentProfile, CompletionAnalysis, DungeonMasterConfig, SkillMode, TurnMode, State, RunEvent, RecordedStory } from "./contracts";
+import type { AgentProfile, CompletionAnalysis, DungeonMasterConfig, SkillMode, TurnMode, DecisionMode, State, RunEvent, RecordedStory } from "./contracts";
 import { effectiveBody, profileText, slotLabel, validateAssignments } from "./agent-profiles";
 import { evidenceReferences, explainEvidence } from "./evidence";
 import { copyRecordedPages, villageTimeline } from "./story";
@@ -23,11 +23,14 @@ import { savedEpisodesMarkup } from "./episode-saves";
 import { escape } from "./html";
 import { renderDungeonAppeal } from "./dungeon-appeal";
 import { mountScenarioPlayback } from "./scenario-playback.ts";
+import { startAdventurePlay } from "./adventure-play.ts";
 import "./style.css";
 
 const app = document.querySelector<HTMLDivElement>("#app");
 if (!app) throw new Error("Missing application root");
-if (viewMode(location.search) === "supply") {
+if (viewMode(location.search) === "play") {
+  startAdventurePlay(app);
+} else if (viewMode(location.search) === "supply") {
   startTownSupply(app);
 } else if (viewMode(location.search) === "world") {
   startWorldMonitor(app);
@@ -77,6 +80,9 @@ app.innerHTML = `
         <label for="turn-mode">Turn structure</label>
         <select id="turn-mode"><option value="round_robin">One action per Step (round robin)</option><option value="shared_round">One action per agent per Step (ordered shared round)</option></select>
         <p id="turn-mode-help" class="muted" role="status"></p>
+        <label for="decision-mode">Agent decision policy</label>
+        <select id="decision-mode"><option value="hybrid">Hybrid (deterministic fast paths, then LLM)</option><option value="deterministic">Deterministic engine only</option><option value="llm">LLM decisions only</option></select>
+        <p id="decision-mode-help" class="muted" role="status"></p>
       </div>
       </details>
       <div id="agent-assignments" class="agent-assignment-grid"></div>
@@ -186,6 +192,7 @@ app.innerHTML = `
               <label for="default-model-select">Default model</label><select id="default-model-select"><option value="">Discover a model</option></select>
               <label for="message-format">Default prompt format</label><select id="message-format"><option value="normal">Normal</option><option value="compact">Compact fields</option><option value="shorthand">Shorthand structure</option><option value="fact-shorthand">Fact shorthand</option></select>
               <label for="action-context-mode">Action-result memory context</label><select id="action-context-mode"><option value="structured">Authoritative engine text only</option><option value="both">Engine text + LLM context</option><option value="narrative">LLM context replaces result wording</option></select>
+              <label class="compression-toggle"><input id="use-memory-tiers" type="checkbox" /> Enable short/medium memory escalation</label>
               <label class="compression-toggle"><input id="message-deduplicate" type="checkbox" /> Deduplicate repeated values</label>
               <label class="compression-toggle"><input id="message-relevant-memory" type="checkbox" /> Relevant long-term memory</label>
               <label class="compression-toggle"><input id="message-aggregate-events" type="checkbox" /> Aggregate repeated events</label>
@@ -402,6 +409,7 @@ let scenarioChoices: z.infer<typeof scenariosSchema>["scenarios"] = [];
 let assignments: Record<string, string> = {};
 let skillMode: SkillMode = "scenario";
 let turnMode: TurnMode = "round_robin";
+let decisionMode: DecisionMode = "hybrid";
 let dungeonMasterConfig: DungeonMasterConfig | null = null;
 let archivedRuns = new Map<string, z.infer<typeof historySchema>["runs"][number]>();
 let archivedRun: z.infer<typeof historySchema>["runs"][number] | null = null;
@@ -492,6 +500,7 @@ function applyState(next: State, playbackSnapshot = false): void {
     assignments = next.run?.agent_assignments ? { ...next.run.agent_assignments } : {};
     skillMode = next.run?.skill_mode ?? "scenario";
     turnMode = next.run?.turn_mode ?? "round_robin";
+    decisionMode = next.run?.decision_mode ?? "hybrid";
     renderAssignments();
     renderTimeline();
   }
@@ -515,6 +524,7 @@ function applyState(next: State, playbackSnapshot = false): void {
     }
     element<HTMLSelectElement>("message-format").value = next.config.proxy.message_format;
     element<HTMLSelectElement>("action-context-mode").value = next.config.proxy.action_context_mode;
+    element<HTMLInputElement>("use-memory-tiers").checked = next.config.proxy.use_memory_tiers;
     element<HTMLInputElement>("message-deduplicate").checked = next.config.proxy.message_deduplicate;
     element<HTMLInputElement>("message-relevant-memory").checked = next.config.proxy.message_relevant_memory;
     element<HTMLInputElement>("message-aggregate-events").checked = next.config.proxy.message_aggregate_events;
@@ -622,6 +632,12 @@ element("metrics").addEventListener("click", event => {
 function renderAssignments(): void {
   element<HTMLSelectElement>("skill-mode").value = skillMode;
   element<HTMLSelectElement>("turn-mode").value = turnMode;
+  element<HTMLSelectElement>("decision-mode").value = decisionMode;
+  element("decision-mode-help").textContent = decisionMode === "deterministic" ?
+    "Use engine-validated plans and rules only. The run stops if no deterministic decision exists." :
+    decisionMode === "llm" ?
+      "Ask the configured decision model every turn. The world still validates and applies the chosen action." :
+      "Use deterministic rules when they confidently cover the turn; ask the LLM otherwise.";
   element("turn-mode-help").textContent = turnMode === "shared_round" ?
     "Each Step or automatic cycle gives every active agent one action. Agents decide and act in a fixed order against the updated world state." :
     "Each Step or automatic cycle gives exactly one agent an action, rotating through the cast.";
@@ -1284,9 +1300,18 @@ function eventSummary(event: RunEvent): { title: string; text: string; tone: str
       const normalBytes = Number(compression.normal_user_bytes ?? 0);
       const sentBytes = Number(compression.sent_user_bytes ?? 0);
       const saved = normalBytes > sentBytes ? ` · ${Math.round((1 - sentBytes / normalBytes) * 100)}% smaller` : "";
-      return { title: "LLM proxy request", text: `Model: ${String(payload.model)} · ${String(compression.effective_mode ?? "normal")} · ${String(payload.memory_tier ?? compression.memory_tier ?? "short")}${saved}${payload.repair ? " · decision repair" : ""}`, tone: "neutral" };
+      return { title: "LLM proxy request", text: `Model: ${String(payload.model)} · ${String(compression.effective_mode ?? "normal")} · ${String(payload.memory_tier ?? compression.memory_tier ?? "current")}${saved}${payload.repair ? " · decision repair" : ""}`, tone: "neutral" };
     }
     case "validation": return { title: payload.valid ? "Decision validated" : "Invalid decision", text: String(payload.error ?? payload.action_id), tone: payload.valid ? "neutral" : "red" };
+    case "objective_planning_brief": return {
+      title: payload.action_id ? `Deterministic next step · ${String(payload.action_id)}` : "Deterministic planning brief",
+      text: String(payload.focus ?? payload.instruction ?? ""), tone: "teal"
+    };
+    case "loop_recovery": return {
+      title: `Replanned · ${String(payload.replacement_action_id)}`,
+      text: `Replaced ${String(payload.rejected_action_id)} with ${String(payload.replacement_action_id)} ${pretty(payload.replacement_arguments)}`,
+      tone: "amber"
+    };
     case "need_toggle": return { title: `Need ${String(payload.need)} ${payload.enabled ? "enabled" : "disabled"}`, text: `Actor ${String(payload.actor_id)}`, tone: "amber" };
     default: return { title: event.kind.replaceAll("_", " "), text: String(payload.reason ?? payload.command ?? ""), tone: "neutral" };
   }
@@ -1515,6 +1540,7 @@ async function command(name: string): Promise<void> {
     if (name === "start") {
       skillMode = skillModeSchema.parse(element<HTMLSelectElement>("skill-mode").value);
       turnMode = turnModeSchema.parse(element<HTMLSelectElement>("turn-mode").value);
+      decisionMode = decisionModeSchema.parse(element<HTMLSelectElement>("decision-mode").value);
     }
     const scenario = name === "reset" ? state?.run?.scenario_id : selectedScenario;
     if (name === "start") {
@@ -1524,7 +1550,7 @@ async function command(name: string): Promise<void> {
     }
     const nextState = stateSchema.parse(await api(name === "reopen" ? "/adventure/reopen" : `/control/${name}`, "POST",
       name === "reopen" ? {run_id: state?.run?.id} : (name === "start" || name === "reset") && scenario ? {
-        scenario_id: scenario, ...(name === "start" ? { agent_assignments: assignments, skill_mode: skillMode, turn_mode: turnMode } : {})
+        scenario_id: scenario, ...(name === "start" ? { agent_assignments: assignments, skill_mode: skillMode, turn_mode: turnMode, decision_mode: decisionMode } : {})
       } : {}));
     notice("");
     applyState(nextState);
@@ -1645,6 +1671,10 @@ element("skill-mode").addEventListener("change", () => {
 });
 element("turn-mode").addEventListener("change", () => {
   turnMode = turnModeSchema.parse(element<HTMLSelectElement>("turn-mode").value);
+  renderAssignments();
+});
+element("decision-mode").addEventListener("change", () => {
+  decisionMode = decisionModeSchema.parse(element<HTMLSelectElement>("decision-mode").value);
   renderAssignments();
 });
 element("agent-assignments").addEventListener("change", event => {
@@ -1795,6 +1825,7 @@ element("save-proxy").addEventListener("click", () => {
   }
   config.proxy.message_format = element<HTMLSelectElement>("message-format").value as State["config"]["proxy"]["message_format"];
   config.proxy.action_context_mode = element<HTMLSelectElement>("action-context-mode").value as State["config"]["proxy"]["action_context_mode"];
+  config.proxy.use_memory_tiers = element<HTMLInputElement>("use-memory-tiers").checked;
   config.proxy.message_deduplicate = element<HTMLInputElement>("message-deduplicate").checked;
   config.proxy.message_relevant_memory = element<HTMLInputElement>("message-relevant-memory").checked;
   config.proxy.message_aggregate_events = element<HTMLInputElement>("message-aggregate-events").checked;

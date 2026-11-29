@@ -1,12 +1,12 @@
 {
   "schema_version": "1.0",
   "proxy": {
-    "base_url": "http://127.0.0.1:1234/v1",
-    "model": "prism-ml/bonsai-27b",
-    "text_generation_model": "prism-ml/bonsai-27b",
-    "decision_model": "prism-ml/bonsai-27b",
-    "reasoning_model": "prism-ml/bonsai-27b",
-    "evaluation_model": "prism-ml/bonsai-27b",
+    "base_url": "http://127.0.0.1:9080/v1",
+    "model": "text-helper",
+    "text_generation_model": "text-helper",
+    "decision_model": "text-helper",
+    "reasoning_model": "text-helper",
+    "evaluation_model": "text-helper",
     "token_environment": null,
     "timeout_seconds": 120.0,
     "message_format": "normal",
@@ -31,10 +31,11 @@
     "reasoning_message_aggregate_events": false,
     "evaluation_message_aggregate_events": false,
     "text_generation_message_perception_delta": false,
-    "decision_message_perception_delta": false,
+    "decision_message_perception_delta": true,
     "reasoning_message_perception_delta": false,
     "evaluation_message_perception_delta": false,
-    "action_context_mode": "structured"
+    "action_context_mode": "structured",
+    "use_memory_tiers": false
   },
   "world": {
     "transport": "stdio",

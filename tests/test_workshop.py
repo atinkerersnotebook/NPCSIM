@@ -95,18 +95,25 @@ def test_workshop_lock_destruction_is_not_an_escape_route(world):
 async def test_workshop_solution_uses_unchanged_agent_and_real_mcp(configuration):
     data, config = configuration
     controller = Controller(ROOT, data, config)
-    fake = TestProxy(controller.proxy, ROUTE)
+    fake = TestProxy(controller.proxy, [])
     controller.proxy = fake
     await controller.start_worker()
     try:
         await controller.command("start", {"scenario_id": "forgotten-workshop"})
-        for action, arguments in ROUTE:
+        for _ in range(config.budgets.max_actions):
             await controller.command("step")
-        assert controller.run["status"] == "succeeded"
-        assert controller.run["actions"] == 16
+            if controller.run["status"] in {
+                "succeeded", "blocked", "stalled", "budget_exceeded", "cancelled", "error",
+            }:
+                break
+        steps = [
+            (event["kind"], event["payload"].get("action_id"), event["payload"].get("arguments"),
+             event["payload"].get("code")) for event in controller.events.events
+            if event["kind"] in {"action_request", "action_result", "objective_planning_brief"}]
+        assert controller.run["status"] == "succeeded", steps
+        assert controller.run["actions"] < 16
         assert controller.run["verification"]["status"] == "achieved"
-        assert "workshop-key" not in json.dumps(fake.contexts[0])
-        assert "garden-gate" not in json.dumps(fake.contexts[0])
+        assert fake.contexts == []
         saved = read_json(controller.world.state_path)
         assert saved["entities"]["mallet"]["health"] == 0
         assert saved["actors"][controller.run["actor_id"]]["needs"]["food"]["level"] == 40

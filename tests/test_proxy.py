@@ -8,6 +8,52 @@ from npc_sim.models import ProxyConfig
 from npc_sim.proxy import EmptyModelResponse, Proxy
 
 
+def test_proxy_defaults_to_current_memory_without_historical_tiers():
+    proxy = Proxy(ProxyConfig())
+    messages = proxy.context({"objective": "Continue"}, {"self": {"actor_id": "thief"}}, {
+        "recent": [{"action_id": "look"}, {"action_id": "take"}, {"action_id": "say"}],
+        "known_entities": {"prism": {"location": "entrance"}},
+        "enduring_facts": ["The gallery lock was closed."],
+    })
+    payload = json.loads(messages[1]["content"])
+    assert payload["memory"]["memory_scope"] == "current"
+    assert [item["action_id"] for item in payload["memory"]["recent"]] == ["take", "say"]
+    assert "known_entities" not in payload["memory"]
+    assert "enduring_facts" not in payload["memory"]
+    assert proxy.context_diagnostics["memory_tier"] is None
+
+
+def test_world_state_summary_omits_decision_schemas_and_large_village_metadata():
+    observation = {
+        "observation_revision": "obs-1",
+        "self": {"actor_id": "smith"},
+        "location": {"id": "forge", "name": "Forge"},
+        "narrative": "The forge is open for work.",
+        "actions": [{"id": "village_work", "arguments_schema": {"large": "x" * 30000}}],
+        "visible_entities": [{
+            "id": "anvil", "name": "Anvil", "kind": "fixture",
+            "description": "d" * 1000, "private_debug": "omit",
+        }],
+        "village": {
+            "minute": 540, "stocks": {"iron": 3}, "policy": "p" * 30000,
+            "social": {"relationships": "s" * 30000}, "maintenance": {"status": "due"},
+        },
+    }
+
+    messages = Proxy(ProxyConfig()).world_state_context(observation=observation)
+    payload = json.loads(messages[1]["content"])["observation"]
+
+    assert "actions" not in payload
+    assert "policy" not in payload["village"]
+    assert "social" not in payload["village"]
+    assert payload["village"]["maintenance"] == {"status": "due"}
+    assert payload["visible_entities"][0]["name"] == "Anvil"
+    assert "private_debug" not in payload["visible_entities"][0]
+    assert len(payload["visible_entities"][0]["description"]) <= 312
+    assert len(messages[1]["content"]) < 5000
+    assert observation["actions"][0]["arguments_schema"]["large"] == "x" * 30000
+
+
 @pytest.mark.asyncio
 async def test_openai_proxy_contract_and_no_auth(monkeypatch):
     seen = []
