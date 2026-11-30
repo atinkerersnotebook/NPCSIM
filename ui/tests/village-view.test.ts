@@ -1162,6 +1162,56 @@ function timelineObservation(minute: number, location = "cottages", available = 
     village: { minute, personal: { available_at: available } } };
 }
 
+test("timeline separates personal NPC observations from global Supervisor turns", () => {
+  const state = expanded();
+  state.world!.village!.minute = 485;
+  state.run!.agents!.torvin.goal = { id: "torvin-goal", objective: "Repair the wagon.", type: "custom", status: "active" };
+  const first = { ...timelineObservation(480), self: { actor_id: "torvin", location_id: "forge" },
+    narrative: "Personal view at 480.", location: { description: "Seen from the forge." },
+    visible_entities: [], visible_actors: [], messages: [] };
+  const second = { ...timelineObservation(480, "tavern"),
+    self: { actor_id: "elsie", location_id: "tavern" }, narrative: "Elsie's private view.",
+    location: { description: "Seen from the tavern." }, visible_entities: [], visible_actors: [], messages: [] };
+  const events = [
+    { ...timelineEvent(1, "observation", 480, first), cycle: 1 },
+    { ...timelineEvent(2, "observation", 480, second, "elsie"), cycle: 1 },
+    { ...timelineEvent(3, "observation", 480, {
+      ...first, narrative: "Later duplicate observation in the same time segment."
+    }), cycle: 2 },
+    timelineEvent(4, "world_state_context", 480, {
+      source_observation_event_id: "run:1",
+      description: "The authoritative global state: Torvin is at the forge and Elsie is at the tavern."
+    })
+  ];
+
+  const timeline = buildWorldTimeline(state, events, monitoredAgents(state))!;
+  const supervisor = timeline.rows.find(row => row.id === "__dungeon_master__")!;
+  const torvin = timeline.rows.find(row => row.id === "torvin")!;
+  const elsie = timeline.rows.find(row => row.id === "elsie")!;
+  assert.match(supervisor.spans[0].label, /World state \/ Turn 1/);
+  assert.doesNotMatch(supervisor.spans[0].label, /Round/);
+  assert.match(supervisor.spans[0].detail, /Global Supervisor state\n\n08:05/);
+  assert.match(supervisor.spans[0].detail, /Resident locations and current state:\n\n• torvin/i);
+  assert.match(supervisor.spans[0].detail, /torvin: .*forge/i);
+  assert.match(supervisor.spans[0].detail, /elsie: .*tavern/i);
+  assert.ok(torvin.personalStates.some(span => span.label === "Personal world state / Turn 1"
+    && span.detail.includes("Personal view at 480")));
+  assert.ok(elsie.personalStates.some(span => span.label === "Personal world state / Turn 1"
+    && span.detail.includes("Elsie's private view")));
+  assert.ok(!supervisor.spans[0].detail.includes("private view"));
+  assert.ok(torvin.personalStates.some(span => span.detail.includes("Current objective: Repair the wagon.")));
+  assert.equal(supervisor.spans.filter(span => span.start === 480).length, 1);
+  assert.equal(torvin.personalStates.filter(span => span.start === 480).length, 1);
+  assert.equal(elsie.personalStates.filter(span => span.start === 480).length, 1);
+  const grid = worldGanttMarkup(state, events, monitoredAgents(state), { orientation: "grid" });
+  assert.match(grid, /<strong>Torvin&#39;s forge<\/strong>/);
+  assert.match(grid, /<strong>Elsie&#39;s tavern<\/strong>/);
+  assert.match(grid, /location-chip/);
+  assert.doesNotMatch(grid, /<strong>● Personal world state \/ Turn/);
+  assert.match(grid, /<details class="timeline-world-view"><summary>World view<\/summary>/);
+  assert.doesNotMatch(grid, /<details class="timeline-world-view" open/);
+});
+
 test("resolved Dungeon Master appeals appear in the actor timeline with world changes", () => {
   const state = expanded();
   state.world!.village!.minute = 510;

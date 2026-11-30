@@ -1365,6 +1365,22 @@ def test_unavailable_supplier_cannot_receive_order_and_failed_attempt_is_pure(wo
     assert ("sleeping" if busy == "sleeping" else "occupied") in descriptor["reason"]
 
 
+def test_order_supplier_must_produce_requested_product(world):
+    before = world.state.model_dump()
+    args = {"supplier": "hobb", "product": "flour", "quantity": 6,
+            "deadline": 600, "required_fresh_until": 600}
+
+    result = economy.apply(world, args=args, action="village_propose_order")
+
+    assert result[0:2] == ("REJECTED", "INVALID_ORDER")
+    assert world.state.model_dump() == before
+    descriptor = next(action for action in economy.actions(world) if action["id"] == "village_propose_order")
+    flour_rule = next(rule for rule in descriptor["arguments_schema"]["allOf"]
+                      if rule["if"]["properties"]["product"]["const"] == "flour")
+    assert "mara" in flour_rule["then"]["properties"]["supplier"]["enum"]
+    assert "hobb" not in flour_rule["then"]["properties"]["supplier"]["enum"]
+
+
 @pytest.mark.parametrize("sleeping", [False, True])
 def test_buyer_must_be_awake_and_available_to_speak(world, sleeping):
     world.actor.location_id = world.state.actors["jory"].location_id

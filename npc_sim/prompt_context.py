@@ -134,6 +134,76 @@ def world_state_observation_context(value: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def authoritative_world_state_context(value: dict[str, Any]) -> dict[str, Any]:
+    entities = {
+        key: {
+            field: (_trim_text(item, WORLD_STATE_DESCRIPTION_CHARACTERS)
+                    if field == "description" else item)
+            for field in ("name", "kind", "description", "location", "broken", "open", "locked",
+                          "health", "max_health")
+            for item in [entity.get(field)] if item is not None
+        }
+        for key, entity in value.get("entities", {}).items()
+        if isinstance(entity, dict)
+    }
+    actors = {
+        key: {field: actor.get(field) for field in ("location_id", "inventory")
+              if actor.get(field) is not None}
+        for key, actor in value.get("actors", {}).items()
+        if isinstance(actor, dict)
+    }
+    result = {
+        key: copy.deepcopy(value[key]) for key in ("world_id", "scenario_id", "revision")
+        if key in value
+    }
+    result.update(entities=entities, actors=actors)
+    village = value.get("village")
+    if isinstance(village, dict):
+        result["village"] = {
+            key: copy.deepcopy(village[key]) for key in (
+                "minute", "breakdown", "repaired", "stocks", "tasks", "deadlines",
+                "notices", "incidents", "active_work",
+            ) if key in village
+        }
+        for key in ("notices", "active_work"):
+            if isinstance(result["village"].get(key), list):
+                result["village"][key] = result["village"][key][-8:]
+    return result
+
+
+def authoritative_world_state_summary(value: dict[str, Any]) -> str:
+    actors = value.get("actors", {})
+    locations: dict[str, list[str]] = {}
+    for actor_id, actor in actors.items():
+        if not isinstance(actor, dict):
+            continue
+        location = actor.get("location_id") or actor.get("start_location_id") or "unknown location"
+        locations.setdefault(str(location), []).append(str(actor_id))
+    location_names = []
+    entities = value.get("entities", {})
+    for location_id, actor_ids in sorted(locations.items()):
+        entity = entities.get(location_id, {})
+        location_name = entity.get("name", location_id) if isinstance(entity, dict) else location_id
+        location_names.append(f"{location_name}: {', '.join(sorted(actor_ids))}")
+    village = value.get("village")
+    if isinstance(village, dict):
+        minute = village.get("minute")
+        time_text = ""
+        if isinstance(minute, int):
+            day = minute // 1440 + 1
+            time_text = f"Day {day} {minute % 1440 // 60:02d}:{minute % 60:02d}: "
+        mill_text = ""
+        if "breakdown" in village:
+            mill_text = f" mill {'broken down' if village['breakdown'] else 'operational'};"
+            if village.get("repaired"):
+                mill_text = " mill repaired;"
+        open_tasks = village.get("tasks", {})
+        task_count = len(open_tasks) if isinstance(open_tasks, dict) else 0
+        second = f"Global systems:{mill_text} {task_count} active task(s)."
+        return f"{time_text}{len(actors)} actors. " + "; ".join(location_names) + ". " + second
+    return f"Global state contains {len(actors)} actors. " + "; ".join(location_names) + "."
+
+
 def memory_context(value: dict[str, Any], tier: str = "long") -> dict[str, Any]:
     result = copy.deepcopy(value)
     result.pop("agent_profile", None)
@@ -293,7 +363,7 @@ def review_context(value: dict[str, Any]) -> dict[str, Any]:
     if "team" in value:
         result["team"] = {
             actor: {**{key: copy.deepcopy(item) for key, item in member.items() if key != "observation"},
-                    "observation": observation_context(member["observation"], supervisor=True)
+                    "observation": _progress_observation(member["observation"])
                     if member["observation"] is not None else None}
             for actor, member in value["team"].items()
         }

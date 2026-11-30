@@ -56,6 +56,18 @@ def test_snapshot_scenario_keeps_private_success_criteria_out_of_observation(tmp
     assert item.state.village.incidents is None
 
 
+def test_look_at_readable_store_board_reports_visible_prices(tmp_path):
+    item = World(scenario(), tmp_path / "snapshot-prices.json", "snapshot-prices", "nella", "session-nella")
+    item.actor.location_id = "general-store"
+
+    result = item.act("inspect", item.revision(), "look", {"target": "price-board"})
+
+    assert result["outcome"] == "APPLIED"
+    assert "grain farm to watermill for 1 coin" in result["explanation"]
+    assert "flour watermill to bakery for 2 coins" in result["explanation"]
+    assert "bread bakery to tavern for 3 coins" in result["explanation"]
+
+
 def test_warehouse_scenario_has_three_loaf_move_ladder_and_six_unit_requirement(tmp_path):
     item = warehouse_world(tmp_path)
     warehouse = item.scenario.village.warehouse

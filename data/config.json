@@ -5,7 +5,7 @@
     "model": "text-helper",
     "text_generation_model": "text-helper",
     "decision_model": "text-helper",
-    "reasoning_model": "text-helper",
+    "reasoning_model": "default",
     "evaluation_model": "text-helper",
     "token_environment": null,
     "timeout_seconds": 120.0,

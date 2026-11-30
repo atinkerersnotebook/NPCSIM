@@ -878,6 +878,56 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "90339cc896c142749b3040a8529eb3db",
+      "objective": "Continue your ordinary local duties. Act only on personally observed conditions, received messages, and funded requests; do not infer another resident's private task.",
+      "recorded_at": "2026-11-30T12:25:48.870229+00:00",
+      "findings": [
+        {
+          "reason": "Brunch supplies or cooking prerequisites are not yet ready.",
+          "evidence_ids": [
+            "90339cc896c142749b3040a8529eb3db:536"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that brunch supplies are not yet ready at the tavern, specifically indicating ingredients_at_tavern is false, which violates the objective requirement to have fresh bread and firewood at the tavern by 11:00 for cooking.",
+          "evidence_ids": [
+            "90339cc896c142749b3040a8529eb3db:536"
+          ]
+        },
+        {
+          "reason": "No evidence exists that the required six fresh loaves of bread were produced at the bakery or delivered to the tavern by the deadline. The final verification explicitly states that fresh_ingredients is zero, contradicting the objective of supplying 12 brunch portions with six loaves of bread.",
+          "evidence_ids": [
+            "90339cc896c142749b3040a8529eb3db:536"
+          ]
+        },
+        {
+          "reason": "Although multiple supply requests were attempted and coordinated via the tin-can network, the final verification shows no successful delivery or fulfillment of the bread supply, and all attempts ended with HTTP 400 errors or invalid property errors, indicating failure to execute a valid supply order.",
+          "evidence_ids": [
+            "90339cc896c142749b3040a8529eb3db:108",
+            "90339cc896c142749b3040a8529eb3db:109",
+            "90339cc896c142749b3040a8529eb3db:200",
+            "90339cc896c142749b3040a8529eb3db:207",
+            "90339cc896c142749b3040a8529eb3db:223",
+            "90339cc896c142749b3040a8529eb3db:229",
+            "90339cc896c142749b3040a8529eb3db:230",
+            "90339cc896c142749b3040a8529eb3db:246",
+            "90339cc896c142749b3040a8529eb3db:252",
+            "90339cc896c142749b3040a8529eb3db:253",
+            "90339cc896c142749b3040a8529eb3db:270",
+            "90339cc896c142749b3040a8529eb3db:276",
+            "90339cc896c142749b3040a8529eb3db:277",
+            "90339cc896c142749b3040a8529eb3db:293",
+            "90339cc896c142749b3040a8529eb3db:345",
+            "90339cc896c142749b3040a8529eb3db:358",
+            "90339cc896c142749b3040a8529eb3db:270",
+            "90339cc896c142749b3040a8529eb3db:276",
+            "90339cc896c142749b3040a8529eb3db:277",
+            "90339cc896c142749b3040a8529eb3db:293"
+          ]
+        }
+      ]
     }
   ]
 }

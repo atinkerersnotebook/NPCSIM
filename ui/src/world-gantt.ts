@@ -100,10 +100,10 @@ function dailyPlanDetail(event: { result: string; details?: unknown } | undefine
     .filter(Boolean).join("\n");
 }
 export function timelineEventProjection(event: RunEvent): RunEvent | null {
-  const payload = event.kind === "observation" ? observationSchema.parse(event.payload)
+  const payload = event.kind === "observation" ? observedSchema.passthrough().parse(event.payload)
     : event.kind === "decision" ? decisionSchema.parse(event.payload)
     : event.kind === "action_request" ? requestSchema.parse(event.payload)
-    : event.kind === "action_result" ? resultSchema.parse(event.payload)
+    : event.kind === "action_result" ? resultSchema.passthrough().parse(event.payload)
     : event.kind === "dungeon_master_ruling" ? dungeonMasterRulingSchema.parse(event.payload)
     : event.kind === "dungeon_master_review" ? supervisorReviewSchema.parse(event.payload)
     : event.kind === "action_context" ? actionContextSchema.parse(event.payload)
@@ -178,6 +178,16 @@ export interface GanttSpan {
   activity?: Exclude<GanttActivity, "all">;
   kind: "action" | "travel" | "wait" | "sleep" | "route" | "free" | "rejected" | "event";
 }
+type TimelineRow = GanttAgent & {
+  occupation: string;
+  positions: Position[];
+  locations: { start: number; end: number; location: string }[];
+  spans: GanttSpan[];
+  personalStates: GanttSpan[];
+};
+const timelineSpans = (row: TimelineRow) => [...row.personalStates, ...row.spans]
+  .sort((a, b) => a.start - b.start
+    || Number(b.label.startsWith("Personal world state")) - Number(a.label.startsWith("Personal world state")));
 export interface GanttLink {
   at: number;
   from: string;
@@ -424,19 +434,19 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
   const rows = cast.map(agent => ({
     ...agent, occupation: agent.visitor ? "Visitor" : state.world?.village?.roster[agent.id]?.occupation ?? "",
     positions: [] as Position[], locations: [] as { start: number; end: number; location: string }[],
-    spans: [] as GanttSpan[]
-  }));
+    spans: [] as GanttSpan[], personalStates: [] as GanttSpan[]
+  })) as TimelineRow[];
   rows.unshift({
     id: "__dungeon_master__", name: "Supervisor", locationId: "", current: true,
     occupation: "World state", visitor: false,
     positions: [] as Position[], locations: [] as { start: number; end: number; location: string }[],
-    spans: [] as GanttSpan[]
+    spans: [] as GanttSpan[], personalStates: [] as GanttSpan[]
   } as typeof rows[number]);
   rows.push({
     id: "__dungeon_master_review__", name: "Supervisor", locationId: "", current: true,
     occupation: "Actions reviewed", visitor: false,
     positions: [] as Position[], locations: [] as { start: number; end: number; location: string }[],
-    spans: [] as GanttSpan[]
+    spans: [] as GanttSpan[], personalStates: [] as GanttSpan[]
   } as typeof rows[number]);
   const byId = new Map(rows.map(row => [row.id, row]));
   const worldState = byId.get("__dungeon_master__");
@@ -445,6 +455,12 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
     decision?: z.infer<typeof decisionSchema>; observation?: string }>();
   const decisions = new Map<string, z.infer<typeof decisionSchema>>();
   const observations = new Map<string, string>();
+  const currentObjectives = new Map<string, string>();
+  for (const [actorId, agent] of Object.entries(state.run?.agents ?? {})) {
+    const saved = agent as { goal?: { objective?: string }; memory?: { objective_brief?: { focus?: string } } };
+    const objective = saved.memory?.objective_brief?.focus ?? saved.goal?.objective;
+    if (objective) currentObjectives.set(actorId, objective);
+  }
   const heardMessages = new Map<string, Set<string>>();
   const walkingPlans = new Map<string, { destination: string; purpose: string }>();
   const milestones: Milestone[] = [];
@@ -464,8 +480,8 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
   for (const event of source.filter(item => item.kind === "observation")) {
     const cycle = event.round ?? event.cycle;
     if (roundNarratives.has(cycle)) continue;
-    const observation = observationSchema.parse(event.payload);
-    roundNarratives.set(cycle, observation.narrative.trim());
+    const narrative = (event.payload as { narrative?: unknown }).narrative;
+    roundNarratives.set(cycle, typeof narrative === "string" ? narrative.trim() : "");
   }
   const rulings = new Map<string, z.infer<typeof dungeonMasterRulingSchema>>();
   for (const event of source.filter(event => event.kind === "dungeon_master_ruling")) {
@@ -519,26 +535,44 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
         ...(observations.has(event.actor_id) ? { observation: observations.get(event.actor_id) } : {}) });
       decisions.delete(event.actor_id);
     } else if (event.kind === "observation") {
-      const observation = observationSchema.parse(event.payload);
-      const entities = observation.visible_entities.map(entity => {
-        const name = state.world?.entities[entity.id]?.name ?? entity.id;
+      const observation = observedSchema.passthrough().parse(event.payload);
+      const raw = event.payload as Record<string, unknown>;
+      const visibleEntities = Array.isArray(raw.visible_entities)
+        ? raw.visible_entities as Record<string, unknown>[] : [];
+      const visibleActors = Array.isArray(raw.visible_actors)
+        ? raw.visible_actors as Record<string, unknown>[] : [];
+      const receivedMessages = Array.isArray(raw.messages)
+        ? raw.messages as Record<string, unknown>[] : [];
+      const entities = visibleEntities.map(entity => {
+        const entityId = typeof entity.id === "string" ? entity.id : "unknown";
+        const name = state.world?.entities[entityId]?.name ?? entityId;
         const raw = entity as { id: string; open?: boolean; required_work?: string[]; status?: string };
         const stateParts = [raw.open === true ? "open" : raw.open === false ? "closed" : null,
           raw.required_work?.length ? `needs ${raw.required_work.join(", ")}` : null]
           .filter(Boolean);
         return `${name}${stateParts.length ? ` (${stateParts.join("; ")})` : ""}`;
       });
-      const actors = (observation.visible_actors ?? []).map(actor => actor.actor_id);
+      const actors = visibleActors.map(actor => actor.actor_id).filter(
+        (actor): actor is string => typeof actor === "string");
       const heard = heardMessages.get(event.actor_id) ?? new Set<string>();
-      const messages = (observation.messages ?? [])
+      const messages = receivedMessages
         .filter(message => message.actor_id !== event.actor_id)
         .map(message => `${message.actor_id}: “${message.text}”`)
         .filter(message => !heard.has(message));
       messages.forEach(message => heard.add(message));
       heardMessages.set(event.actor_id, heard);
-      const carrying = observation.self.inventory.map(item => item.name);
+      const rawSelf = raw.self && typeof raw.self === "object"
+        ? raw.self as Record<string, unknown> : {};
+      const inventory = Array.isArray(rawSelf.inventory)
+        ? rawSelf.inventory as Record<string, unknown>[] : [];
+      const carrying = inventory.map(item => item.name).filter(
+        (name): name is string => typeof name === "string");
       const sharedNarrative = roundNarratives.get(event.round ?? event.cycle) ?? "";
-      const privatePerspective = [observation.location.description, observation.narrative]
+      const location = raw.location && typeof raw.location === "object"
+        ? raw.location as Record<string, unknown> : {};
+      const narrative = typeof raw.narrative === "string" ? raw.narrative : "";
+      const locationDescription = typeof location.description === "string" ? location.description : "";
+      const privatePerspective = [locationDescription, narrative]
         .filter((text, index, values) => text && values.indexOf(text) === index
           && !sharedNarrative.includes(text.trim()));
       observations.set(event.actor_id, [
@@ -549,28 +583,50 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
         messages.length ? `Messages heard: ${messages.join(" ")}` : ""
       ].filter(Boolean).join("\n\n"));
       recordObservation(observation, event.sequence);
+      const at = timeOf(observation);
+      const personalRow = byId.get(event.actor_id);
+      const isFullPersonalObservation = typeof raw.narrative === "string"
+        && typeof locationDescription === "string" && Array.isArray(raw.visible_entities);
+      if (personalRow && isFullPersonalObservation && at !== undefined && at <= now) {
+        const start = turns ? Math.max(0, (event.round ?? event.cycle) - 1)
+          : Math.floor(at / 5) * 5;
+        if (!personalRow.personalStates.some(item => item.start === start)) {
+          personalRow.personalStates.push({
+            start,
+            end: turns ? event.round ?? event.cycle : start,
+            location: observation.self.location_id, kind: "event",
+            label: `Personal world state / Turn ${event.cycle}`,
+            detail: [locationDescription, narrative,
+              carrying.length ? `Carrying: ${carrying.join(", ")}.` : "Carrying: nothing.",
+              entities.length ? `Nearby: ${entities.join(", ")}.` : "Nothing else is visible nearby.",
+              actors.length ? `Other actors visible: ${actors.join(", ")}.` : "No other actors are visible.",
+              messages.length ? `Messages heard: ${messages.join(" ")}` : ""]
+              .filter(Boolean).filter((text, index, values) => values.indexOf(text) === index).join("\n\n"),
+            status: "OBSERVED", activity: "events"
+          });
+        }
+      }
       if (worldState && event.sequence === Math.min(...source.filter(item =>
         item.kind === "observation" && item.cycle === event.cycle).map(item => item.sequence))) {
-        const round = event.round ?? event.cycle;
+        const turn = event.cycle;
         const at = timeOf(observation);
-        const start = turns ? Math.max(0, round - 1) : Math.floor((at ?? 0) / 5) * 5;
-        const end = turns ? round : start + 5;
-        const occupied = rows.filter(row => row.id !== "__dungeon_master__").map(row => {
-          const position = row.positions.filter(item => item.order < event.sequence).at(-1);
-          return position ? `${row.name} at ${state.world?.entities[position.location]?.name ?? position.location}` : null;
-        }).filter((value): value is string => value !== null);
-        const detail = `${observation.narrative}\n\nCast state: ${occupied.join(";") || "initializing"}.`;
+        const start = turns ? Math.max(0, turn - 1) : Math.floor((at ?? 0) / 5) * 5;
+        const end = turns ? turn : start + 5;
         const summary = worldStateContexts.get(event.id);
         const diagnostics = summary ? decisionDiagnostics(state, summary) : undefined;
+        const detail = summary?.description ?? "Authoritative global world snapshot recorded for this turn.";
+        const label = `World state / Turn ${turn}`;
         const existing = worldState.spans.find(span => span.start === start);
         if (existing) {
-          existing.originalDetail = detail;
-          existing.detail = summary?.description ?? detail;
+          if (summary) {
+            existing.originalDetail = detail;
+            existing.detail = summary.description;
+          }
         }
         else worldState.spans.push({
           start, end, location: "", kind: "event",
-          label: `World state / Round ${round}`,
-          detail: summary?.description ?? detail, originalDetail: detail, status: "RECORDED",
+          label,
+          detail, originalDetail: detail, status: "RECORDED",
           ...(diagnostics?.model ? { model: diagnostics.model } : {}),
           ...(diagnostics?.promptFormat ? { promptFormat: diagnostics.promptFormat } : {}),
           ...(diagnostics?.debugFlags.length ? { debugFlags: diagnostics.debugFlags } : {})
@@ -721,6 +777,10 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
         routeChanges.push({ at: start, actor: event.actor_id, active: action === "village_start_route" });
         if (action === "village_start_route") milestones.push({ at: start, label: "Wagon route started", detail: result.explanation });
       }
+    } else if (event.kind === "objective_planning_brief") {
+      const brief = objectSchema.parse(event.payload);
+      const focus = typeof brief.focus === "string" ? brief.focus.trim() : "";
+      if (focus) currentObjectives.set(event.actor_id, focus);
     } else if (event.kind === "control" && event.village_minute !== undefined) {
       const value = objectSchema.parse(event.payload);
       if (value.command === "pause" && value.source === "llm_unavailable") {
@@ -796,6 +856,41 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
       ...(diagnostics?.promptFormat ? { promptFormat: diagnostics.promptFormat } : {}),
       ...(diagnostics?.debugFlags.length ? { debugFlags: diagnostics.debugFlags } : {})
     });
+  }
+  if (worldState) {
+    for (const span of worldState.spans) {
+      const residentStates = rows.filter(row => !row.id.startsWith("__dungeon_master") && !row.visitor)
+        .map(row => {
+          const point = row.positions.filter(item => item.at <= span.end).at(-1)
+            ?? row.positions.filter(item => item.at <= span.start).at(-1);
+          if (!point) return null;
+          const location = state.world?.entities[point.location]?.name ?? point.location;
+          const actor = state.world?.actors[row.id];
+          const inventory = actor?.inventory?.length
+            ? ` carrying ${actor.inventory.map(item => item).join(", ")}` : " carrying nothing";
+          const activity = row.spans.filter(item => item.start <= span.end).at(-1)?.label;
+          return `${row.name}: ${location}${inventory}${activity ? `; last recorded action: ${activity}` : ""}`;
+        }).filter((value): value is string => value !== null);
+      const minute = turns ? undefined : Math.floor(span.end);
+      const clock = minute === undefined ? "" : `${villageClockText(villageClockTime(minute))}. `;
+      const mill = state.world?.village?.breakdown
+        ? "The mill is broken down."
+        : state.world?.village?.repaired ? "The mill is repaired." : "The mill is operational.";
+      span.detail = [
+        "Global Supervisor state",
+        `${clock.trim()} ${mill}`.trim(),
+        "Resident locations and current state:",
+        ...residentStates.map(value => `• ${value}.`)
+      ].join("\n\n");
+      span.label = span.label.replace(/World state \/ Round/, "World state / Turn");
+    }
+  }
+  for (const row of rows) {
+    const objective = currentObjectives.get(row.id);
+    if (!objective) continue;
+    for (const stateCard of row.personalStates) {
+      stateCard.detail = `Current objective: ${objective}\n\n${stateCard.detail}`;
+    }
   }
   for (const event of state.world?.village?.events ?? []) {
     if (event.minute > now) continue;
@@ -968,7 +1063,8 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
     }
     now = terminalTurn;
   }
-  const times = rows.flatMap(row => [...row.positions.map(point => point.at), ...row.spans.map(span => span.start)]);
+  const times = rows.flatMap(row => [...row.positions.map(point => point.at),
+    ...timelineSpans(row).map(span => span.start)]);
   const start = Math.min(now, ...times);
   const paired = new Set<GanttLink>();
   const resolvedLinks: GanttLink[] = links.filter(link => link.kind === "trade");
@@ -1031,10 +1127,17 @@ export function worldGanttMarkup(state: State, events: readonly RunEvent[], agen
     const bucket = (value: number) => chart.turns ? Math.floor(value) : Math.floor(value / 5) * 5;
     const cells = new Map<number, Map<string, GanttSpan[]>>();
     for (const row of rows) {
-      for (const item of row.spans.filter(item => visible(item) && matches(item))) {
+      for (const item of timelineSpans(row).filter(item => visible(item) && matches(item))) {
         const turn = bucket(item.start);
         const byActor = cells.get(turn) ?? new Map<string, GanttSpan[]>();
         const items = byActor.get(row.id) ?? [];
+        if (item.label.startsWith("Personal world state") && item.location
+          && !items.some(existing => existing.status === "LOCATION" && existing.location === item.location)) {
+          items.push({
+            ...item, end: item.start, label: placeName(item.location),
+            detail: placeName(item.location), kind: "event", activity: "events", status: "LOCATION"
+          });
+        }
         items.push(item);
         byActor.set(row.id, items);
         cells.set(turn, byActor);
@@ -1061,21 +1164,26 @@ export function worldGanttMarkup(state: State, events: readonly RunEvent[], agen
       <div class="timeline-grid-scroll"><table class="timeline-grid-table"><thead><tr><th scope="col">${chart.turns ? "Turn" : "Time"}</th>${rows.map(row => `<th scope="col">${escape(row.name)}<small>${escape(row.occupation)}</small></th>`).join("")}</tr></thead><tbody>
         ${turns.map(turn => `<tr><th scope="row">${escape(chart.turns ? `Turn ${turn}` : format(turn))}</th>${rows.map(row => `<td>${(cells.get(turn)?.get(row.id) ?? []).map(item => {
           const range = item.start === item.end ? format(item.start) : `${format(item.start)} - ${format(item.end)}`;
+          const worldView = item.label.startsWith("Personal world state") || item.label.startsWith("World state /");
+          const content = `${item.label.startsWith("Personal world state") ? "" : `<strong>${item.status === "LOCATION" ? "" : `${escape(activityIcon(item))} `}${escape(item.label)}</strong>`}${item.status === "LOCATION" ? "" : `<span>${escape(item.detail)}</span>`}`;
+          const displayed = worldView
+            ? `<details class="timeline-world-view"><summary>${escape(item.label.startsWith("Personal world state") ? "World view" : item.label)}</summary>${content}</details>`
+            : content;
           return `<article tabindex="0" role="img" data-gantt-focus="${escape(`${row.id}:${item.kind}:${item.start}:${item.label}`)}"
             data-gantt-title="${escape(item.label)}" data-gantt-icon="${escape(activityIcon(item))}" data-gantt-status="${escape(item.status ?? item.kind)}"
             data-gantt-range="${escape(range)}" data-gantt-place="${escape(item.location ? placeName(item.location) : "")}" data-gantt-model="${escape(item.model ?? "engine")}"
             data-gantt-prompt="${escape(item.promptFormat ?? "deterministic")}" data-gantt-flags="${escape(item.debugFlags?.join(",") ?? "none")}"
             data-gantt-detail="${escape(item.detail)}" data-gantt-arguments="${escape(item.arguments ?? "")}" data-gantt-expected="${escape(item.expectedOutcome ?? "")}"
             data-gantt-subgoal="${escape(item.subgoal ?? "")}" data-gantt-plan="${escape(item.plan?.join("\n") ?? "")}" data-gantt-reasoning="${escape(item.reasoning ?? "")}"
-            data-gantt-agent-name="${escape(row.name)}" class="timeline-grid-cell-card ${item.kind}${item.kind === "rejected" ? " rejected" : ""}">
-            <strong>${escape(activityIcon(item))} ${escape(item.label)}</strong><span>${escape(item.detail)}</span></article>`;
+            data-gantt-agent-name="${escape(row.name)}" class="timeline-grid-cell-card ${item.kind}${item.kind === "rejected" ? " rejected" : ""}${item.status === "LOCATION" ? " location-chip" : ""}${worldView ? " world-state-card" : ""}"
+            ${item.status === "LOCATION" && item.location ? `style="--location-color:${locationColour(item.location)}"` : ""}>${displayed}</article>`;
         }).join("")}</td>`).join("")}</tr>`).join("")}
         ${turns.length ? "" : '<tr><td colspan="' + (rows.length + 1) + '">No matching activities in this time range.</td></tr>'}
       </tbody></table></div></section>`;
   }
   if (orientation === "vertical") {
     const entries = chart.rows.filter(row => !hiddenRows.has(row.id)).flatMap(row =>
-      row.spans.filter(item => visible(item) && matches(item)).map(item => ({ row, item })))
+      timelineSpans(row).filter(item => visible(item) && matches(item)).map(item => ({ row, item })))
       .sort((a, b) => a.item.start - b.item.start || a.item.end - b.item.end || a.row.name.localeCompare(b.row.name));
     const milestones = activity === "all" || activity === "milestones" ? chart.milestones
       .filter(mark => mark.at >= cutoff) : [];
@@ -1197,7 +1305,7 @@ export function worldGanttMarkup(state: State, events: readonly RunEvent[], agen
         <rect x="${x(band.start)}" y="${y + 4}" width="${w}" height="${backgroundHeight}" rx="0" fill="${locationColour(band.location)}" opacity=".8"/>
         ${w > 80 ? `<text x="${x(band.start) + w / 2}" y="${y + 16}" text-anchor="middle" class="gantt-place" clip-path="url(#${clip})">${escape(placeName(band.location))}</text>` : ""}</g>`;
     }).join("");
-    const spans = row.spans.filter(visible);
+    const spans = timelineSpans(row).filter(visible);
     const durationSpans = spans.filter(item => item.end > item.start || item.kind !== "event")
       .sort((a, b) => Number(a.kind !== "route" && a.kind !== "sleep") - Number(b.kind !== "route" && b.kind !== "sleep"));
     const bars = durationSpans.map((item, barIndex) => {
@@ -1361,7 +1469,7 @@ export function worldGanttMarkup(state: State, events: readonly RunEvent[], agen
       ? "Rounds group ordered agent actions. Round-robin episodes contain one action per round; shared-round episodes may contain several sequential actions. Turn 0 is the initial observation. Boxes show recorded actions; red diamonds mark rejected attempts."
       : "Boxes show action time or reserved availability, not model thinking time. Diamonds mark instant or free actions; red diamonds are rejected actions."}
       Arrows connect an NPC's request, chat, or response to the other NPC. Hover or focus for details. Scroll sideways to explore.</p>
-    ${activity !== "all" && events.length && !chart.rows.some(row => row.spans.some(item => visible(item) && matches(item)))
+    ${activity !== "all" && events.length && !chart.rows.some(row => timelineSpans(row).some(item => visible(item) && matches(item)))
       && !(activity === "milestones" && chart.milestones.some(mark => mark.at >= cutoff))
       ? '<p class="gantt-help">No matching activities in this time range.</p>' : ""}
     <div id="gantt-tooltip" class="gantt-tooltip" role="tooltip" hidden></div>

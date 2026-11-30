@@ -156,15 +156,12 @@ def test_review_deduplicates_static_context_and_summarizes_evidence_without_losi
     assert value["goal"] == payload["goal"] and value["config"] == payload["config"]
     for actor, member in value["team"].items():
         latest = member["observation"]
-        assert latest["self"] == payload["team"][actor]["observation"]["self"]
-        assert latest["actions"][0]["availability"] == "blocked"
-        assert latest["actions"][0]["reason"] == "Missing iron."
-        assert latest["actions"][0]["target_requirements"] == {"wagon": ["forge"]}
-        assert "arguments_schema" not in latest["actions"][0]
-        assert latest["visible_entities"][0]["status"] == "broken"
-        assert latest["visible_entities"][1]["text"] == "Use two planks."
+        assert latest["self"]["actor_id"] == actor
+        assert latest["self"]["location_id"] == "forge"
+        assert latest["self"]["inventory"]
+        assert "body" not in latest["self"]
+        assert "actions" not in latest and "visible_entities" not in latest
         assert latest["village"]["personal"]["life"]["hungry"]
-        assert latest["village"]["personal"]["known_routes"] == ["forge-square"]
         assert "beliefs" not in latest["village"]["personal"]
         assert "events" not in latest["village"] and "notices" not in latest["village"]
         assert latest["erp"] == {"pending_orders": ["order-1"]}
@@ -206,6 +203,25 @@ def test_review_window_keeps_original_event_ids_and_verifications_and_does_not_i
         Finding(reason="Invalid citation.", evidence_ids=["run:0"])])
     with pytest.raises(ValueError, match="outside"):
         validate_review(invalid, value["evidence"], DungeonMasterConfig())
+
+
+def test_review_team_uses_compact_progress_observations():
+    payload = review_payload(1)
+    for member in payload["team"].values():
+        if member["observation"]:
+            member["observation"]["actions"] = [
+                {"id": "huge-action", "arguments_schema": {"blob": "x" * 5000}}
+            ]
+            member["observation"]["visible_entities"] = [
+                {"id": "entity", "description": "y" * 5000}
+            ]
+
+    value = review_context(payload)
+
+    assert all("actions" not in (member["observation"] or {})
+               and "visible_entities" not in (member["observation"] or {})
+               for member in value["team"].values())
+    assert len(json.dumps(value)) < 15000
 
 
 def test_short_term_result_text_is_bounded_without_trimming_current_action_schemas_or_saved_memory():

@@ -1160,6 +1160,28 @@ def _supplier(world: "World", product: str, destination: str) -> str | None:
     return candidates[0] if len(candidates) == 1 else None
 
 
+def valid_suppliers(world: "World", product: str) -> set[str]:
+    base, _ = village.context(world)
+    suppliers = {
+        rid for rid, resident in base.residents.items()
+        if resident.job and product in resident.job.outputs
+    }
+    suppliers.update(route.seller for route in base.deliveries if route.resource == product)
+    policy = config(world)
+    if policy and policy.suppliers.get(product):
+        suppliers.add(policy.suppliers[product])
+        suppliers.update(policy.supplier_alternatives.get(product, []))
+    from npc_sim import village_firewood, village_livestock, village_research
+    if product == "firewood" and village_firewood.enabled(world):
+        suppliers.add(world.state.village.firewood.config.supplier)
+    if (world.state.village.livestock and product in {"milk", "eggs", "compost",
+                                                    "plant-scraps", "compost-material"}):
+        suppliers.add(world.state.village.livestock.config.keeper)
+    if discovery := village_research.discoveries(world).get(product):
+        suppliers.add(discovery.owner)
+    return suppliers
+
+
 def _supply_buckets(world: "World", location: str, product: str,
                     include_orders: bool = False, *, personal: bool = False) -> list[dict[str, Any]]:
     state = world.state.village
@@ -1574,11 +1596,12 @@ def _propose(world: "World", args: dict[str, Any]) -> tuple[str, str, str, None]
     deadline, fresh = args.get("deadline"), args.get("required_fresh_until")
     from npc_sim import village_research
     if (supplier not in base.residents or supplier == buyer or product not in village_research.prices(world)
+            or supplier not in valid_suppliers(world, product)
             or isinstance(quantity, bool) or not isinstance(quantity, int) or quantity <= 0
             or isinstance(deadline, bool) or not isinstance(deadline, int)
             or isinstance(fresh, bool) or not isinstance(fresh, int)
             or deadline < state.minute or fresh < deadline):
-        return "REJECTED", "INVALID_ORDER", "Choose real supplier, product, quantity and future deadline/use.", None
+        return "REJECTED", "INVALID_ORDER", "Choose a supplier that produces this product, plus a real quantity and future deadline/use.", None
     policy = config(world)
     if (policy and buyer == policy.innkeeper and product in {"milk", "eggs"}
             and fresh // 1440 == state.minute // 1440
@@ -2519,6 +2542,8 @@ def actions(world: "World") -> list[dict[str, Any]]:
                        "reason": blocked[1] if blocked else None})
 
     suppliers = sorted(set(base.residents) - {world.actor_id})
+    supplier_products = {product: sorted(valid_suppliers(world, product) - {world.actor_id})
+                         for product in village_research.prices(world)}
     nearby = [rid for rid in suppliers if rid in village.local_residents(world, world.actor.location_id)]
     ready = [rid for rid in nearby if _conversation_blocker(world, rid) is None]
     manual_blocked = (_speaker_blocker(world, world.actor_id) or (
@@ -2537,12 +2562,20 @@ def actions(world: "World") -> list[dict[str, Any]]:
         ("Send a supplier a request immediately; the supplier accepts separately and delivery remains physical."
          if village_communication.instant(world) else
          "Tell a present, awake, available supplier the quantity, price and deadline; supplier accepts separately."),
-        {"supplier": {"type": "string", "enum": ready or suppliers},
+        {"supplier": {"type": "string", "enum": suppliers},
          "product": {"type": "string", "enum": sorted(village_research.prices(world))},
          "quantity": {"type": "integer", "minimum": 1},
          "deadline": {"type": "integer", "minimum": state.minute},
          "required_fresh_until": {"type": "integer", "minimum": state.minute}},
         blocked=manual_blocked)
+    order_schema = result[-1]["arguments_schema"]
+    valid_pairs = [(product, ids) for product, ids in supplier_products.items() if ids]
+    if valid_pairs:
+        order_schema["allOf"] = [
+            {"if": {"properties": {"product": {"const": product}}, "required": ["product"]},
+             "then": {"properties": {"supplier": {"enum": ids}}}}
+            for product, ids in valid_pairs
+        ]
     for verb in ("village_accept_order", "village_reject_order", "village_defer_order", "village_cancel_order"):
         from npc_sim import village_communication
         ids = [order.id for order in economy.orders.values()

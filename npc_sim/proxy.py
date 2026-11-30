@@ -11,8 +11,8 @@ from npc_sim.dungeon_master import DungeonMasterReview
 from npc_sim.interactions import NpcReply, WorldEditPlan
 from npc_sim.prompt_codec import compression_instructions, encode_prompt_payload
 from npc_sim.prompt_context import (
-    current_memory_context, memory_context, observation_context, observation_delta,
-    review_context, world_state_observation_context,
+    authoritative_world_state_context, current_memory_context, memory_context,
+    observation_context, observation_delta, review_context, world_state_observation_context,
 )
 
 
@@ -288,14 +288,17 @@ Use plain text only: no Markdown, emphasis markers, bullets, headings, asterisks
 Return ONLY JSON: {"description":"contextual adjudication"}."""
         return self._messages(instructions, {"authoritative_ruling": ruling}, "text_generation")
 
-    def world_state_context(self, *, observation: dict[str, Any]) -> list[dict[str, str]]:
-        instructions = """Summarize the initial observed world state for a Supervisor timeline tile.
-Use only supplied observations. Preserve factual accuracy, uncertainty, and actor locations. Do not invent
+    def world_state_context(self, *, observation: dict[str, Any],
+                            world_state: dict[str, Any] | None = None) -> list[dict[str, str]]:
+        instructions = """Summarize the authoritative global world state for a Supervisor timeline tile.
+Use only the supplied world-state facts. Preserve factual accuracy, uncertainty, and actor locations. Do not invent
 objectives, hidden information, intentions, outcomes, or future events. Keep it to one or two concise plain-text
 sentences with no Markdown, emphasis markers, headings, bullets, asterisks, or backticks.
 Return ONLY JSON: {"description":"world-state summary"}."""
-        return self._messages(
-            instructions, {"observation": world_state_observation_context(observation)}, "text_generation")
+        payload = ({"world": authoritative_world_state_context(world_state)}
+                   if world_state is not None
+                   else {"observation": world_state_observation_context(observation)})
+        return self._messages(instructions, payload, "text_generation")
 
     async def describe_world_state(self, model: str, messages: list[dict[str, str]],
                                    correlation_id: str, timeout: float) -> tuple[ActionContext, dict[str, Any]]:

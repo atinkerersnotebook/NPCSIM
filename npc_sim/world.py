@@ -996,6 +996,8 @@ class World:
                 detail += " It is locked." if entity.locked else " It is unlocked."
             if entity.jammed:
                 detail += " Its lid is jammed."
+            if entity.readable_text and entity.kind == "item":
+                detail += f" The visible text says: {entity.readable_text}"
             return "APPLIED", "INSPECTED", detail, None
         if action == "read":
             if (self.scenario.village and self.scenario.village.time_based_turns

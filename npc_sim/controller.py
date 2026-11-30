@@ -165,6 +165,25 @@ class Controller:
             return decision.model_copy(update={"action_id": "village_propose_order"}, deep=True), True
         return decision, False
 
+    def _safe_invalid_action_fallback(self) -> Decision | None:
+        preferred = ("wait_until_next_relevant_event", "village_wait", "village_observe", "look")
+        for action_id in preferred:
+            descriptor = next((item for item in self.observation.get("actions", [])
+                               if item.get("id") == action_id and item.get("availability") != "blocked"), None)
+            if descriptor is None:
+                continue
+            try:
+                validate({}, descriptor["arguments_schema"])
+            except (SchemaError, ValidationError):
+                continue
+            return Decision(
+                action_id=action_id, arguments={},
+                justification=f"Use the advertised {action_id} action after an invalid model action ID.",
+                expected_outcome="Preserve progress without executing an unadvertised action.",
+                subgoal="Recover from an invalid action ID",
+            )
+        return None
+
     def _continuous_clock(self) -> bool:
         clock = self.observation.get("clock") if self.observation else None
         return clock is not None and clock.get("mode", "continuous") == "continuous"
@@ -833,9 +852,14 @@ class Controller:
         decision_validation_recovery = (
             previous_status == "error"
             and self.run.get("reason", "").startswith("Decision remained invalid after one repair:")
-            and "Additional properties are not allowed" in self.run.get("reason", "")
-            and "required_fresh_until" in self.run.get("reason", "")
-            and "On instance" in self.run.get("reason", "")
+            and ("Select an action from the current advertised action IDs." in self.run.get("reason", "")
+                 or ("Additional properties are not allowed" in self.run.get("reason", "")
+                     and "required_fresh_until" in self.run.get("reason", "")
+                     and "On instance" in self.run.get("reason", "")))
+        )
+        proxy_recovery = (
+            previous_status == "error"
+            and self.run.get("reason") == "LLM proxy returned HTTP 400; no direct-provider fallback."
         )
         premature = (previous_status == "succeeded" and analysis.get("status") == "completed"
                      and analysis.get("verdict") == "fail")
@@ -851,6 +875,7 @@ class Controller:
         village_error_recovery = village_goal and any((
             premature, timeout_recovery, scheduler_recovery, actor_selection_recovery,
             restart_recovery, storage_recovery, decision_validation_recovery, deadline_extension,
+            proxy_recovery,
         ))
         if not ai_defeat_recovery and not village_error_recovery:
             raise ValueError("Only a prematurely completed village adventure, an AI-declared defeat contradicted by "
@@ -864,7 +889,7 @@ class Controller:
         pending_replay = None
         if (timeout_recovery or scheduler_recovery or actor_selection_recovery or restart_recovery
                 or decision_validation_recovery
-                or storage_recovery or request.until_midnight):
+                or storage_recovery or proxy_recovery or request.until_midnight):
             state_path = self.data / "worlds" / self.run["world_id"] / "world-state.json"
             saved_world = WorldState.model_validate(read_json(state_path))
             if saved_world.world_id != self.run["world_id"] or saved_world.village is None:
@@ -996,6 +1021,20 @@ class Controller:
                 if recovered_action is None and (
                         pending or not (free_turn or selected_turn) or retry_actor not in self.agents):
                     raise ValueError("The timed-out turn is not a confirmed free-action boundary or saved next turn; inspect outstanding requests before recovery.")
+            if proxy_recovery:
+                results = {event["payload"]["request_id"] for event in self.events.events
+                           if event["kind"] == "action_result"}
+                pending = [event for event in self.events.events if event["kind"] == "action_request"
+                           and event["payload"]["request_id"] not in results]
+                last_action = next((event for event in reversed(self.events.events)
+                                    if event["kind"] == "action_result"), None)
+                scheduled_actor = saved_world.village.last_scheduled_actor
+                if (pending or last_action is None
+                        or last_action["payload"]["observation"]["observation_revision"]
+                        != f"obs-{saved_world.revision}"
+                        or scheduled_actor not in self.agents):
+                    raise ValueError("The proxy failure is not at a confirmed durable world boundary.")
+                retry_actor = scheduled_actor
         if self.world is None:
             await self._connect_saved_world(require_frozen=True)
         if self.world is None:
@@ -1544,7 +1583,17 @@ class Controller:
                             "exit-route") if go is not None else None)
                     if replacement is None:
                         if descriptor is None:
-                            raise ValueError("Select an action from the current advertised action IDs.")
+                            replacement = self._deterministic_decision()
+                            if replacement is not None:
+                                replacement_descriptor = next((a for a in self.observation["actions"]
+                                    if a["id"] == replacement.action_id), None)
+                                if replacement_descriptor is None:
+                                    replacement = None
+                            if (replacement is None and self.world.manifest.get("village_full_rules")
+                                    and self.run.get("goal", {}).get("type") == "village_snapshot_completed"):
+                                replacement = self._safe_invalid_action_fallback()
+                            if replacement is None:
+                                raise ValueError("Select an action from the current advertised action IDs.")
                     if replacement is not None:
                         self.emit("loop_recovery", {
                             "rejected_action_id": decision.action_id,
@@ -1728,13 +1777,23 @@ class Controller:
     async def _describe_world_state(self) -> None:
         if not self.run or not self.events or not self.observation or self.run.get("player_controlled"):
             return
+        from npc_sim.prompt_context import authoritative_world_state_summary
+        snapshot = self.status()["world"]
+        if snapshot is not None:
+            self.emit("world_state_context", {
+                "source_observation_event_id": self.events.events[-1]["id"],
+                "description": authoritative_world_state_summary(snapshot),
+                "model": "engine",
+            })
+            return
         if (not self.run_until_complete and self.run["model_calls"] >= self.budgets.max_model_calls) \
                 or self.remaining() <= 0:
             return
         if not hasattr(self.proxy, "describe_world_state"):
             return
         model = await self.require_task_model("text_generation")
-        messages = self.proxy.world_state_context(observation=self.observation)
+        messages = self.proxy.world_state_context(
+            observation=self.observation, world_state=self.status()["world"])
         self.run["model_calls"] += 1
         self.checkpoint()
         try:

@@ -5,6 +5,7 @@ import pytest
 from pydantic import ValidationError
 
 from npc_sim.models import ProxyConfig
+from npc_sim.prompt_context import authoritative_world_state_summary
 from npc_sim.proxy import EmptyModelResponse, Proxy
 
 
@@ -52,6 +53,39 @@ def test_world_state_summary_omits_decision_schemas_and_large_village_metadata()
     assert len(payload["visible_entities"][0]["description"]) <= 312
     assert len(messages[1]["content"]) < 5000
     assert observation["actions"][0]["arguments_schema"]["large"] == "x" * 30000
+
+
+def test_world_state_summary_uses_authoritative_global_snapshot_when_supplied():
+    messages = Proxy(ProxyConfig()).world_state_context(
+        observation={"self": {"actor_id": "elsie", "location_id": "tavern"}},
+        world_state={
+            "world_id": "world-1", "scenario_id": "millhaven", "revision": 7,
+            "entities": {"mill-drive": {"name": "Mill drive", "health": 100,
+                                         "description": "A working drive."}},
+            "actors": {"mara": {"location_id": "watermill", "inventory": []},
+                       "elsie": {"location_id": "tavern", "inventory": []}},
+            "village": {"minute": 545, "breakdown": False, "stocks": {"watermill": {"flour": 24}}},
+        })
+    payload = json.loads(messages[1]["content"])
+
+    assert "observation" not in payload
+    assert payload["world"]["village"]["minute"] == 545
+    assert payload["world"]["entities"]["mill-drive"]["health"] == 100
+    assert payload["world"]["actors"]["mara"]["location_id"] == "watermill"
+
+
+def test_authoritative_world_state_summary_is_npc_agnostic():
+    summary = authoritative_world_state_summary({
+        "entities": {"forge": {"name": "Forge"}, "tavern": {"name": "Tavern"}},
+        "actors": {"torvin": {"location_id": "forge"}, "elsie": {"location_id": "tavern"}},
+        "village": {"minute": 545, "breakdown": False, "repaired": False, "tasks": {"t1": {}}},
+    })
+
+    assert summary.startswith("Day 1 09:05: 2 actors.")
+    assert "Forge: torvin" in summary
+    assert "Tavern: elsie" in summary
+    assert "mill operational" in summary
+    assert "1 active task(s)" in summary
 
 
 @pytest.mark.asyncio
