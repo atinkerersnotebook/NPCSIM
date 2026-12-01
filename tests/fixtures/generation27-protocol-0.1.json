@@ -1,0 +1,76 @@
+{
+  "lease": {
+    "protocol": "npc-service/0.1",
+    "lease_id": "lease-001",
+    "run_id": "run-001",
+    "world_id": "world-001",
+    "actor_id": "jory",
+    "session_id": "jory-session-001",
+    "expires_at": "2026-11-30T14:00:00Z",
+    "observation_revision": "observation-42",
+    "cognitive_revision": 7,
+    "goal": {
+      "objective": "Bake today's accepted orders."
+    },
+    "observation": {
+      "self": {
+        "actor_id": "jory",
+        "location_id": "rookery"
+      },
+      "location": {
+        "id": "rookery",
+        "description": "Rain rattles the cliff ledges above the signal station."
+      },
+      "narrative": "Raven is at the cliff rookery.",
+      "actions": []
+    },
+    "memory": {
+      "schema_version": "1.0",
+      "recent": []
+    },
+    "messages": [
+      {
+        "role": "system",
+        "content": "Return one strict NPCSIM decision."
+      },
+      {
+        "role": "user",
+        "content": "{}"
+      }
+    ],
+    "model": "qwen3-4b",
+    "typed_plan": [],
+    "operation": "decide"
+  },
+  "decision": {
+    "action_id": "look",
+    "arguments": {},
+    "justification": "Inspect the current surroundings before acting.",
+    "expected_outcome": "The bakery surroundings are observed.",
+    "subgoal": "Confirm current state",
+    "plan": [],
+    "plan_steps": []
+  },
+  "checkpoint": {
+    "schema_version": "0.1",
+    "run_id": "run-001",
+    "world_id": "world-001",
+    "actor_id": "jory",
+    "session_id": "jory-session-001",
+    "revision": 8,
+    "predecessor_revision": 7,
+    "observation_revision": "observation-42",
+    "last_action_request_id": "action-008",
+    "memory": {
+      "schema_version": "1.0",
+      "recent": []
+    },
+    "patterns": [],
+    "replan_count": 0,
+    "wait_until": null,
+    "wait_revision": null,
+    "goal": {
+      "objective": "Bake today's accepted orders."
+    }
+  }
+}

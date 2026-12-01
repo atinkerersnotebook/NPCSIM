@@ -509,6 +509,88 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "7ae4d66d951e4db5a9dce46baf8acdb6",
+      "objective": "Restore the storm beacon using flight, strength and underwater engineering, then bring all three companions to the hilltop refuge.",
+      "recorded_at": "2026-11-30T14:23:37.075082+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "7ae4d66d951e4db5a9dce46baf8acdb6:10"
+          ]
+        },
+        {
+          "reason": "The storm beacon was not restored, as no evidence shows the release of the lens, the bracing of the mast, or the repair of wiring; cooperative work fields remain null in final verification, and no agent has completed any of the required actions.",
+          "evidence_ids": [
+            "7ae4d66d951e4db5a9dce46baf8acdb6:10"
+          ]
+        },
+        {
+          "reason": "All three companions are not at the hilltop refuge; final verification shows Raven at rookery, Badger at quarry, and Otter at river-landing, with no movement or arrival at the hilltop refuge.",
+          "evidence_ids": [
+            "7ae4d66d951e4db5a9dce46baf8acdb6:10"
+          ]
+        },
+        {
+          "reason": "The objective requires restoration of the storm beacon using flight, strength, and underwater engineering, but no evidence exists of underwater engineering being performed, nor of any successful cooperation to complete the beacon's restoration.",
+          "evidence_ids": [
+            "7ae4d66d951e4db5a9dce46baf8acdb6:10"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "a413905d6a694217bf0f5dd86e6c73fa",
+      "objective": "Restore the storm beacon using flight, strength and underwater engineering, then bring all three companions to the hilltop refuge.",
+      "recorded_at": "2026-11-30T15:31:51.561538+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "a413905d6a694217bf0f5dd86e6c73fa:3209"
+          ]
+        },
+        {
+          "reason": "The team is trapped in a repetitive loop of returning to their home locations instead of coordinating at the signal yard to complete the objective, as confirmed by the final verification showing all companions remain at their home locations (rookery, quarry, river-landing) and the cooperative work tracker indicates completed steps but no movement to the hilltop refuge.",
+          "evidence_ids": [
+            "a413905d6a694217bf0f5dd86e6c73fa:3206",
+            "a413905d6a694217bf0f5dd86e6c73fa:3209"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that the companions have not reached the hilltop refuge, which is the required endpoint for the objective, as all agents are still at their home locations and the refuge gate remains unopened.",
+          "evidence_ids": [
+            "a413905d6a694217bf0f5dd86e6c73fa:3209"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "e9289cb0834f4fca8997752704f8e135",
+      "objective": "Restore the storm beacon using flight, strength and underwater engineering, then bring all three companions to the hilltop refuge.",
+      "recorded_at": "2026-11-30T16:12:15.529479+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "e9289cb0834f4fca8997752704f8e135:1375"
+          ]
+        },
+        {
+          "reason": "The team fails to reach the hilltop refuge together as Otter is trapped in a location loop between river-landing and submerged-chamber, and Badger repeatedly shuttles between signal-yard and river-landing without advancing to the refuge or coordinating with Otter to complete the wiring repair, as confirmed by the final verification and the DM's ruling (1364, 1372).",
+          "evidence_ids": [
+            "e9289cb0834f4fca8997752704f8e135:1372"
+          ]
+        },
+        {
+          "reason": "The cooperative work tracker shows repair_wiring remains incomplete, and the final verification confirms that the team has not achieved the required coordination to restore the storm beacon or bring all companions to the hilltop refuge, violating the objective's core requirement (final_verification.event_id: e9289cb0834f4fca8997752704f8e135:1375).",
+          "evidence_ids": [
+            "e9289cb0834f4fca8997752704f8e135:1375"
+          ]
+        }
+      ]
     }
   ]
 }

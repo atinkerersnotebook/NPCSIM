@@ -928,6 +928,31 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "760a4032d04f4ce098f9215c47d5778a",
+      "objective": "Continue your ordinary local duties. Act only on personally observed conditions, received messages, and funded requests; do not infer another resident's private task.",
+      "recorded_at": "2026-11-30T14:10:03.468626+00:00",
+      "findings": [
+        {
+          "reason": "Brunch supplies or cooking prerequisites are not yet ready.",
+          "evidence_ids": [
+            "760a4032d04f4ce098f9215c47d5778a:412"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that brunch supplies are not yet ready, specifically indicating that there are zero fresh loaves (bread) at the tavern, which is required to serve 12 portions for the travelling party by 11:00 (minute 540). The objective requires delivering flour to Jory at the bakery to produce six loaves, but no evidence shows this action was completed or that the loaves were successfully produced and delivered to the tavern.",
+          "evidence_ids": [
+            "760a4032d04f4ce098f9215c47d5778a:412"
+          ]
+        },
+        {
+          "reason": "The final verification explicitly states that 'ingredients_at_tavern' is false and 'can_start_cooking' is false, meaning the necessary ingredients for the brunch are missing. Despite multiple residents (Mara, Jory, Ada) being observed performing duties, the supply chain from farm to mill to bakery to tavern was not completed in a way that resulted in fresh loaves being delivered to the tavern by the deadline.",
+          "evidence_ids": [
+            "760a4032d04f4ce098f9215c47d5778a:412"
+          ]
+        }
+      ]
     }
   ]
 }

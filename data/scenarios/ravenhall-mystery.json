@@ -1,0 +1,90 @@
+{
+  "schema_version": "1.0",
+  "id": "ravenhall-mystery",
+  "title": "The Ravenhall Murder Mystery",
+  "public_details": "A storm has sealed Ravenhall for the night. Dr. Hale is dead, and every room contains fragments of a story. The two guests continue their evening routines and may be questioned when encountered. An independent detective must inspect the manor, read the decisive evidence, and make a complete accusation in the Grand Hall. This is an original deduction scenario inspired by room-based murder mysteries.",
+  "private_details": "",
+  "start_location": "grand-hall",
+  "exit_location": "grand-hall",
+  "objective": "Investigate Ravenhall and correctly accuse one suspect of murdering Dr. Hale with a named weapon in a named room.",
+  "goal_type": "mystery_solved",
+  "opening_narrative": "Rain shutters the world outside Ravenhall. Dr. Alistair Hale lies dead in the locked manor, while guests move through nine rooms according to plans of their own. The detective begins in the Grand Hall. Notices, physical traces and contradictions are scattered through the house. Read every decisive clue, speak to nearby guests, and do not accuse until all four parts of the case fit.",
+  "body": {
+    "description": "A human investigator able to walk, inspect, converse and carry one object.",
+    "capabilities": ["move", "manipulate"],
+    "capacity": 1
+  },
+  "agents": [
+    {
+      "id": "detective",
+      "role": "Hosted detective: move independently through Ravenhall, inspect and read the decisive evidence, question nearby guests, and return to the Grand Hall for one complete accusation. Do not reveal or assume the solution until evidence supports all four parts.",
+      "start_location": "grand-hall"
+    },
+    {
+      "id": "violet-vane",
+      "role": "Violet Vane, a guarded botanist: continue a visible routine among the Conservatory, Kitchen and Dining Room. Answer questions with personally stated facts, but never invent evidence. You are innocent and may not make the final accusation.",
+      "start_location": "conservatory"
+    },
+    {
+      "id": "brass-bell",
+      "role": "Brass Bell, an anxious financier: continue moving among the Library, Study and Billiard Room, tending to papers and business matters. Preserve your own alibi and avoid helping the detective unless questioned directly. You may not make the final accusation.",
+      "start_location": "study"
+    }
+  ],
+  "mystery": {
+    "detective_id": "detective",
+    "accusation_location": "grand-hall",
+    "suspects": ["violet-vane", "brass-bell"],
+    "victims": ["dr-hale"],
+    "rooms": ["grand-hall", "library", "study", "conservatory", "dining-room", "kitchen", "billiard-room", "ballroom", "lounge"],
+    "weapons": ["antique-lantern", "silver-letter-opener", "brass-poker"],
+    "required_evidence": ["broken-watch", "muddy-ledger", "hearth-ash", "victim-note"],
+    "solution": {
+      "killer": "brass-bell",
+      "victim": "dr-hale",
+      "room": "library",
+      "weapon": "antique-lantern"
+    }
+  },
+  "needs": {},
+  "recovery": {},
+  "budgets": {
+    "max_actions": 180,
+    "max_model_calls": 220,
+    "max_seconds": 1800,
+    "repetition_window": 8
+  },
+  "entities": {
+    "grand-hall": {"name": "Grand Hall", "kind": "location", "description": "A marble hall beneath a silent clock. This is the only place where the detective may announce the final accusation."},
+    "library": {"name": "Library", "kind": "location", "description": "Tall shelves surround a reading chair and a low table. A watch lies broken near the west shelves."},
+    "study": {"name": "Study", "kind": "location", "description": "A ledger is open beside a rain-spattered desk. A business docket lies ready for review."},
+    "conservatory": {"name": "Conservatory", "kind": "location", "description": "Glass walls enclose damp flowers and muddy planting benches. Someone has been tending the orchids."},
+    "dining-room": {"name": "Dining Room", "kind": "location", "description": "Dinner remains set beneath covered silver dishes, though one chair is conspicuously empty."},
+    "kitchen": {"name": "Kitchen", "kind": "location", "description": "Copper pans hang above a cold range. A damp service apron waits on its peg."},
+    "billiard-room": {"name": "Billiard Room", "kind": "location", "description": "A green baize table sits beneath a shaded lamp. Chalk marks cover the score slate."},
+    "ballroom": {"name": "Ballroom", "kind": "location", "description": "An empty ballroom reflects the lightning in its polished floor."},
+    "lounge": {"name": "Lounge", "kind": "location", "description": "A low fire struggles in the grate. Pale ash has spilled across the hearth tiles."},
+
+    "hall-library": {"name": "Library arch", "kind": "door", "location": "grand-hall", "destination": "library", "open": true, "description": "An open arch links the Grand Hall and Library.", "health": null},
+    "hall-study": {"name": "Study passage", "kind": "door", "location": "grand-hall", "destination": "study", "open": true, "description": "An open passage links the Grand Hall and Study.", "health": null},
+    "hall-conservatory": {"name": "Glass corridor", "kind": "door", "location": "grand-hall", "destination": "conservatory", "open": true, "description": "An open glass corridor links the Grand Hall and Conservatory.", "health": null},
+    "library-dining": {"name": "Dining arch", "kind": "door", "location": "library", "destination": "dining-room", "open": true, "description": "An open arch connects the Library and Dining Room.", "health": null},
+    "study-billiard": {"name": "Billiard passage", "kind": "door", "location": "study", "destination": "billiard-room", "open": true, "description": "A short open passage connects the Study and Billiard Room.", "health": null},
+    "conservatory-kitchen": {"name": "Service door", "kind": "door", "location": "conservatory", "destination": "kitchen", "open": true, "description": "An open service door connects the Conservatory and Kitchen.", "health": null},
+    "dining-kitchen": {"name": "Kitchen screen", "kind": "door", "location": "dining-room", "destination": "kitchen", "open": true, "description": "A folding screen opens between the Dining Room and Kitchen.", "health": null},
+    "dining-billiard": {"name": "Billiard arch", "kind": "door", "location": "dining-room", "destination": "billiard-room", "open": true, "description": "An open arch joins the Dining Room and Billiard Room.", "health": null},
+    "kitchen-ballroom": {"name": "Ballroom door", "kind": "door", "location": "kitchen", "destination": "ballroom", "open": true, "description": "An open door links the Kitchen and Ballroom.", "health": null},
+    "billiard-lounge": {"name": "Lounge door", "kind": "door", "location": "billiard-room", "destination": "lounge", "open": true, "description": "An open door joins the Billiard Room and Lounge.", "health": null},
+    "ballroom-lounge": {"name": "Lounge gallery", "kind": "door", "location": "ballroom", "destination": "lounge", "open": true, "description": "A gallery passage links the Ballroom and Lounge.", "health": null},
+    "ballroom-hall": {"name": "Ballroom staircase", "kind": "door", "location": "ballroom", "destination": "grand-hall", "open": true, "description": "The broad staircase returns to the Grand Hall.", "health": null},
+
+    "dr-hale": {"name": "Dr. Alistair Hale", "kind": "item", "description": "Dr. Hale's body lies cold beneath a linen cover. The physical evidence is more useful than disturbing the remains.", "location": "library", "takable": false, "health": null},
+    "broken-watch": {"name": "Broken pocket watch", "kind": "item", "description": "A pocket watch lies open beneath the Library shelves.", "location": "library", "readable_text": "The watch stopped at 9:17. Its hands are pinned by a bent brass gear, proving this is not ordinary water damage. The incident occurred in the Library at 9:17.", "takable": false, "health": null},
+    "muddy-ledger": {"name": "Rain-marked ledger", "kind": "item", "description": "A financial ledger is open in the Study, marked by muddy fingers.", "location": "study", "readable_text": "The final entry is in Brass Bell's hand: 'Hale discovers the transfer tonight. I will meet him in the Library at quarter past nine.' Violet Vane signed an unrelated orchid invoice earlier in the day.", "takable": false, "health": null},
+    "hearth-ash": {"name": "Hearth ash", "kind": "item", "description": "Pale ash and a fragment of blue-green glass lie in the Lounge hearth.", "location": "lounge", "readable_text": "The glass fragment matches the missing blue-green shade of the antique Library lantern. The ash is decorative filler from that lantern, dumped here after someone tried and failed to destroy the evidence.", "takable": false, "health": null},
+    "victim-note": {"name": "Folded warning note", "kind": "item", "description": "A note peeks from the edge of the Library armchair.", "location": "library", "readable_text": "Dr. Hale wrote: 'Brass threatened to extinguish my investigation with the old lantern. If I am found dead, compare the dent to the shade in the Lounge.'", "takable": false, "health": null},
+    "antique-lantern": {"name": "Antique Library lantern", "kind": "item", "description": "A heavy desk lantern is visible on the Library floor with a blue-green shade and a fresh dent.", "location": "library", "takable": true, "inventory_units": 1, "health": null},
+    "silver-letter-opener": {"name": "Silver letter opener", "kind": "item", "description": "A clean silver letter opener rests on the Study blotter.", "location": "study", "takable": true, "inventory_units": 1, "health": null},
+    "brass-poker": {"name": "Brass fireplace poker", "kind": "item", "description": "A long, polished brass poker stands beside the Lounge hearth.", "location": "lounge", "takable": true, "inventory_units": 1, "health": null}
+  }
+}

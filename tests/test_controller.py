@@ -2,6 +2,7 @@ import asyncio
 import json
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import httpx
@@ -154,7 +155,7 @@ def test_deterministic_village_candidate_bypasses_model_and_preserves_strict_sch
     }
     controller.events = None
 
-    decision = controller._deterministic_decision()
+    decision = controller._skill_prerequisite_decision(supplies_only=True)
 
     assert decision is not None
     assert decision.action_id == "go"
@@ -292,7 +293,7 @@ def test_deterministic_decision_breaks_repeated_speech_at_open_final_exit(config
 
     controller.events = EventStub()
 
-    decision = controller._deterministic_decision()
+    decision = controller._skill_prerequisite_decision(supplies_only=True)
 
     assert decision is not None
     assert decision.action_id == "go"
@@ -485,6 +486,12 @@ def test_objective_brief_routes_toward_exit_after_all_cooperative_work(configura
     assert brief["mode"] == "exit_route"
     assert brief["action_id"] == "go"
     assert brief["arguments"] == {"target": "ward-door"}
+
+    decision = controller._deterministic_decision()
+
+    assert decision is not None
+    assert decision.action_id == "go"
+    assert decision.arguments == {"target": "ward-door"}
 
 
 @pytest.mark.parametrize("location,inventory,actions,expected", [
@@ -808,6 +815,102 @@ async def test_three_separated_agents_take_ordered_actions_in_shared_rounds(conf
         assert [event["round_action_index"] for event in action_events] == [1, 2, 3] * 3
     finally:
         await controller.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_reset_defaults_team_turns_to_shared_round(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    await controller.start_worker()
+    try:
+        await controller.command("start", {
+            "scenario_id": "storm-signal", "turn_mode": "round_robin",
+        })
+        assert controller.run["turn_mode"] == "round_robin"
+
+        await controller.command("reset")
+
+        assert controller.run["turn_mode"] == "shared_round"
+    finally:
+        await controller.shutdown()
+
+
+def test_skill_prerequisite_advances_after_completed_challenge(configuration, tmp_path):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    controller.emit = lambda *args, **kwargs: None
+    controller.events = SimpleNamespace(directory=Path(data) / "runs" / "fixture")
+    scenario_dir = controller.events.directory
+    scenario_dir.mkdir(parents=True)
+    from npc_sim.storage import write_json
+    scenario = read_json(ROOT / "data" / "scenarios" / "storm-signal.json")
+    write_json(scenario_dir / "scenario.json", scenario)
+    controller.run = {
+        "id": "a" * 32, "actor_id": "otter", "actions": 0,
+        "session_id": "fixture-session",
+        "goal": {"type": "all_actors_at_exit_location", "revealed": True},
+        "verification": {"evidence": {"cooperative_work": {"release_coil": "otter"}}},
+    }
+    controller.observation = {
+        "observation_revision": "fixture-observation", "session_id": "fixture-session",
+        "self": {
+            "actor_id": "otter", "location_id": "submerged-chamber", "inventory": [],
+            "body": {"capabilities": ["move", "swim", "water_engineering"]},
+        },
+        "visible_entities": [{"id": "wire-coil", "description": "Exposed coil"}],
+        "visible_actors": [], "skill_challenges": [],
+        "actions": [{
+            "id": "take", "availability": "available", "targets": ["wire-coil"],
+            "arguments_schema": {
+                "type": "object", "properties": {"target": {"type": "string", "enum": ["wire-coil"]}},
+                "required": ["target"], "additionalProperties": False,
+            },
+        }],
+    }
+
+    decision = controller._skill_prerequisite_decision(supplies_only=True)
+
+    assert decision is not None
+    assert decision.action_id == "take"
+    assert decision.arguments == {"target": "wire-coil"}
+    assert controller.memory["active_typed_step"]["intent"] == "acquire"
+
+
+def test_supply_only_routing_does_not_send_unskilled_actor_toward_other_challenge(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("c" * 32)
+    run_directory.mkdir(parents=True)
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "storm-signal.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.run = {
+        "id": "c" * 32,
+        "actor_id": "raven",
+        "goal": {"type": "all_actors_at_exit_location", "revealed": True},
+        "verification": {"evidence": {"cooperative_work": {
+            "release_lens": "raven", "release_coil": "otter", "brace_mast": "badger",
+        }}},
+    }
+    controller.observation = {
+        "self": {"actor_id": "raven", "location_id": "signal-yard", "inventory": [],
+                 "body": {"capabilities": ["move", "fly", "light_work"]}},
+        "visible_entities": [{"id": "lens-cradle"}],
+        "visible_actors": [],
+        "skill_challenges": [{"id": "release_lens", "completed_by": "raven"},
+                             {"id": "release_coil", "completed_by": "otter"},
+                             {"id": "brace_mast", "completed_by": "badger"}],
+        "actions": [{
+            "id": "go", "availability": "available",
+            "targets": ["rookery-path", "landing-path"],
+            "arguments_schema": {"type": "object", "properties": {"target": {
+                "type": "string", "enum": ["rookery-path", "landing-path"]}},
+                "required": ["target"], "additionalProperties": False},
+        }],
+    }
+
+    assert controller._skill_prerequisite_decision(supplies_only=True) is None
 
 
 @pytest.mark.asyncio

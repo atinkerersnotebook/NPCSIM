@@ -1,4 +1,5 @@
 from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field, SerializerFunctionWrapHandler, field_validator, model_validator, model_serializer
 
@@ -227,6 +228,24 @@ class SkillChallenge(StrictModel):
     carried: list[str] = Field(default_factory=list)
     installs: list[str] = Field(default_factory=list)
     opens: list[str] = Field(default_factory=list)
+
+
+class MysterySolution(StrictModel):
+    killer: str = Field(min_length=1)
+    victim: str = Field(min_length=1)
+    room: str = Field(min_length=1)
+    weapon: str = Field(min_length=1)
+
+
+class MysteryConfig(StrictModel):
+    detective_id: str = Field(min_length=1)
+    accusation_location: str = Field(min_length=1)
+    suspects: list[str] = Field(min_length=2)
+    victims: list[str] = Field(min_length=1)
+    rooms: list[str] = Field(min_length=2)
+    weapons: list[str] = Field(min_length=1)
+    required_evidence: list[str] = Field(min_length=1)
+    solution: MysterySolution
 
 
 class RelicQuestRoute(StrictModel):
@@ -1344,7 +1363,7 @@ class Scenario(StrictModel):
     initial_objective: str | None = None
     goal_note_id: str | None = None
     opening_narrative: str | None = None
-    goal_type: Literal["actor_outside_start_location", "actor_at_exit_location", "all_actors_at_exit_location", "entity_prepared", "bread_batches_served", "treasures_returned", "rps_match_completed", "tic_tac_toe_completed", "erp_invoice_released", "bbq_temperature_controlled", "village_restored", "village_snapshot_completed", "relic_quest_completed"]
+    goal_type: Literal["actor_outside_start_location", "actor_at_exit_location", "all_actors_at_exit_location", "entity_prepared", "bread_batches_served", "treasures_returned", "rps_match_completed", "tic_tac_toe_completed", "erp_invoice_released", "bbq_temperature_controlled", "village_restored", "village_snapshot_completed", "relic_quest_completed", "mystery_solved"]
     goal_entity_id: str | None = None
     goal_location_id: str | None = None
     failure_outputs: dict[str, str] = Field(default_factory=dict)
@@ -1368,6 +1387,7 @@ class Scenario(StrictModel):
     skill_mode: SkillMode = "scenario"
     skill_challenges: list[SkillChallenge] = Field(default_factory=list)
     relic_quest: RelicQuestConfig | None = None
+    mystery: MysteryConfig | None = None
 
     @property
     def resolved_public_details(self) -> str:
@@ -1405,6 +1425,31 @@ class Scenario(StrictModel):
             raise ValueError("Snapshot goals require an AI-controlled village with snapshot criteria")
         if (self.goal_type == "relic_quest_completed") != (self.relic_quest is not None):
             raise ValueError("Relic quest goals and configuration must be selected together")
+        if (self.goal_type == "mystery_solved") != (self.mystery is not None):
+            raise ValueError("Mystery goals and configuration must be selected together")
+        if self.mystery is not None:
+            mystery = self.mystery
+            unique = (mystery.suspects, mystery.victims, mystery.rooms, mystery.weapons,
+                      mystery.required_evidence)
+            if any(len(values) != len(set(values)) for values in unique):
+                raise ValueError("Mystery candidate and evidence IDs must be unique within each list")
+            if mystery.detective_id not in ids or set(mystery.suspects) - set(ids):
+                raise ValueError("The detective and suspects must be declared scenario agents")
+            if mystery.detective_id in mystery.suspects:
+                raise ValueError("The detective cannot be listed as a suspect")
+            if any(eid not in self.entities for eid in mystery.victims + mystery.weapons + mystery.required_evidence):
+                raise ValueError("Mystery victims, weapons and evidence must be existing entities")
+            if any(eid not in self.entities or self.entities[eid].kind != "location" for eid in mystery.rooms):
+                raise ValueError("Mystery rooms must be existing locations")
+            if (mystery.accusation_location not in self.entities
+                    or self.entities[mystery.accusation_location].kind != "location"):
+                raise ValueError("The accusation location must be an existing location")
+            if any(not self.entities[eid].readable_text for eid in mystery.required_evidence):
+                raise ValueError("Required mystery evidence must be readable")
+            solution = mystery.solution
+            if (solution.killer not in mystery.suspects or solution.victim not in mystery.victims
+                    or solution.room not in mystery.rooms or solution.weapon not in mystery.weapons):
+                raise ValueError("The mystery solution must select configured candidates")
         if self.goal_note_id is not None:
             note = self.entities.get(self.goal_note_id)
             if (note is None or not note.readable_text or not note.readable_text.strip()
@@ -1422,7 +1467,7 @@ class Scenario(StrictModel):
                     "plug", "unplug", "turn_on", "turn_off", "place", "measure", "mix_dough",
                     "rise_dough", "shape_dough", "bake_bread", "unload_bread", "serve_bread", "wait",
                     "say", "give", "teleport", "recruit", "sail", "wait_tide", "dig", "pace", "play_rps", "play_tic_tac_toe", "erp_terminal", "adjust_bbq_heat", "monitor_bbq",
-                    "cast_unlock", "cast_shrink", "cast_restore_size",
+                    "cast_unlock", "cast_shrink", "cast_restore_size", "accuse",
                     "village_ask", "village_request", "village_wait", "village_trade", "village_tell", "village_cancel"}
         core_ids |= {"village_work", "village_load", "village_deliver", "village_project",
                      "village_patrol", "village_observe", "village_eat", "village_sleep", "village_daytime_rest",
@@ -1768,6 +1813,19 @@ class RelicQuestState(StrictModel):
     milestones: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class MysteryAccusation(StrictModel):
+    actor_id: str
+    killer: str
+    victim: str
+    room: str
+    weapon: str
+    correct: bool
+
+
+class MysteryState(StrictModel):
+    accusations: list[MysteryAccusation] = Field(default_factory=list)
+
+
 class SecondaryCondition(StrictModel):
     kind: Literal["discovered", "carrying", "at_location", "item_at", "opened", "unlocked", "read"]
     target: str = Field(min_length=1)
@@ -1832,6 +1890,7 @@ class WorldState(StrictModel):
     equipment: VillageEquipmentState | None = None
     village: VillageState | None = None
     relic_quest: RelicQuestState | None = None
+    mystery: MysteryState | None = None
 
 
 class ProxyConfig(StrictModel):
@@ -1903,11 +1962,37 @@ class WorldConfig(StrictModel):
     url: str | None = None
 
 
+class ExternalAgentConfig(StrictModel):
+    schema_version: Literal["0.1"] = "0.1"
+    service_url: str = "http://127.0.0.1:9101"
+    service_token_environment: str | None = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
+    llm: ProxyConfig = Field(default_factory=ProxyConfig)
+    health_timeout_seconds: float = Field(default=5, gt=0, le=120)
+    lease_timeout_seconds: float = Field(default=30, gt=0, le=600)
+    max_model_retries: int = Field(default=1, ge=0, le=5)
+
+    @field_validator("service_url")
+    @classmethod
+    def valid_service_url(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+            raise ValueError("service_url must be an HTTP(S) URL without embedded credentials")
+        return value.rstrip("/")
+
+    @model_validator(mode="after")
+    def require_remote_authentication(self) -> "ExternalAgentConfig":
+        hostname = (urlsplit(self.service_url).hostname or "").lower()
+        if hostname not in {"127.0.0.1", "::1", "localhost"} and not self.service_token_environment:
+            raise ValueError("Non-loopback NPC services require service_token_environment")
+        return self
+
+
 class AppConfig(StrictModel):
     schema_version: Literal["1.0"] = "1.0"
     proxy: ProxyConfig
     world: WorldConfig
     budgets: Budgets
+    external_agents: dict[str, ExternalAgentConfig] = Field(default_factory=dict)
 
 
 class Decision(StrictModel):
@@ -1918,6 +2003,92 @@ class Decision(StrictModel):
     subgoal: str = ""
     plan: list[str] = Field(default_factory=list)
     plan_steps: list[VillagePlanStep] = Field(default_factory=list, max_length=12)
+
+
+class TurnLease(StrictModel):
+    protocol: Literal["npc-service/0.1"] = "npc-service/0.1"
+    lease_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    run_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    world_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    actor_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    session_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    expires_at: str = Field(min_length=1)
+    observation_revision: str = Field(min_length=1)
+    cognitive_revision: int = Field(ge=0)
+    goal: dict[str, Any]
+    observation: dict[str, Any]
+    memory: dict[str, Any]
+    typed_plan: list[dict[str, Any]] = Field(default_factory=list)
+    operation: Literal["decide"] = "decide"
+    messages: list[dict[str, str]] = Field(min_length=1)
+    model: str | None = None
+
+
+class CognitiveCheckpoint(StrictModel):
+    schema_version: Literal["0.1"] = "0.1"
+    run_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    world_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    actor_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    session_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    revision: int = Field(ge=0)
+    predecessor_revision: int | None = Field(default=None, ge=0)
+    observation_revision: str = Field(min_length=1)
+    last_action_request_id: str | None = None
+    memory: dict[str, Any]
+    patterns: list[str] = Field(default_factory=list)
+    replan_count: int = Field(default=0, ge=0)
+    wait_until: float | None = None
+    wait_revision: str | None = None
+    goal: dict[str, Any]
+
+    @model_validator(mode="after")
+    def checkpoint_revision_chain(self) -> "CognitiveCheckpoint":
+        if self.revision == 0 and self.predecessor_revision is not None:
+            raise ValueError("The initial checkpoint cannot have a predecessor")
+        if self.revision > 0 and self.predecessor_revision != self.revision - 1:
+            raise ValueError("Checkpoint predecessor_revision must immediately precede revision")
+        return self
+
+
+class NpcServiceError(StrictModel):
+    code: Literal[
+        "actor_mismatch", "checkpoint_mismatch", "expired_lease", "invalid_model_output",
+        "model_unavailable", "lease_cancelled", "lease_not_found", "protocol_error",
+    ]
+    message: str = Field(min_length=1)
+    retryable: bool = False
+
+
+class TurnLeaseResult(StrictModel):
+    protocol: Literal["npc-service/0.1"] = "npc-service/0.1"
+    lease_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    run_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    world_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    actor_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
+    status: Literal["queued", "running", "completed", "failed", "expired", "cancelled"]
+    decision: Decision | None = None
+    checkpoint: CognitiveCheckpoint | None = None
+    error: NpcServiceError | None = None
+    model: str | None = None
+    model_calls: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def valid_result_state(self) -> "TurnLeaseResult":
+        if self.status == "completed" and self.decision is None:
+            raise ValueError("Completed lease results require a decision")
+        if self.status != "completed" and self.decision is not None:
+            raise ValueError("Only completed lease results may contain a decision")
+        if self.status in {"failed", "expired", "cancelled"} and self.error is None:
+            raise ValueError("Terminal unsuccessful lease results require an error")
+        if self.status not in {"failed", "expired", "cancelled"} and self.error is not None:
+            raise ValueError("Successful or in-flight lease results cannot contain an error")
+        if self.checkpoint is not None and (
+            self.checkpoint.run_id != self.run_id
+            or self.checkpoint.world_id != self.world_id
+            or self.checkpoint.actor_id != self.actor_id
+        ):
+            raise ValueError("Lease result checkpoint identity does not match the lease")
+        return self
 
 
 class ActionContext(StrictModel):

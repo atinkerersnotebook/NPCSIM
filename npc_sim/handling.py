@@ -64,7 +64,7 @@ def action_reason(world: "World", action: str, args: dict[str, Any]) -> str | No
         blocked = carry_reason(recipient.body, world.state.entities[args["target"]], len(recipient.inventory))
         return f"{recipient.actor_id} cannot receive this item: {blocked}" if blocked else None
     if action in {"look", "read", "say", "go", "drop", "wait", "wait_tide", "pace", "teleport",
-                  "play_rps", "play_tic_tac_toe"}:
+                  "play_rps", "play_tic_tac_toe", "accuse"}:
         return None
     if action in {recovery.action_id for recovery in world.scenario.recovery.values()}:
         return None
@@ -86,7 +86,7 @@ def annotate(world: "World", actions: list[dict[str, Any]]) -> None:
         aid = action["id"]
         if aid in special or aid in {"cast_unlock", "cast_shrink", "cast_restore_size",
                                      "look", "search", "read", "say", "go", "drop", "wait", "wait_tide", "pace",
-                                     "teleport", "play_rps", "play_tic_tac_toe"}:
+                                     "teleport", "play_rps", "play_tic_tac_toe", "accuse"}:
             continue
         if aid in {recovery.action_id for recovery in world.scenario.recovery.values()}:
             continue

@@ -155,6 +155,46 @@ def test_cooperative_roles_start_locations_and_message_limit(tmp_path):
         Scenario.model_validate(raw)
 
 
+def test_ravenhall_detective_solves_mystery_from_required_evidence(tmp_path):
+    scenario = Scenario.model_validate(read_json(ROOT / "data" / "scenarios" / "ravenhall-mystery.json"))
+    detective = World(scenario, tmp_path / "world.json", "mystery-world", "detective", "detective-session")
+    violet = detective.bind("violet-vane", "violet-session")
+    brass = detective.bind("brass-bell", "brass-session")
+
+    assert violet.actor.location_id == "conservatory"
+    assert brass.actor.location_id == "study"
+    accusation = next(action for action in detective.observe()["actions"] if action["id"] == "accuse")
+    assert accusation["availability"] == "blocked"
+    premature = act(detective, "accuse", killer="violet-vane", victim="dr-hale",
+                    room="library", weapon="silver-letter-opener")
+    assert premature["code"] == "EVIDENCE_REQUIRED"
+
+    assert act(detective, "go", target="hall-library")["outcome"] == "APPLIED"
+    for clue in ("broken-watch", "victim-note"):
+        assert act(detective, "read", target=clue)["outcome"] == "APPLIED"
+    assert act(detective, "go", target="library-dining")["outcome"] == "APPLIED"
+    assert act(detective, "go", target="dining-kitchen")["outcome"] == "APPLIED"
+    assert act(detective, "go", target="kitchen-ballroom")["outcome"] == "APPLIED"
+    assert act(detective, "go", target="ballroom-lounge")["outcome"] == "APPLIED"
+    assert act(detective, "read", target="hearth-ash")["outcome"] == "APPLIED"
+    assert act(detective, "go", target="ballroom-lounge")["outcome"] == "APPLIED"
+    assert act(detective, "go", target="ballroom-hall")["outcome"] == "APPLIED"
+    assert act(detective, "go", target="hall-study")["outcome"] == "APPLIED"
+    assert act(detective, "read", target="muddy-ledger")["outcome"] == "APPLIED"
+    assert act(detective, "go", target="hall-study")["outcome"] == "APPLIED"
+
+    wrong = act(detective, "accuse", killer="violet-vane", victim="dr-hale",
+                room="library", weapon="silver-letter-opener")
+    assert wrong["code"] == "ACCUSATION_RECORDED"
+    assert detective.evaluate_goal(scenario.goal_type)["status"] == "active"
+    solved = act(detective, "accuse", killer="brass-bell", victim="dr-hale",
+                 room="library", weapon="antique-lantern")
+    assert solved["code"] == "MYSTERY_SOLVED"
+    result = detective.evaluate_goal(scenario.goal_type)
+    assert result["status"] == "achieved"
+    assert result["evidence"]["read_evidence"] == scenario.mystery.required_evidence
+
+
 def test_needs_progression_toggles_and_recovery(world):
     other = world.bind("npc-b", "session-b")
     act(world, "open", target="box")

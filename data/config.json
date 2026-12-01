@@ -49,5 +49,52 @@
     "max_model_calls": 240,
     "max_seconds": 14400.0,
     "repetition_window": 24
+  },
+  "external_agents": {
+    "detective": {
+      "schema_version": "0.1",
+      "service_url": "http://127.0.0.1:9101",
+      "service_token_environment": null,
+      "llm": {
+        "base_url": "http://127.0.0.1:9080/v1",
+        "model": "text-helper",
+        "text_generation_model": "text-helper",
+        "decision_model": "text-helper",
+        "reasoning_model": "default",
+        "evaluation_model": "text-helper",
+        "token_environment": null,
+        "timeout_seconds": 120.0,
+        "message_format": "normal",
+        "message_deduplicate": true,
+        "message_relevant_memory": true,
+        "message_aggregate_events": false,
+        "message_perception_delta": false,
+        "text_generation_message_format": "normal",
+        "decision_message_format": "shorthand",
+        "reasoning_message_format": "normal",
+        "evaluation_message_format": "normal",
+        "text_generation_message_deduplicate": false,
+        "decision_message_deduplicate": true,
+        "reasoning_message_deduplicate": false,
+        "evaluation_message_deduplicate": false,
+        "text_generation_message_relevant_memory": false,
+        "decision_message_relevant_memory": true,
+        "reasoning_message_relevant_memory": false,
+        "evaluation_message_relevant_memory": false,
+        "text_generation_message_aggregate_events": false,
+        "decision_message_aggregate_events": false,
+        "reasoning_message_aggregate_events": false,
+        "evaluation_message_aggregate_events": false,
+        "text_generation_message_perception_delta": false,
+        "decision_message_perception_delta": true,
+        "reasoning_message_perception_delta": false,
+        "evaluation_message_perception_delta": false,
+        "action_context_mode": "structured",
+        "use_memory_tiers": false
+      },
+      "health_timeout_seconds": 5.0,
+      "lease_timeout_seconds": 30.0,
+      "max_model_retries": 1
+    }
   }
 }

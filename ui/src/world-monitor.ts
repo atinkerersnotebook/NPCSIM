@@ -248,7 +248,7 @@ export function startWorldMonitor(app: HTMLDivElement): void {
   let showSupervisor = true;
   let activity: GanttActivity = "all";
   let showConnections = true;
-  let timelineOrientation: "horizontal" | "vertical" | "grid" = "horizontal";
+  let timelineOrientation: "horizontal" | "vertical" | "grid" = "grid";
   let resetTimelineScroll = false;
   const playbackHost = document.createElement("div");
   const playback = mountScenarioPlayback(playbackHost, {
@@ -277,6 +277,8 @@ export function startWorldMonitor(app: HTMLDivElement): void {
   let timelineLeft = 0;
   let timelineCentre = 0.5;
   let followingTimeline = true;
+  let gridTop = 0;
+  let followingGrid = true;
   const rememberScroll = () => {
     const mapScroll = activeMapScroll();
     if (mapScroll) {
@@ -289,6 +291,12 @@ export function startWorldMonitor(app: HTMLDivElement): void {
       timelineLeft = scroll.scrollLeft;
       followingTimeline = scroll.scrollWidth - scroll.clientWidth - timelineLeft < 24;
       timelineCentre = (timelineLeft + scroll.clientWidth / 2) / scroll.scrollWidth;
+    }
+    const grid = content.querySelector<HTMLDivElement>(
+      "#monitor-timeline:not([hidden]) .timeline-grid-scroll");
+    if (grid?.clientHeight) {
+      gridTop = grid.scrollTop;
+      followingGrid = grid.scrollHeight - grid.clientHeight - gridTop < 24;
     }
   };
   const restoreScroll = () => {
@@ -312,6 +320,9 @@ export function startWorldMonitor(app: HTMLDivElement): void {
     const scroll = content.querySelector<HTMLDivElement>("#monitor-timeline:not([hidden]) .gantt-scroll");
     if (scroll) scroll.scrollLeft = followingTimeline || resetTimelineScroll ? scroll.scrollWidth
       : renderedZoom !== zoom ? timelineCentre * scroll.scrollWidth - scroll.clientWidth / 2 : timelineLeft;
+    const grid = content.querySelector<HTMLDivElement>(
+      "#monitor-timeline:not([hidden]) .timeline-grid-scroll");
+    if (grid) grid.scrollTop = followingGrid || resetTimelineScroll ? grid.scrollHeight : gridTop;
     return scroll;
   };
   const tabs = sectionTabs(app.querySelector<HTMLElement>(".dashboard-tabs")!, content, phase => {

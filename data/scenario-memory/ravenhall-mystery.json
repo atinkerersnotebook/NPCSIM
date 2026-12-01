@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0",
+  "scenario_id": "ravenhall-mystery",
+  "failures": [
+    {
+      "run_id": "89552181ca9c459bb17a38f6f7ada75f",
+      "objective": "Investigate Ravenhall and correctly accuse one suspect of murdering Dr. Hale with a named weapon in a named room.",
+      "recorded_at": "2026-12-01T11:51:18.170854+00:00",
+      "findings": [
+        {
+          "reason": "The case remains unsolved.",
+          "evidence_ids": [
+            "89552181ca9c459bb17a38f6f7ada75f:514"
+          ]
+        },
+        {
+          "reason": "The final verification shows that no evidence has been read (read_evidence remains empty) and no accusations have been made, failing to meet the objective of correctly accusing a suspect of murdering Dr. Hale with a named weapon in a named room.",
+          "evidence_ids": [
+            "89552181ca9c459bb17a38f6f7ada75f:514"
+          ]
+        },
+        {
+          "reason": "The required evidence items\u2014broken-watch, muddy-ledger, hearth-ash, and victim-note\u2014are not read or verified, as confirmed by the final verification's evidence field which lists read_evidence as empty.",
+          "evidence_ids": [
+            "89552181ca9c459bb17a38f6f7ada75f:514"
+          ]
+        },
+        {
+          "reason": "The final verification explicitly states the case remains unsolved and no accusations have been made, indicating the objective was not fulfilled despite movement through rooms.",
+          "evidence_ids": [
+            "89552181ca9c459bb17a38f6f7ada75f:514"
+          ]
+        }
+      ]
+    }
+  ]
+}

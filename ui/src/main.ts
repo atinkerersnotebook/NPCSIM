@@ -207,6 +207,11 @@ app.innerHTML = `
           <p class="muted">Experimental settings apply immediately to a paused episode and are snapshotted for new episodes. Normal mode preserves existing prompts exactly.</p>
           <div class="proxy-actions"><span>No direct-provider fallback</span><button id="save-proxy" class="button">Save settings</button></div>
           <p id="proxy-message" class="muted"></p>
+          <div class="agent-service-sync">
+            <div><span class="eyebrow">INDEPENDENT NPC SERVICES</span><p id="agent-service-summary" class="muted">Loading scenario bindings…</p></div>
+            <button id="sync-agent-services" class="button">Sync NPC services</button>
+          </div>
+          <p id="agent-service-message" class="muted" role="status"></p>
         </section>
       </div>
       <div class="right-column" id="right-column">
@@ -408,7 +413,7 @@ let profiles: AgentProfile[] = [];
 let scenarioChoices: z.infer<typeof scenariosSchema>["scenarios"] = [];
 let assignments: Record<string, string> = {};
 let skillMode: SkillMode = "scenario";
-let turnMode: TurnMode = "round_robin";
+let turnMode: TurnMode = "shared_round";
 let decisionMode: DecisionMode = "hybrid";
 let dungeonMasterConfig: DungeonMasterConfig | null = null;
 let archivedRuns = new Map<string, z.infer<typeof historySchema>["runs"][number]>();
@@ -499,7 +504,7 @@ function applyState(next: State, playbackSnapshot = false): void {
     if (adminView) element<HTMLSelectElement>("scenario-select").value = selectedScenario;
     assignments = next.run?.agent_assignments ? { ...next.run.agent_assignments } : {};
     skillMode = next.run?.skill_mode ?? "scenario";
-    turnMode = next.run?.turn_mode ?? "round_robin";
+    turnMode = next.run?.turn_mode ?? "shared_round";
     decisionMode = next.run?.decision_mode ?? "hybrid";
     renderAssignments();
     renderTimeline();
@@ -811,6 +816,15 @@ function renderSupplierPolicy(): void {
 function renderControls(): void {
   renderSupplierPolicy();
   const status = state?.run?.status ?? "idle";
+  const actors = Object.keys(state?.world?.actors ?? state?.run?.agents ?? {});
+  const configuredActors = Object.keys(state?.config.external_agents ?? {});
+  const matches = actors.length > 0 && actors.slice(0, 3).every((actor, index) =>
+    configuredActors.includes(actor) && state?.config.external_agents[actor]?.service_url === `http://127.0.0.1:${9101 + index}`);
+  element("agent-service-summary").textContent = actors.length
+    ? `${actors.join(", ")} · ${matches ? "services match" : "service bindings need syncing"}${actors.length > 3 ? ` · ${actors.length - 3} actor(s) remain in-process` : ""}`
+    : "Start a scenario to detect its actors.";
+  element<HTMLButtonElement>("sync-agent-services").disabled = busy || interactionBusy || !state?.run ||
+    !["ready", "paused", "succeeded", "failed", "blocked", "cancelled", "budget_exceeded", "error"].includes(status);
   const canReopen = canReopenAdventure(state?.run ?? null, Boolean(state?.world));
   const primary = adminView ? undefined : playerPrimaryCommand(status, canReopen);
   document.querySelectorAll<HTMLButtonElement>("[data-command]").forEach(button => {
@@ -1834,6 +1848,24 @@ element("save-proxy").addEventListener("click", () => {
     applyState(stateSchema.parse(payload));
     element("proxy-message").textContent = "Saved to data/config.json.";
   }).catch(error => notice(errorMessage(error)));
+});
+element("sync-agent-services").addEventListener("click", () => {
+  busy = true;
+  renderControls();
+  element("agent-service-message").textContent = "Stopping and rebinding local NPC services…";
+  void api("/agent-services/sync", "POST", {}).then(payload => {
+    const result = z.object({
+      services: z.array(z.object({actor_id: z.string(), port: z.number()})),
+      in_process_actors: z.array(z.string()), state: stateSchema,
+    }).parse(payload);
+    applyState(result.state);
+    element("agent-service-message").textContent = result.services.map(service =>
+      `${service.actor_id} on ${service.port}`).join(", ") +
+      (result.in_process_actors.length ? `; in-process: ${result.in_process_actors.join(", ")}` : "") + ".";
+  }).catch(error => { element("agent-service-message").textContent = errorMessage(error); }).finally(() => {
+    busy = false;
+    renderControls();
+  });
 });
 element("history-button").addEventListener("click", () => {
   element<HTMLDialogElement>("history-dialog").showModal();

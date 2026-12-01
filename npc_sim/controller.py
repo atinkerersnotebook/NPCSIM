@@ -26,6 +26,7 @@ from npc_sim.assessment import CompletionAnalysis, grade, load_memory, record_fe
 from npc_sim.story import build_narrative
 from npc_sim.agents import assign_profiles, load_profiles, profile_context
 from npc_sim.dungeon_master import DungeonMasterConfig, DungeonMasterReview, load_config as load_dungeon_master, validate_review
+from npc_sim.agent_executors import AgentExecutor, ExternalAgentExecutor, InProcessAgentExecutor, create_turn_lease
 
 
 LOGGER = logging.getLogger(__name__)
@@ -68,6 +69,7 @@ class Controller:
         self._world_snapshot: dict[str, Any] | None = None
         self._supply_key: tuple[Any, ...] | None = None
         self._supply_snapshot: dict[str, Any] | None = None
+        self._external_acknowledgements: set[asyncio.Task[None]] = set()
 
     def _save_agent(self) -> None:
         if self.run and self.agents:
@@ -142,6 +144,12 @@ class Controller:
         else:
             proxy = self.config.proxy
         return proxy.model_for(task)
+
+    def agent_executor(self, actor_id: str) -> AgentExecutor:
+        external = self.config.external_agents.get(actor_id)
+        if external is not None:
+            return ExternalAgentExecutor(external)
+        return InProcessAgentExecutor(self.proxy)
 
     async def require_task_model(self, task: Literal["text_generation", "decision", "reasoning", "evaluation"]) -> str:
         selected = self.task_model(task)
@@ -351,9 +359,7 @@ class Controller:
             if (name == "reset" and skill_mode is None and self.run
                     and scenario_id == self.run["scenario_id"]):
                 skill_mode = self.run.get("skill_mode")
-            if (name == "reset" and turn_mode is None and self.run
-                    and scenario_id == self.run["scenario_id"]):
-                turn_mode = self.run.get("turn_mode", "round_robin")
+            turn_mode = turn_mode or "shared_round"
             decision_mode = args.get("decision_mode", self.run.get("decision_mode", "hybrid")
                                        if name == "reset" and self.run else "hybrid")
             await self.new_run(args.get("objective"), scenario_id, assignments, skill_mode, turn_mode,
@@ -1127,11 +1133,11 @@ class Controller:
     async def new_run(self, objective: str | None, scenario_id: str | None = None,
                       agent_assignments: dict[str, str] | None = None,
                       skill_mode: SkillMode | None = None,
-                      turn_mode: TurnMode = "round_robin",
+                      turn_mode: TurnMode = "shared_round",
                       generation_save_id: str | None = None,
                       player_controlled: bool = False,
                       decision_mode: DecisionMode = "hybrid") -> None:
-        turn_mode = turn_mode or "round_robin"
+        turn_mode = turn_mode or "shared_round"
         scenario_id = scenario_id or self.config.world.scenario
         if not scenario_id or any(not (character.isascii() and (character.isalnum() or character in "_-")) for character in scenario_id):
             raise ValueError("Invalid scenario ID")
@@ -1553,10 +1559,38 @@ class Controller:
             self.checkpoint()
             try:
                 started = time.monotonic()
-                decision, metadata = await self._call_proxy(self.proxy.choose(
-                    decision_model, messages,
-                    f"{self.run['id']}:{self.run['cycles']}:{self.run['actor_id']}:{attempt}",
-                    max(0.1, self.remaining())))
+                executor = self.agent_executor(self.run["actor_id"])
+                external = self.config.external_agents.get(self.run["actor_id"])
+                if external is None:
+                    decision_result = executor.choose(
+                        decision_model, messages,
+                        f"{self.run['id']}:{self.run['cycles']}:{self.run['actor_id']}:{attempt}",
+                        max(0.1, self.remaining()))
+                    decision, metadata = await self._call_proxy(decision_result)
+                else:
+                    external_model = external.llm.model_for("decision") or decision_model
+                    lease = create_turn_lease(
+                        run=self.run, actor_id=self.run["actor_id"], messages=messages,
+                        observation=self.observation, memory=self.memory, goal=self.run["goal"],
+                        timeout_seconds=min(external.lease_timeout_seconds, max(0.1, self.remaining())),
+                        model=external_model,
+                        cognitive_revision=self.agents.get(self.run["actor_id"], {}).get("cognitive_revision", 0),
+                    )
+                    self.emit("agent_lease", {
+                        "lease_id": lease.lease_id, "actor_id": lease.actor_id,
+                        "model": external_model, "service_url": external.service_url,
+                        "expires_at": lease.expires_at,
+                    })
+                    result = await self._call_proxy(executor.choose_lease(lease))
+                    if result.status != "completed" or result.decision is None:
+                        detail = result.error.message if result.error else f"Lease ended as {result.status}"
+                        raise EmptyModelResponse(detail)
+                    decision, metadata = result.decision, {"lease_id": result.lease_id,
+                                                            "model_calls": result.model_calls,
+                                                            "model": result.model}
+                    if result.checkpoint is not None:
+                        self.agents[self.run["actor_id"]]["cognitive_revision"] = result.checkpoint.revision
+                    self.run["active_agent_lease_id"] = result.lease_id
                 self.emit("decision", {**decision.model_dump(mode="json"), **metadata,
                                        "latency_ms": round((time.monotonic() - started) * 1000)})
                 normalized, changed = self._normalize_decision(decision)
@@ -1568,9 +1602,35 @@ class Controller:
                         "replacement_arguments": normalized.arguments,
                     })
                     decision, deterministic = normalized, False
+                prerequisite = self._skill_prerequisite_decision(supplies_only=True)
+                if prerequisite is not None and prerequisite.action_id != decision.action_id:
+                    self.emit("loop_recovery", {
+                        "rejected_action_id": decision.action_id,
+                        "rejected_arguments": decision.arguments,
+                        "replacement_action_id": prerequisite.action_id,
+                        "replacement_arguments": prerequisite.arguments,
+                    })
+                    decision, deterministic = prerequisite, True
                 descriptor = next((a for a in self.observation["actions"] if a["id"] == decision.action_id), None)
+                brief = self.memory.get("objective_brief") or {}
+                if brief.get("mode") == "exit_route" and brief.get("action_id") == "go":
+                    go = next((item for item in self.observation.get("actions", [])
+                               if item.get("id") == "go"), None)
+                    replacement = (self._validated_deterministic_action(
+                        go, "go", brief.get("arguments") or {}, brief.get("focus", ""),
+                        "exit-route") if go is not None else None)
+                    if replacement is not None and (
+                            decision.action_id != replacement.action_id
+                            or decision.arguments != replacement.arguments):
+                        self.emit("loop_recovery", {
+                            "rejected_action_id": decision.action_id,
+                            "rejected_arguments": decision.arguments,
+                            "replacement_action_id": replacement.action_id,
+                            "replacement_arguments": replacement.arguments,
+                        })
+                        decision, deterministic = replacement, True
+                        descriptor = go
                 if descriptor is None or decision.action_id == "go":
-                    brief = self.memory.get("objective_brief") or {}
                     replacement = (self._skill_prerequisite_decision()
                                    if descriptor is None and decision.action_id == "say"
                                    or decision.action_id == "go" else None)
@@ -1970,12 +2030,20 @@ class Controller:
         inventory = {item.get("id"): item for item in self.observation.get("self", {}).get("inventory", [])}
         scenario = Scenario.model_validate(read_json(self.events.directory / "scenario.json"))
 
-        if self.run.get("goal", {}).get("type") not in {
-                "actor_at_exit_location", "actor_outside_start_location"}:
+        goal_type = self.run.get("goal", {}).get("type")
+        if goal_type not in {
+                "actor_at_exit_location", "actor_outside_start_location",
+                "all_actors_at_exit_location"}:
             return None
         exit_location = self.run.get("exit_location") or scenario.exit_location
         if not exit_location:
             return None
+        if goal_type == "all_actors_at_exit_location":
+            cooperative = (self.run.get("verification", {}).get("evidence", {})
+                           .get("cooperative_work") or {})
+            required = {challenge.id for challenge in scenario.skill_challenges}
+            if not required or any(not cooperative.get(challenge_id) for challenge_id in required):
+                return None
         location = self.observation.get("self", {}).get("location_id")
         go = actions.get("go")
         if go is not None and go.get("availability") != "blocked":
@@ -2139,7 +2207,7 @@ class Controller:
                         return decision
         return None
 
-    def _skill_prerequisite_decision(self) -> Decision | None:
+    def _skill_prerequisite_decision(self, *, supplies_only: bool = False) -> Decision | None:
         if (not self.run or not self.events or not self.observation
                 or not self.run.get("goal", {}).get("revealed", True)):
             return None
@@ -2158,7 +2226,7 @@ class Controller:
         location = self.observation.get("self", {}).get("location_id")
 
         for challenge in scenario.skill_challenges:
-            if challenge.id in completed or any(required not in completed for required in challenge.requires):
+            if challenge.id in completed:
                 continue
             missing = [item for item in challenge.carried if item not in inventory and item in visible]
             if challenge.capability in capabilities and missing:
@@ -2171,6 +2239,35 @@ class Controller:
                         f"Take the visible required supply for {challenge.id}; this challenge is unfinished.",
                         f"skill-prerequisite-take:{challenge.id}",
                     )
+            if supplies_only:
+                if challenge.capability in capabilities:
+                    carried = next((item for item in challenge.carried if item in inventory), None)
+                    target_entity = scenario.entities.get(challenge.target)
+                    go = actions.get("go")
+                    if carried and target_entity is not None and target_entity.location != location \
+                            and go is not None and go.get("availability") != "blocked":
+                        distances = self._scenario_distances_to(scenario, target_entity.location)
+                        candidates = []
+                        for target in go.get("targets") or []:
+                            if (go.get("target_requirements") or {}).get(target):
+                                continue
+                            door = scenario.entities.get(target)
+                            if door is None:
+                                continue
+                            destination = next((endpoint for endpoint in (door.location, door.destination)
+                                                if endpoint and endpoint != location), None)
+                            if destination in distances:
+                                candidates.append((distances[destination], target))
+                        if candidates:
+                            route = min(candidates)[1]
+                            return self._validated_deterministic_action(
+                                go, "go", {"target": route},
+                                f"Carry {carried} toward {target_entity.location} for {challenge.id}.",
+                                f"skill-prerequisite-carry:{challenge.id}",
+                            )
+                continue
+            if any(required not in completed for required in challenge.requires):
+                continue
             if challenge.capability in capabilities:
                 recoverable = (self.run.get("verification", {}).get("evidence", {})
                                .get("recoverable_requirements") or [])
@@ -2220,7 +2317,7 @@ class Controller:
             if (target_entity is not None and target_entity.location != location
                     and go is not None and go.get("availability") != "blocked"
                     and (challenge.capability in capabilities
-                         or not any(item in inventory for item in challenge.carried))):
+                         or any(item in inventory for item in challenge.carried))):
                 distances = self._scenario_distances_to(scenario, target_entity.location)
                 candidates = []
                 for target in go.get("targets") or []:
@@ -2245,7 +2342,9 @@ class Controller:
     def _objective_planning_brief(self) -> dict[str, Any] | None:
         if not self.run or not self.observation:
             return None
-        action = self._objective_priority_decision() or self._skill_prerequisite_decision()
+        shared_team_goal = self.run.get("goal", {}).get("type") == "all_actors_at_exit_location"
+        action = (None if shared_team_goal else self._objective_priority_decision()) \
+            or self._skill_prerequisite_decision()
         if action is not None:
             return {
                 "mode": "objective_step",
@@ -2258,11 +2357,12 @@ class Controller:
             }
         verification = self.run.get("verification", {}).get("evidence", {})
         cooperative = verification.get("cooperative_work") or {}
-        if cooperative and cooperative and all(cooperative.values()):
+        scenario = Scenario.model_validate(read_json(self.events.directory / "scenario.json"))
+        required = {challenge.id for challenge in scenario.skill_challenges}
+        if required and all(cooperative.get(challenge_id) for challenge_id in required):
             exit_location = self.run.get("exit_location")
             location = self.observation.get("self", {}).get("location_id")
             if exit_location and location != exit_location and self.events:
-                scenario = Scenario.model_validate(read_json(self.events.directory / "scenario.json"))
                 go = next((item for item in self.observation.get("actions", [])
                            if item.get("id") == "go" and item.get("availability") != "blocked"), None)
                 if go:
@@ -2608,6 +2708,20 @@ class Controller:
             typed = self.memory.get("typed_plan", [])
             if typed and typed[0].get("step_id") == active.get("step_id"):
                 typed.pop(0)
+
+        external = self.config.external_agents.get(self.run["actor_id"])
+        lease_id = self.run.get("active_agent_lease_id")
+        if external is not None and lease_id:
+            acknowledgement = {
+                "outcome": result["outcome"], "code": result["code"],
+                "explanation": result["explanation"],
+                "observation": result["observation"],
+            }
+            from npc_sim.agent_executors import ExternalAgentExecutor
+            task = asyncio.create_task(ExternalAgentExecutor(external).acknowledge(lease_id, acknowledgement))
+            self._external_acknowledgements.add(task)
+            task.add_done_callback(self._external_acknowledgements.discard)
+            self.run.pop("active_agent_lease_id", None)
 
     def dungeon_master_ruling(self, scope: str, verdict: str, reason: str,
                               evidence_ids: list[str], source: str,

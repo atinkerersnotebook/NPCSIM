@@ -2,6 +2,8 @@ import asyncio
 import json
 import logging
 import os
+import subprocess
+import sys
 from ipaddress import ip_address
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -10,9 +12,10 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+import httpx
 
 from npc_sim.controller import Controller
-from npc_sim.models import AgentProfile, AppConfig, BudgetExtension, ClockRequest, EpisodeLoadRequest, EpisodeSaveRequest, NeedToggle, PlayerActionRequest, ReopenRequest, RunModeRequest, Scenario, StartRequest, VillageConfigurationRequest
+from npc_sim.models import AgentProfile, AppConfig, BudgetExtension, ClockRequest, EpisodeLoadRequest, EpisodeSaveRequest, ExternalAgentConfig, NeedToggle, PlayerActionRequest, ReopenRequest, RunModeRequest, Scenario, StartRequest, VillageConfigurationRequest
 from npc_sim.storage import EventStore, StoryStore, read_json, write_json
 from npc_sim.report_formats import REPORT_FORMATS
 from npc_sim.agents import default_profile_id, load_profiles, save_profile, slots
@@ -218,6 +221,111 @@ async def configure(config: AppConfig, request: Request) -> dict[str, Any]:
         return await controller(request).command("configure", config.model_dump(mode="json"))
     except ValueError as error:
         raise HTTPException(409, str(error)) from error
+
+
+def _port_pids(port: int) -> list[int]:
+    if os.name != "nt":
+        raise ValueError("Local NPC service synchronization is currently supported on Windows only.")
+    command = ("Get-CimInstance Win32_Process | Where-Object { "
+               f"$_.CommandLine -match 'npc_sim[.]agent_service' -and $_.CommandLine -match '--port {port}' "
+               "} | Select-Object -ExpandProperty ProcessId -Unique")
+    result = subprocess.run(["powershell.exe", "-NoProfile", "-Command", command],
+                            capture_output=True, text=True, check=False)
+    if result.returncode != 0 and result.stderr.strip():
+        raise RuntimeError(result.stderr.strip() or f"Could not inspect local port {port}.")
+    pids: set[int] = set()
+    for line in result.stdout.splitlines():
+        if line.strip().isdigit():
+            pids.add(int(line.strip()))
+    return sorted(pids)
+
+
+def _stop_port_processes(port: int) -> None:
+    for pid in _port_pids(port):
+        result = subprocess.run(["powershell.exe", "-NoProfile", "-Command",
+                                 f"Stop-Process -Id {pid} -ErrorAction Stop"],
+                                capture_output=True, text=True, check=False)
+        if result.returncode != 0 and "Cannot find a process" not in result.stderr:
+            raise RuntimeError(result.stderr.strip() or f"Could not stop PID {pid}.")
+
+
+async def _wait_for_port_free(port: int, timeout: float = 5) -> None:
+    deadline = asyncio.get_running_loop().time() + timeout
+    while asyncio.get_running_loop().time() < deadline:
+        if not _port_pids(port):
+            return
+        await asyncio.sleep(0.1)
+    raise RuntimeError(f"Existing listener on port {port} did not stop.")
+
+
+async def _wait_for_actor(port: int, actor_id: str, timeout: float = 10) -> None:
+    deadline = asyncio.get_running_loop().time() + timeout
+    while asyncio.get_running_loop().time() < deadline:
+        try:
+            async with httpx.AsyncClient(timeout=0.5) as client:
+                response = await client.get(f"http://127.0.0.1:{port}/health")
+                if response.is_success and response.json().get("actor_id") == actor_id:
+                    return
+        except (httpx.RequestError, ValueError):
+            pass
+        await asyncio.sleep(0.1)
+    raise RuntimeError(f"NPC service on port {port} did not become ready for {actor_id}.")
+
+
+@app.post("/api/agent-services/sync")
+async def sync_agent_services(request: Request) -> dict[str, Any]:
+    simulator = controller(request)
+    if not simulator.run:
+        raise HTTPException(409, "Start or load a scenario before synchronizing NPC services.")
+    if simulator.run["status"] not in {"ready", "paused"} and simulator.run["status"] not in {
+            "succeeded", "failed", "blocked", "cancelled", "budget_exceeded", "error"}:
+        raise HTTPException(409, "Pause the episode before changing NPC services.")
+    actor_ids = list((simulator.status().get("world") or {}).get("actors") or {})
+    if not actor_ids:
+        raise HTTPException(409, "The active scenario has no actors.")
+    scenario_path = Path(simulator.events.directory) / "scenario.json" if simulator.events else None
+    scenario = Scenario.model_validate(read_json(scenario_path)) if scenario_path and scenario_path.exists() else None
+    selected = ([scenario.mystery.detective_id] if scenario and scenario.mystery else actor_ids[:3])
+    ports = [9101, 9102, 9103]
+    config = simulator.config.model_copy(deep=True)
+    config.external_agents = {}
+    for actor_id, port in zip(selected, ports):
+        existing = simulator.config.external_agents.get(actor_id)
+        config.external_agents[actor_id] = existing.model_copy(update={
+            "service_url": f"http://127.0.0.1:{port}",
+            "llm": simulator.config.proxy.model_copy(deep=True),
+        }) if existing else ExternalAgentConfig(
+            service_url=f"http://127.0.0.1:{port}", llm=simulator.config.proxy.model_copy(deep=True))
+
+    try:
+        selected_ports = ports[:len(selected)]
+        for port in ports:
+            _stop_port_processes(port)
+        for port in ports:
+            await _wait_for_port_free(port)
+        python = ROOT / ".venv" / "Scripts" / "python.exe"
+        if not python.exists():
+            python = Path(sys.executable)
+        creation_flags = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "DETACHED_PROCESS", 0) if os.name == "nt" else 0
+        for actor_id, port in zip(selected, selected_ports):
+            model = config.external_agents[actor_id].llm.model_for("decision") or config.proxy.model
+            subprocess.Popen([
+                str(python), "-m", "npc_sim.agent_service", "--actor", actor_id,
+                "--port", str(port), "--llm-url", config.proxy.base_url,
+                "--model", model or "text-helper",
+            ], cwd=ROOT, creationflags=creation_flags,
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            await _wait_for_actor(port, actor_id)
+        await simulator.command("configure", config.model_dump(mode="json"))
+    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+        LOGGER.exception("Local NPC services could not be synchronized")
+        raise HTTPException(500, f"NPC service synchronization failed: {error}") from error
+    return {
+        "services": [{"actor_id": actor_id, "port": port}
+                     for actor_id, port in zip(selected, selected_ports)],
+        "in_process_actors": [actor_id for actor_id in actor_ids if actor_id not in selected],
+        "state": simulator.status(),
+    }
 
 
 @app.post("/api/control/{command}")

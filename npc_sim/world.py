@@ -7,7 +7,7 @@ from typing import Any
 from jsonschema import ValidationError, validate
 
 from npc_sim.models import Actor, Body, ClockRequest, Entity, ERPState, RPSState, RelicQuestState, Scenario, SimulationClock, TicTacToeState, VoyageState, WorldState
-from npc_sim import bakery, bbq, equipment, erp, handling, recipes, relic_quest, rps, skills, spells, tic_tac_toe, village, village_conversation, voyage, village_equipment
+from npc_sim import bakery, bbq, equipment, erp, handling, mystery, recipes, relic_quest, rps, skills, spells, tic_tac_toe, village, village_conversation, voyage, village_equipment
 from npc_sim.storage import read_json
 from npc_sim.world_storage import WorldStorage
 
@@ -45,9 +45,13 @@ class World:
                 village=village.initial_state(scenario) if scenario.village else None,
                 relic_quest=RelicQuestState.model_validate(relic_quest.initial_state(self))
                 if scenario.relic_quest else None,
+                mystery=mystery.initial_state(self) if scenario.mystery else None,
             )
         if scenario.relic_quest is not None and self.state.relic_quest is None:
             raise ValueError("Saved relic quest world is missing its persistent quest state")
+        if scenario.mystery is not None and self.state.mystery is None:
+            self.state.mystery = mystery.initial_state(self)
+            self.save()
         if scenario.voyage is not None and self.state.voyage is None:
             raise ValueError("Saved voyage world is missing its persistent voyage state")
         if scenario.rps is not None and self.state.rps is None:
@@ -433,6 +437,7 @@ class World:
                 **voyage.observation(self),
                 **skills.observation(self),
                 **relic_quest.observation(self),
+                **({"mystery_candidates": mystery.candidate_text(self)} if self.scenario.mystery else {}),
                 **rps.observation(self),
                 **tic_tac_toe.observation(self),
                 **erp.observation(self),
@@ -576,6 +581,7 @@ class World:
         actions.extend(voyage.actions(self))
         actions.extend(skills.actions(self))
         actions.extend(relic_quest.actions(self))
+        actions.extend(mystery.actions(self))
         actions.extend(spells.actions(self))
         actions.extend(rps.actions(self))
         actions.extend(tic_tac_toe.actions(self))
@@ -674,6 +680,8 @@ class World:
             return village.evaluate_goal(self)
         if goal_type == "relic_quest_completed":
             return relic_quest.evaluate_goal(self)
+        if goal_type == "mystery_solved":
+            return mystery.evaluate_goal(self)
         if goal_type == "all_actors_at_exit_location":
             checks: dict[str, Any] = {}
             team_ready = True
@@ -1046,6 +1054,8 @@ class World:
             return result
         if action in relic_quest.VERBS:
             return relic_quest.apply(self, action, args)
+        if action in mystery.VERBS:
+            return mystery.apply(self, args)
         if action == "play_rps":
             return rps.apply(self, args["move"])
         if action == "play_tic_tac_toe":

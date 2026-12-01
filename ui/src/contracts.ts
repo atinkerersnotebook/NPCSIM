@@ -590,7 +590,14 @@ export const configSchema = z.object({
   }),
   budgets: z.object({
     max_actions: z.number(), max_model_calls: z.number(), max_seconds: z.number(), repetition_window: z.number()
-  })
+  }),
+  external_agents: z.record(z.string(), z.object({
+    schema_version: z.literal("0.1"), service_url: z.string(),
+    service_token_environment: z.string().nullable(), llm: z.object({
+      base_url: z.string(), decision_model: z.string().nullable().default(null)
+    }).passthrough(), health_timeout_seconds: z.number(), lease_timeout_seconds: z.number(),
+    max_model_retries: z.number().int().nonnegative()
+  })).default({})
 });
 export const worldEditProposalSchema = z.object({
   id: z.string(), revision: z.string(), instruction: z.string(), status: z.enum(["pending", "applied"]),

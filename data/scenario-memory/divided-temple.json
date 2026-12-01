@@ -1,5 +1,203 @@
 {
   "schema_version": "1.0",
   "scenario_id": "divided-temple",
-  "failures": []
+  "failures": [
+    {
+      "run_id": "fdef26a0fce941ca9a4d088c136f5279",
+      "objective": "Use fire, freezing and strength to make safe shared routes through the divided temple and bring both companions to the sanctuary.",
+      "recorded_at": "2026-11-30T19:53:38.319048+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "fdef26a0fce941ca9a4d088c136f5279:9"
+          ]
+        },
+        {
+          "reason": "The objective requires using fire, freezing, and strength to create safe shared routes and bring both companions to the sanctuary, but the final verification shows that the required actions\u2014igniting the brazier and raising the sluice\u2014remain uncompleted. The ember seed is present and reachable by Sprite, yet no evidence exists that it was used to ignite the brazier. The counterweight is present and reachable by the golem, yet no evidence exists that it was used to raise the sluice. Without these actions, safe shared routes cannot be established, and the companions are not brought to the sanctuary.",
+          "evidence_ids": [
+            "fdef26a0fce941ca9a4d088c136f5279:9"
+          ]
+        },
+        {
+          "reason": "The final verification explicitly lists missing items for cooperative tasks: 'ignite_brazier' is missing the ember seed, and 'raise_sluice' is missing the counterweight. These are essential components for creating safe routes via fire and strength, and their absence confirms that the required conditions for safe shared passage were not fulfilled.",
+          "evidence_ids": [
+            "fdef26a0fce941ca9a4d088c136f5279:9"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "ce0bf4ac540644d7a103feb6b8259eb2",
+      "objective": "Use fire, freezing and strength to make safe shared routes through the divided temple and bring both companions to the sanctuary.",
+      "recorded_at": "2026-11-30T22:37:07.752713+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "ce0bf4ac540644d7a103feb6b8259eb2:225"
+          ]
+        },
+        {
+          "reason": "The objective requires using fire, freezing, and strength to create safe shared routes and bring both companions to the sanctuary, but the final verification shows that the required actions\u2014igniting the brazier and raising the sluice\u2014have not been completed. The ember seed is present and reachable by Sprite, yet no evidence exists of it being used to ignite the brazier. The counterweight is present and reachable by the golem, but no action to raise the sluice is recorded. The cooling socket is available, but no freezing magic or frost seal is applied to activate the safe route through the heat. Thus, the shared safe route has not been established, and the companions are not brought to the sanctuary.",
+          "evidence_ids": [
+            "ce0bf4ac540644d7a103feb6b8259eb2:225"
+          ]
+        },
+        {
+          "reason": "The final verification explicitly lists missing items for cooperative tasks: the ember seed is missing from the brazier (capable actor: sprite), and the counterweight is missing from the sluice (capable actor: golem). These are essential for completing the required actions, and their absence confirms that the objective was not fulfilled.",
+          "evidence_ids": [
+            "ce0bf4ac540644d7a103feb6b8259eb2:225"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "15d953a9813246b187850a44412e4c56",
+      "objective": "Use fire, freezing and strength to make safe shared routes through the divided temple and bring both companions to the sanctuary.",
+      "recorded_at": "2026-11-30T22:39:23.407989+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "15d953a9813246b187850a44412e4c56:45"
+          ]
+        },
+        {
+          "reason": "The objective requires using fire, freezing, and strength to create safe shared routes and bring both companions to the sanctuary, but the final verification shows no evidence of igniting the brazier, cooling the arch, or raising the sluice. The golem picked up the counterweight, and Sprite picked up the ember seed, but these actions are insufficient to complete the required cooperative work. The final verification explicitly states that 'ignite_brazier', 'cool_arch', 'raise_sluice', and 'freeze_bridge' are all null, indicating the necessary steps were not performed. The fire and freezing components were not activated, and no shared route was established.",
+          "evidence_ids": [
+            "15d953a9813246b187850a44412e4c56:45"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that no cooperative work was completed\u2014specifically, the ignition of the brazier, cooling of the arch, or raising of the sluice\u2014all of which are required to create safe shared routes through the divided temple. The actions taken (picking up the ember seed and counterweight) are preparatory but do not constitute the execution of the required tasks.",
+          "evidence_ids": [
+            "15d953a9813246b187850a44412e4c56:45"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "3b98e47af8c848849ea3860a78fd1aa2",
+      "objective": "Use fire, freezing and strength to make safe shared routes through the divided temple and bring both companions to the sanctuary.",
+      "recorded_at": "2026-11-30T22:49:10.894041+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "3b98e47af8c848849ea3860a78fd1aa2:305"
+          ]
+        },
+        {
+          "reason": "The objective requires both companions to reach the sanctuary via safe shared routes using fire, freezing, and strength, but the final verification shows no cooperative work completed on 'cool_arch' or 'raise_sluice'. The golem has freezing magic and the frost-seal but repeatedly fails to cool the arch due to a NOT_CARRIED rejection, indicating the frost-seal was never successfully installed or carried. Sprite lacks freezing magic and strength, and cannot perform any of the required tasks. The cross-dependencies between actors (e.g., frost-seal transfer, sluice raising) are unmet, and no coordination or item exchange occurs. The final verification confirms no action was taken on 'cool_arch' or 'raise_sluice', failing to meet the core requirements of the objective.",
+          "evidence_ids": [
+            "3b98e47af8c848849ea3860a78fd1aa2:302"
+          ]
+        },
+        {
+          "reason": "The final verification explicitly states that 'cool_arch' and 'raise_sluice' have no cooperative work assigned, despite the objective requiring both companions to reach the sanctuary through safe shared routes. The golem is unable to cool the arch due to lack of carried frost-seal, and Sprite lacks the required freezing magic and strength to complete any of the tasks. The shared route remains blocked, and no progress toward the sanctuary is achieved.",
+          "evidence_ids": [
+            "3b98e47af8c848849ea3860a78fd1aa2:305"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "41c0e025e14f43f08fddecaf41c2cf35",
+      "objective": "Use fire, freezing and strength to make safe shared routes through the divided temple and bring both companions to the sanctuary.",
+      "recorded_at": "2026-12-01T01:28:44.048640+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "41c0e025e14f43f08fddecaf41c2cf35:46"
+          ]
+        },
+        {
+          "reason": "The objective requires using fire, freezing, and strength to create safe shared routes and bring both companions to the sanctuary, but the final verification shows no completion of cooperative work such as igniting the brazier, cooling the arch, raising the sluice, or freezing a bridge. The golem carried the counterweight and sprite collected the ember seed, but these actions do not constitute the creation of safe shared routes or the successful transport of both companions to the sanctuary. The final verification explicitly lists all required cooperative tasks (ignite_brazier, cool_arch, raise_sluice, freeze_bridge, light_beacon) as null, indicating none were fulfilled.",
+          "evidence_ids": [
+            "41c0e025e14f43f08fddecaf41c2cf35:46"
+          ]
+        },
+        {
+          "reason": "The golem's actions were limited to picking up the counterweight, and no evidence exists of using freezing magic to power the cooling socket or create a safe land route through the heat. The sprite only collected the ember seed, which is a necessary step but insufficient on its own to achieve the shared route or bring companions to sanctuary. The narrative lacks any action that results in a safe route being established or both companions being transported to the sanctuary.",
+          "evidence_ids": [
+            "41c0e025e14f43f08fddecaf41c2cf35:18",
+            "41c0e025e14f43f08fddecaf41c2cf35:34"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "461a05dce18d41bcad97d09c0c7b0929",
+      "objective": "Use fire, freezing and strength to make safe shared routes through the divided temple and bring both companions to the sanctuary.",
+      "recorded_at": "2026-12-01T01:32:00.469994+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "461a05dce18d41bcad97d09c0c7b0929:46"
+          ]
+        },
+        {
+          "reason": "The objective requires using fire, freezing, and strength to create safe shared routes and bring both companions to the sanctuary, but the final verification shows no evidence of igniting the brazier, cooling the arch, raising the sluice, or establishing a shared safe route. The golem picked up the counterweight, and Sprite picked up the ember seed, but no action was taken to activate the brazier, power the cooling socket, or use freezing magic to create a safe land route through the heat. The final verification confirms no cooperative work was completed on ignite_brazier, cool_arch, raise_sluice, or freeze_bridge.",
+          "evidence_ids": [
+            "461a05dce18d41bcad97d09c0c7b0929:46"
+          ]
+        },
+        {
+          "reason": "The final verification explicitly states that no cooperative work was performed on any required task (ignite_brazier, cool_arch, raise_sluice, freeze_bridge, light_beacon), meaning the shared routes were not made and the companions were not brought to the sanctuary. The objective is not fulfilled without these actions.",
+          "evidence_ids": [
+            "461a05dce18d41bcad97d09c0c7b0929:46"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "37232c29a28040d7a39135657b433113",
+      "objective": "Use fire, freezing and strength to make safe shared routes through the divided temple and bring both companions to the sanctuary.",
+      "recorded_at": "2026-12-01T01:32:23.722053+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "37232c29a28040d7a39135657b433113:9"
+          ]
+        },
+        {
+          "reason": "The objective requires using fire, freezing, and strength to create safe shared routes and bring both companions to the sanctuary, but the final verification shows that neither the brazier ignition nor the sluice raising has been completed. The ember seed is present and reachable by Sprite, yet no evidence exists that it was installed in the balcony brazier. The heavy sluice counterweight is present and reachable by the golem, but no action to raise the sluice has occurred. The cooling socket requires freezing magic and a frost seal to activate, but no such action is recorded. No shared route has been established, and both companions remain in the ember-court, not in the sanctuary. The cooperative work fields are null, indicating no progress on required tasks.",
+          "evidence_ids": [
+            "37232c29a28040d7a39135657b433113:9"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "7755ff99dc234c119ccc3792920b6369",
+      "objective": "Use fire, freezing and strength to make safe shared routes through the divided temple and bring both companions to the sanctuary.",
+      "recorded_at": "2026-12-01T01:34:32.396972+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "7755ff99dc234c119ccc3792920b6369:82"
+          ]
+        },
+        {
+          "reason": "The objective requires using fire, freezing, and strength to create safe shared routes and bring both companions to the sanctuary, but the final verification shows no evidence of igniting the brazier, raising the sluice, or freezing the bridge. The golem has picked up the counterweight but no action is recorded to apply freezing magic to the cooling socket or raise the sluice. The sprite is active but has not completed any of the required cooperative actions such as igniting the brazier or creating a safe route through the heat. The final verification explicitly lists all required actions (ignite_brazier, cool_arch, raise_sluice, freeze_bridge) as null, indicating they were not performed.",
+          "evidence_ids": [
+            "7755ff99dc234c119ccc3792920b6369:56",
+            "7755ff99dc234c119ccc3792920b6369:70",
+            "7755ff99dc234c119ccc3792920b6369:82"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that no cooperative work was completed\u2014specifically, ignite_brazier, cool_arch, raise_sluice, and freeze_bridge are all null. This directly contradicts the objective, which mandates that fire, freezing, and strength be used to establish safe shared routes and bring both companions to the sanctuary. Without these actions, the shared routes are not made safe, and the companions are not brought to the sanctuary.",
+          "evidence_ids": [
+            "7755ff99dc234c119ccc3792920b6369:82"
+          ]
+        }
+      ]
+    }
+  ]
 }
