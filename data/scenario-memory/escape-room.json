@@ -677,6 +677,82 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "20abd7e428964e339303a5e544eab7ab",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-11T12:27:17.416299+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "20abd7e428964e339303a5e544eab7ab:7"
+          ]
+        },
+        {
+          "reason": "The objective 'Leave the room' is not fulfilled as the final verification confirms the actor is still in the room with no evidence of exiting through the window or drain, and the door remains locked and inaccessible.",
+          "evidence_ids": [
+            "20abd7e428964e339303a5e544eab7ab:7"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "cc59834bf36b40d09957b4bf6fc38c4b",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-11T12:32:31.848532+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "cc59834bf36b40d09957b4bf6fc38c4b:9"
+          ]
+        },
+        {
+          "reason": "The actor remains in the room as confirmed by the final verification event, which shows the actor is still located in the room with no evidence of leaving.",
+          "evidence_ids": [
+            "cc59834bf36b40d09957b4bf6fc38c4b:9"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "273a462321db4b738601fc1e18fc54a4",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-11T12:34:58.139463+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "273a462321db4b738601fc1e18fc54a4:23"
+          ]
+        },
+        {
+          "reason": "The actor remains in the room as confirmed by the final verification, which shows the actor is still located in the room with no evidence of leaving.",
+          "evidence_ids": [
+            "273a462321db4b738601fc1e18fc54a4:23"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "0eb6c13a488b4bb5ab4d09cce431d756",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-11T16:10:01.231984+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "0eb6c13a488b4bb5ab4d09cce431d756:69"
+          ]
+        },
+        {
+          "reason": "The actor is still in the room.",
+          "evidence_ids": [
+            "0eb6c13a488b4bb5ab4d09cce431d756:69"
+          ]
+        }
+      ]
     }
   ]
 }

@@ -80,6 +80,51 @@ def remembered():
     }
 
 
+@pytest.mark.parametrize("tier", [None, "short", "medium", "long"])
+def test_verified_goal_progress_reaches_every_decision_memory_tier(tier):
+    memory = remembered()
+    progress = {
+        "source": "world_verification", "observation_revision": "revision-7",
+        "scope": "goal", "goal_status": "active",
+        "completed": ["sun-medallion"], "pending": ["moss-seal", "copper-bell"],
+        "completed_challenges": ["align_astral_dial"],
+    }
+    memory["goal_progress"] = progress
+    before = copy.deepcopy(memory)
+    proxy = Proxy(ProxyConfig(use_memory_tiers=tier is not None))
+
+    messages = proxy.context(
+        {"objective": "Return the relics", "revealed": True},
+        observed(), memory, memory_tier=tier or "long",
+    )
+
+    assert json.loads(messages[1]["content"])["memory"]["goal_progress"] == progress
+    navigation = json.loads(messages[1]["content"])["memory"]["navigation"]
+    assert navigation["visited"] == ["stable"]
+    assert navigation["entities"]["shovel"]["last_seen_location"] == "stable"
+    assert "memory.goal_progress" in messages[0]["content"]
+    assert memory == before
+
+
+def test_navigation_bounds_private_memory_and_removes_internal_fingerprints():
+    memory = remembered()
+    memory["known_entities"]["shovel"]["private"] = {"unobserved": "secret"}
+    memory["recent"][-1]["fingerprint"] = "large internal fingerprint"
+    memory["interaction_state"] = "current"
+    memory["interaction_outcomes"] = [
+        {"location_id": "forge", "action_id": "search", "arguments": {}, "fingerprint": "current"},
+        {"location_id": "forge", "action_id": "open", "arguments": {}, "fingerprint": "old"},
+    ]
+
+    projected = current_memory_context(memory)
+
+    assert projected["navigation"]["exhausted"] == [
+        {"location_id": "forge", "action_id": "search", "arguments": {}}]
+    assert "secret" not in json.dumps(projected)
+    assert "fingerprint" not in json.dumps(projected)
+    assert "interaction_state" not in projected
+
+
 @pytest.mark.parametrize("private_question", [False, True])
 def test_npc_context_keeps_current_constraints_and_known_facts_but_bounds_short_term_memory(private_question):
     proxy = Proxy(ProxyConfig())
@@ -224,6 +269,22 @@ def test_review_team_uses_compact_progress_observations():
     assert len(json.dumps(value)) < 15000
 
 
+def test_review_drops_private_instructions_and_prior_attempt_failures_without_mutating_memory():
+    memory = remembered()
+    payload = review_payload(1)
+    payload["team"]["actor-0"]["memory"] = memory
+    before = copy.deepcopy(memory)
+
+    projected = review_context(payload)["team"]["actor-0"]["memory"]
+
+    assert projected["recent"] == memory["recent"][-2:]
+    assert projected["plan"] == memory["plan"]
+    assert projected["subgoal"] == memory["subgoal"]
+    assert all(key not in projected for key in (
+        "agent_profile", "last_observation", "previous_attempt_feedback", "operator_conversation"))
+    assert memory == before
+
+
 def test_short_term_result_text_is_bounded_without_trimming_current_action_schemas_or_saved_memory():
     observation, memory = observed(), remembered()
     memory["recent"][-1]["explanation"] = "Long result. " * 1000
@@ -317,6 +378,9 @@ def test_action_context_memory_modes_preserve_or_replace_engine_explanation():
 
 def test_memory_tiers_limit_context_and_escalate_without_mutating_source():
     memory = {
+        "mode": "investigate",
+        "objectives": [{"id": "read:evidence", "status": "pending"}],
+        "accusation_attempts": [{"arguments": {"room": "study"}}],
         "recent": [{"action_id": f"action-{index}", "explanation": str(index)} for index in range(6)],
         "discoveries": ["key"], "known_entities": {"key": {"id": "key", "name": "Brass key"}},
         "event_summaries": [{"action_id": "look", "count": 1}],
@@ -329,6 +393,8 @@ def test_memory_tiers_limit_context_and_escalate_without_mutating_source():
     long = memory_context(memory, "long")
     assert short["memory_scope"] == "short"
     assert len(short["recent"]) == 3
+    assert short["mode"] == "investigate" and short["objectives"][0]["status"] == "pending"
+    assert short["accusation_attempts"] == [{"arguments": {"room": "study"}}]
     assert "known_entities" not in short and "enduring_facts" not in short
     assert medium["memory_scope"] == "medium"
     assert "known_entities" in medium and "enduring_facts" not in medium

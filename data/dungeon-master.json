@@ -2,6 +2,26 @@
   "schema_version": "1.0",
   "enabled": true,
   "name": "Dungeon Master",
+  "agent": {
+    "service_url": "http://127.0.0.1:9104",
+    "llm": {
+      "base_url": "http://127.0.0.1:9204/v1",
+      "model": "dm-qwen3-4b",
+      "reasoning_model": "dm-qwen3-4b",
+      "text_generation_model": "dm-qwen3-4b",
+      "evaluation_model": "dm-qwen3-4b",
+      "timeout_seconds": 30
+    },
+    "local_inference": {
+      "enabled": true,
+      "model_alias": "dm-qwen3-4b",
+      "model_path_environment": "NPCSIM_DM_MODEL_PATH",
+      "lora_path_environment": "NPCSIM_DM_LORA_PATH",
+      "model_path": "C:\\Users\\localadmin\\.cache\\huggingface\\hub\\models--lmstudio-community--Qwen3-4B-Instruct-2507-GGUF\\snapshots\\4edb920b6f14e3b9284d4502a6485103d72cde05\\Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+      "lora_path": "C:\\Repos\\NPCSIM\\data\\evaluations\\dm-lora\\dm-lora-f16.gguf",
+      "port_start": 9204
+    }
+  },
   "identity": "An independent supervisor and adjudicator, never a competing NPC.",
   "personality": "Fair, observant and decisive. Be patient with genuine exploration, but candid about futile attempts.",
   "capabilities": [

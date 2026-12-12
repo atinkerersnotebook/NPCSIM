@@ -32,6 +32,380 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "8e0170a2f493491392e8b5015b39857d",
+      "objective": "Investigate Ravenhall and correctly accuse one suspect of murdering Dr. Hale with a named weapon in a named room.",
+      "recorded_at": "2026-12-01T12:46:30.355807+00:00",
+      "findings": [
+        {
+          "reason": "The case remains unsolved.",
+          "evidence_ids": [
+            "8e0170a2f493491392e8b5015b39857d:10"
+          ]
+        },
+        {
+          "reason": "The case remains unsolved as confirmed by the final verification event, which states no accusation has been made and required evidence such as broken-watch, muddy-ledger, hearth-ash, and victim-note are missing or unread.",
+          "evidence_ids": [
+            "8e0170a2f493491392e8b5015b39857d:10"
+          ]
+        },
+        {
+          "reason": "No suspect has been accused of murdering Dr. Hale with a named weapon in a named room, as the final verification shows an empty accusations list and no evidence of a specific murder scene or weapon.",
+          "evidence_ids": [
+            "8e0170a2f493491392e8b5015b39857d:10"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "2293a0f37cf24fefa5ed64afdcaf93cd",
+      "objective": "Investigate Ravenhall and correctly accuse one suspect of murdering Dr. Hale with a named weapon in a named room.",
+      "recorded_at": "2026-12-01T13:52:29.165328+00:00",
+      "findings": [
+        {
+          "reason": "The case remains unsolved.",
+          "evidence_ids": [
+            "2293a0f37cf24fefa5ed64afdcaf93cd:52"
+          ]
+        },
+        {
+          "reason": "The objective requires accusing a suspect of murdering Dr. Hale with a named weapon in a named room, but no accusation is made, and the final verification confirms the case remains unsolved with no evidence of a murder or accusation.",
+          "evidence_ids": [
+            "2293a0f37cf24fefa5ed64afdcaf93cd:52"
+          ]
+        },
+        {
+          "reason": "No suspect is named or accused, and the final verification shows no accusations or required evidence (such as broken-watch, hearth-ash, or victim-note) are present or verified.",
+          "evidence_ids": [
+            "2293a0f37cf24fefa5ed64afdcaf93cd:52"
+          ]
+        },
+        {
+          "reason": "The muddy ledger reveals a meeting between Dr. Hale and Brass Bell in the Library at quarter past nine, but no weapon or murder is linked to a specific suspect or room, and no physical evidence of a crime is presented.",
+          "evidence_ids": [
+            "2293a0f37cf24fefa5ed64afdcaf93cd:40"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "4c22bd0e3aac4222a5ec561bd803a364",
+      "objective": "Investigate Ravenhall and correctly accuse one suspect of murdering Dr. Hale with a named weapon in a named room.",
+      "recorded_at": "2026-12-01T14:02:51.039240+00:00",
+      "findings": [
+        {
+          "reason": "The case remains unsolved.",
+          "evidence_ids": [
+            "4c22bd0e3aac4222a5ec561bd803a364:413"
+          ]
+        },
+        {
+          "reason": "The final verification confirms the case remains unsolved with zero evidence read, and no accusation is made despite the objective requiring a named suspect, weapon, and room. The attempt ends with no required evidence collected, and the team has only traversed rooms without searching or collecting physical clues as mandated by the objective.",
+          "evidence_ids": [
+            "4c22bd0e3aac4222a5ec561bd803a364:410",
+            "4c22bd0e3aac4222a5ec561bd803a364:413"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "a7681b92561241c88dbe72a641718347",
+      "objective": "Investigate Ravenhall and correctly accuse one suspect of murdering Dr. Hale with a named weapon in a named room.",
+      "recorded_at": "2026-12-01T14:25:58.617526+00:00",
+      "findings": [
+        {
+          "reason": "The case remains unsolved.",
+          "evidence_ids": [
+            "a7681b92561241c88dbe72a641718347:1221"
+          ]
+        },
+        {
+          "reason": "The team has only read one of the four required evidence items (hearth-ash), failing to collect the broken-watch, muddy-ledger, and victim-note as required by the objective. The final verification confirms the team has not read the full set of evidence, and the investigation ends with no accusation made, as per the Dungeon Master's ruling.",
+          "evidence_ids": [
+            "a7681b92561241c88dbe72a641718347:1221"
+          ]
+        },
+        {
+          "reason": "The objective requires correctly accusing a suspect of murdering Dr. Hale with a named weapon in a named room, but no such accusation is made or supported by evidence in the final verification. The final observation shows no accusations, and no suspect, weapon, or room is identified.",
+          "evidence_ids": [
+            "a7681b92561241c88dbe72a641718347:1221"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "5bc83deaf2574f5aa812c6bc518130ea",
+      "objective": "Investigate Ravenhall and correctly accuse one suspect of murdering Dr. Hale with a named weapon in a named room.",
+      "recorded_at": "2026-12-01T15:01:05.900978+00:00",
+      "findings": [
+        {
+          "reason": "The case remains unsolved.",
+          "evidence_ids": [
+            "5bc83deaf2574f5aa812c6bc518130ea:50"
+          ]
+        },
+        {
+          "reason": "The objective requires accusing a suspect of murdering Dr. Hale with a named weapon in a named room, but no accusation is made and the final verification confirms the case remains unsolved with no evidence of a murder or accusation.",
+          "evidence_ids": [
+            "5bc83deaf2574f5aa812c6bc518130ea:50"
+          ]
+        },
+        {
+          "reason": "No suspect is named or accused, and the required evidence such as a broken watch, hearth ash, or victim note is missing from the final verification.",
+          "evidence_ids": [
+            "5bc83deaf2574f5aa812c6bc518130ea:50"
+          ]
+        },
+        {
+          "reason": "The final observation shows no weapon, no room-specific accusation, and no named suspect, failing to meet the core requirement of a named weapon in a named room with a named suspect.",
+          "evidence_ids": [
+            "5bc83deaf2574f5aa812c6bc518130ea:50"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "f0ddc39f3e524fa6b30e0878418e3525",
+      "objective": "Investigate Ravenhall and correctly accuse one suspect of murdering Dr. Hale with a named weapon in a named room.",
+      "recorded_at": "2026-12-01T15:01:26.284483+00:00",
+      "findings": [
+        {
+          "reason": "The case remains unsolved.",
+          "evidence_ids": [
+            "f0ddc39f3e524fa6b30e0878418e3525:20"
+          ]
+        },
+        {
+          "reason": "The final verification confirms the case remains unsolved with no accusation made, no required evidence collected (missing broken-watch, muddy-ledger, hearth-ash, victim-note), and no suspect accused with a named weapon in a named room.",
+          "evidence_ids": [
+            "f0ddc39f3e524fa6b30e0878418e3525:20"
+          ]
+        },
+        {
+          "reason": "The detective has not made any accusation, as evidenced by the empty accusations list in the final verification.",
+          "evidence_ids": [
+            "f0ddc39f3e524fa6b30e0878418e3525:20"
+          ]
+        },
+        {
+          "reason": "Required evidence such as broken-watch, muddy-ledger, hearth-ash, and victim-note are missing from the collected evidence list.",
+          "evidence_ids": [
+            "f0ddc39f3e524fa6b30e0878418e3525:20"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "4096cce48c8a45fd9f35bd15aff087d8",
+      "objective": "Investigate Ravenhall and correctly accuse one suspect of murdering Dr. Hale with a named weapon in a named room.",
+      "recorded_at": "2026-12-01T15:39:24.627798+00:00",
+      "findings": [
+        {
+          "reason": "The case remains unsolved.",
+          "evidence_ids": [
+            "4096cce48c8a45fd9f35bd15aff087d8:50"
+          ]
+        },
+        {
+          "reason": "The case remains unsolved as confirmed by final_verification event_id:4096cce48c8a45fd9f35bd15aff087d8:50, which states the accusation_location is 'grand-hall' with no accusations made and missing required evidence such as broken-watch, hearth-ash, and victim-note. No suspect is accused with a named weapon in a named room.",
+          "evidence_ids": [
+            "4096cce48c8a45fd9f35bd15aff087d8:50"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "fce68c991bc146438f0929a6a6036bb3",
+      "objective": "Investigate Ravenhall and correctly accuse one suspect of murdering Dr. Hale with a named weapon in a named room.",
+      "recorded_at": "2026-12-01T15:46:21.091902+00:00",
+      "findings": [
+        {
+          "reason": "The case remains unsolved.",
+          "evidence_ids": [
+            "fce68c991bc146438f0929a6a6036bb3:277"
+          ]
+        },
+        {
+          "reason": "The team failed to collect or read any of the four required evidence items as confirmed by the final verification, which shows an empty read_evidence list and a status of 'The case remains unsolved'.",
+          "evidence_ids": [
+            "fce68c991bc146438f0929a6a6036bb3:277"
+          ]
+        },
+        {
+          "reason": "The objective requires a named accusation involving a suspect, weapon, and room, but no such accusation is made or verified in the final observation or evidence record.",
+          "evidence_ids": [
+            "fce68c991bc146438f0929a6a6036bb3:277"
+          ]
+        },
+        {
+          "reason": "The required evidence items\u2014broken-watch, muddy-ledger, hearth-ash, and victim-note\u2014are all missing from the read_evidence list, which is authoritative evidence of failure to meet the objective.",
+          "evidence_ids": [
+            "fce68c991bc146438f0929a6a6036bb3:277"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "c57459a3bb894b1a81b5cb5f447c2cb4",
+      "objective": "Investigate Ravenhall and correctly accuse one suspect of murdering Dr. Hale with a named weapon in a named room.",
+      "recorded_at": "2026-12-01T15:58:40.761531+00:00",
+      "findings": [
+        {
+          "reason": "The case remains unsolved.",
+          "evidence_ids": [
+            "c57459a3bb894b1a81b5cb5f447c2cb4:516"
+          ]
+        },
+        {
+          "reason": "The detective's read_evidence remains empty across cycles 8-11, and no required evidence such as broken-watch, muddy-ledger, hearth-ash, or victim-note has been collected or read, failing to meet the objective of investigating Ravenhall and correctly accusing a suspect with a named weapon in a named room.",
+          "evidence_ids": [
+            "c57459a3bb894b1a81b5cb5f447c2cb4:513"
+          ]
+        },
+        {
+          "reason": "The final verification confirms the case remains unsolved with no accusations made and no required evidence gathered, directly contradicting the objective of correctly accusing a suspect with a named weapon in a named room.",
+          "evidence_ids": [
+            "c57459a3bb894b1a81b5cb5f447c2cb4:516"
+          ]
+        },
+        {
+          "reason": "The required items including the broken-watch, hearth-ash, and victim-note are not present in the final observation, and the detective has not read the muddy ledger or any other evidence as required to form a credible accusation.",
+          "evidence_ids": [
+            "c57459a3bb894b1a81b5cb5f447c2cb4:43",
+            "c57459a3bb894b1a81b5cb5f447c2cb4:267",
+            "c57459a3bb894b1a81b5cb5f447c2cb4:516"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "3f80f54f0d6b477c9c54ed48a3d8228d",
+      "objective": "Investigate Ravenhall and correctly accuse one suspect of murdering Dr. Hale with a named weapon in a named room.",
+      "recorded_at": "2026-12-01T16:06:06.354155+00:00",
+      "findings": [
+        {
+          "reason": "The case remains unsolved.",
+          "evidence_ids": [
+            "3f80f54f0d6b477c9c54ed48a3d8228d:202"
+          ]
+        },
+        {
+          "reason": "The team did not collect or read any of the four required evidence items (broken-watch, muddy-ledger, hearth-ash, victim-note) as required by the objective, and the final verification confirms the case remains unsolved with no accusations made.",
+          "evidence_ids": [
+            "3f80f54f0d6b477c9c54ed48a3d8228d:202"
+          ]
+        },
+        {
+          "reason": "The objective requires a named suspect to be accused of murdering Dr. Hale with a named weapon in a named room, but no such accusation is recorded in the final verification or any prior events.",
+          "evidence_ids": [
+            "3f80f54f0d6b477c9c54ed48a3d8228d:202"
+          ]
+        },
+        {
+          "reason": "The investigation spanned five cycles without collecting any of the required evidence items, as confirmed by the final verification which states the case remains unsolved and no evidence was read.",
+          "evidence_ids": [
+            "3f80f54f0d6b477c9c54ed48a3d8228d:199"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "76c39e2b493f4831b85044ad93bf2c43",
+      "objective": "Investigate Ravenhall and correctly accuse one suspect of murdering Dr. Hale with a named weapon in a named room.",
+      "recorded_at": "2026-12-01T17:03:57.027026+00:00",
+      "findings": [
+        {
+          "reason": "The case remains unsolved.",
+          "evidence_ids": [
+            "76c39e2b493f4831b85044ad93bf2c43:1632"
+          ]
+        },
+        {
+          "reason": "The detective has only read the hearth-ash out of the four required evidence items (broken-watch, muddy-ledger, hearth-ash, victim-note), as confirmed by final_verification.event_id:76c39e2b493f4831b85044ad93bf2c43:1632. The objective requires all four evidence items to be read and a specific accusation to be made, but no accusations are recorded and the missing evidence items (broken-watch, muddy-ledger, victim-note) remain unexamined. The detective is trapped in a repetitive movement loop between the Grand Hall and Ballroom, failing to investigate other locations or read the remaining evidence, indicating sustained futility.",
+          "evidence_ids": [
+            "76c39e2b493f4831b85044ad93bf2c43:1632"
+          ]
+        },
+        {
+          "reason": "No suspect, weapon, or room is named in any accusation, as confirmed by final_verification.event_id:76c39e2b493f4831b85044ad93bf2c43:1632. The objective requires a named suspect, weapon, and room for the accusation, but no such accusation is made in the final state of the investigation.",
+          "evidence_ids": [
+            "76c39e2b493f4831b85044ad93bf2c43:1632"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "9f9a779227a149d892f6bfa143b7a44f",
+      "objective": "Investigate Ravenhall and correctly accuse one suspect of murdering Dr. Hale with a named weapon in a named room.",
+      "recorded_at": "2026-12-01T21:53:38.866270+00:00",
+      "findings": [
+        {
+          "reason": "The case remains unsolved.",
+          "evidence_ids": [
+            "9f9a779227a149d892f6bfa143b7a44f:2209"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that no valid accusation has been made; all proposed accusations are marked as 'correct': false, and the case remains unsolved with no named suspect, room, or weapon tied to a verified conclusion.",
+          "evidence_ids": [
+            "9f9a779227a149d892f6bfa143b7a44f:2209"
+          ]
+        },
+        {
+          "reason": "The evidence chain references multiple potential clues (broken watch, muddy ledger, hearth ash, victim note), but no specific suspect is identified with a motive, opportunity, or direct physical evidence linking them to the murder in a named room with a named weapon.",
+          "evidence_ids": [
+            "9f9a779227a149d892f6bfa143b7a44f:2151",
+            "9f9a779227a149d892f6bfa143b7a44f:2033",
+            "9f9a779227a149d892f6bfa143b7a44f:2077"
+          ]
+        },
+        {
+          "reason": "The only weapon mentioned in a room with a plausible connection is the silver letter opener in the study, yet no suspect is named or linked to it in a conclusive manner; the final accusation attempts are invalid and unaccepted.",
+          "evidence_ids": [
+            "9f9a779227a149d892f6bfa143b7a44f:2151",
+            "9f9a779227a149d892f6bfa143b7a44f:2033"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "5b95a71759fd46acb3943170bb5e53e8",
+      "objective": "Investigate Ravenhall and correctly accuse one suspect of murdering Dr. Hale with a named weapon in a named room.",
+      "recorded_at": "2026-12-01T22:01:38.026124+00:00",
+      "findings": [
+        {
+          "reason": "The case remains unsolved.",
+          "evidence_ids": [
+            "5b95a71759fd46acb3943170bb5e53e8:2281"
+          ]
+        },
+        {
+          "reason": "The final verification confirms the case remains unsolved with no correct accusation made, as all proposed accusations are marked as 'correct':false in the evidence. The only physical weapon found is the silver letter opener in the study, but no suspect is correctly accused with a named weapon in a named room. The brass poker is noted in the lounge, but no accusation involving it is marked as correct. The objective requires a named suspect, weapon, and room, all of which are missing in the final accusation.",
+          "evidence_ids": [
+            "5b95a71759fd46acb3943170bb5e53e8:2281"
+          ]
+        },
+        {
+          "reason": "The final verification explicitly states the case remains unsolved, indicating no valid accusation has been made against any suspect with a named weapon in a named room, despite multiple attempts to accuse Brass Bell or Violet Vane in the study or lounge.",
+          "evidence_ids": [
+            "5b95a71759fd46acb3943170bb5e53e8:2281"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "10bec08aa803423683885f3d21b42302",
+      "objective": "Investigate Ravenhall and correctly accuse one suspect of murdering Dr. Hale with a named weapon in a named room.",
+      "recorded_at": "2026-12-01T22:02:32.351320+00:00",
+      "findings": [
+        {
+          "reason": "The final verification shows that the only correct accusation is against Brass Bell in the library with an antique lantern, which does not match the objective of accusing a suspect of murdering Dr. Hale with a named weapon in a named room. The objective requires a named weapon and a named room, and the correct accusation in the final verification is in the library with an antique lantern, not in a room where the murder occurred or with a weapon tied to a crime scene. The evidence points to the lounge with a brass poker as the most plausible scene of the murder, but no accusation is made there. The final accusation listed in the verification is incorrect and does not align with the crime scene or physical evidence such as the broken watch, muddy ledger, and hearth ash that support a timeline and location in the study or lounge. The detective made multiple incorrect accusations, and the only correct one is not tied to the murder location or weapon found in situ.",
+          "evidence_ids": [
+            "10bec08aa803423683885f3d21b42302:2270"
+          ]
+        }
+      ]
     }
   ]
 }

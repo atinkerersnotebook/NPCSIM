@@ -1,4 +1,5 @@
 import asyncio
+import copy
 import json
 import shutil
 from pathlib import Path
@@ -9,7 +10,7 @@ import httpx
 import pytest
 
 from npc_sim.controller import Controller
-from npc_sim.models import AppConfig, Decision
+from npc_sim.models import AppConfig, Decision, ProxyConfig
 from npc_sim.storage import read_json
 from npc_sim.assessment import Finding, StoryReview
 from npc_sim.dungeon_master import DungeonMasterReview
@@ -513,7 +514,8 @@ def test_treasure_policy_returns_carried_relics(configuration, location, invento
     controller.observation = {
         "self": {"actor_id": "npc", "location_id": location,
                  "inventory": [{"id": item, "inventory_units": 1} for item in inventory]},
-        "visible_entities": [],
+        "visible_entities": [{"id": "hall-arch", "kind": "door", "open": True,
+                              "leads_to": "entry-hall"}],
         "actions": [{"id": "drop", "availability": "available", "targets": inventory,
                      "arguments_schema": {"type": "object", "properties": {"target": {
                          "type": "string", "enum": inventory}},
@@ -682,6 +684,637 @@ def test_complete_supply_order_normalizes_planning_verb(configuration):
     assert normalized.arguments == malformed.arguments
 
 
+@pytest.fixture
+def study_recovery(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("f" * 32)
+    run_directory.mkdir(parents=True)
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(ROOT / "data" / "scenarios" / "zork.json"))
+    controller.run = {
+        "id": "f" * 32, "actions": 10, "actor_id": "npc", "session_id": "session",
+        "cycles": 0, "goal": {"type": "treasures_returned"},
+    }
+    controller.memory["recent"] = [{
+        "action_id": "look", "arguments": {"target": "lens-drawer"},
+        "outcome": "NO_CHANGE", "location_id": "quiet-study",
+    }]
+    controller.memory["visited_locations"] = {"entry-hall": "", "quiet-study": "", "crossed-gallery": ""}
+    controller.memory["known_entities"] = {
+        "hall-arch": {"kind": "door", "open": True, "last_seen_location": "crossed-gallery",
+                      "leads_to": "entry-hall"}}
+
+    def descriptor(action_id, targets):
+        return {
+            "id": action_id, "availability": "available", "targets": targets,
+            "arguments_schema": {"type": "object", "properties": {
+                "target": {"type": "string", "enum": targets}},
+                "required": ["target"], "additionalProperties": False},
+        }
+
+    controller.observation = {
+        "self": {"actor_id": "npc", "location_id": "quiet-study", "inventory": [],
+                 "body": {"capabilities": ["mechanism_work"]}},
+        "visible_entities": [
+            {"id": "study-door", "kind": "door", "leads_to": "crossed-gallery", "open": True},
+            {"id": "lens-drawer", "kind": "container", "open": False},
+            {"id": "ancient-bookcase", "kind": "item"},
+        ],
+        "actions": [
+            descriptor("open", ["study-door", "lens-drawer"]),
+            descriptor("search", ["quiet-study", "ancient-bookcase"]),
+            descriptor("go", ["study-door"]),
+        ],
+    }
+
+    class EventStub:
+        directory = run_directory
+
+        def __init__(self):
+            self.events = []
+
+        def append(self, event):
+            self.events.append(event)
+            return event
+
+    controller.events = EventStub()
+    return controller
+
+
+def test_verified_goal_progress_refreshes_reversible_conditions(study_recovery):
+    controller = study_recovery
+    checks = {"returned_home": False, "sun-medallion": True, "moss-seal": False}
+    controller.run["verification"] = {
+        "status": "active", "observation_revision": "obs-1",
+        "evidence": {"actor_id": "npc", "checks": checks, "private_world_detail": "secret"},
+    }
+
+    controller._refresh_goal_progress()
+
+    progress = controller.memory["goal_progress"]
+    assert progress["completed"] == ["sun-medallion"]
+    assert progress["pending"] == ["returned_home", "moss-seal"]
+    assert "secret" not in json.dumps(progress)
+
+    checks["sun-medallion"] = False
+    checks["returned_home"] = True
+    controller.run["verification"]["observation_revision"] = "obs-2"
+    controller._refresh_goal_progress()
+
+    progress = controller.memory["goal_progress"]
+    assert progress["completed"] == ["returned_home"]
+    assert progress["pending"] == ["sun-medallion", "moss-seal"]
+    assert progress["observation_revision"] == "obs-2"
+
+
+@pytest.mark.parametrize("private_scope", ["hidden", "routine", "other_actor", "missing_actor"])
+def test_verified_goal_progress_does_not_disclose_private_objectives(study_recovery, private_scope):
+    controller = study_recovery
+    controller.memory["goal_progress"] = {"completed": ["stale"]}
+    controller.run["verification"] = {
+        "status": "active", "observation_revision": "obs-1",
+        "evidence": {"actor_id": "npc", "checks": {"secret-objective": True}},
+    }
+    if private_scope == "hidden":
+        controller.run["goal"]["revealed"] = False
+    elif private_scope == "routine":
+        controller.memory["mode"] = "routine"
+    elif private_scope == "other_actor":
+        controller.run["verification"]["evidence"]["actor_id"] = "other"
+    else:
+        controller.run["verification"]["evidence"] = {
+            "agents": {"other": {"status": "achieved", "evidence": {"secret": True}}},
+        }
+
+    controller._refresh_goal_progress()
+
+    assert "goal_progress" not in controller.memory
+
+
+def test_verified_goal_progress_scopes_shared_exit_to_own_actor(study_recovery):
+    controller = study_recovery
+    controller.run["verification"] = {
+        "status": "active", "observation_revision": "obs-1",
+        "evidence": {
+            "agents": {
+                "npc": {"status": "achieved", "evidence": {"actor_id": "npc", "location_id": "exit"}},
+                "other": {"status": "active", "evidence": {"secret_assignment": "private"}},
+            },
+            "recoverable_requirements": ["hidden-route"],
+        },
+    }
+
+    controller._refresh_goal_progress()
+
+    progress = controller.memory["goal_progress"]
+    assert progress["scope"] == "actor"
+    assert progress["goal_status"] == "active"
+    assert progress["completed"] == ["objective"]
+    assert progress["pending"] == []
+    assert "private" not in json.dumps(progress)
+    assert "hidden-route" not in json.dumps(progress)
+
+
+@pytest.mark.parametrize("checks", [None, [], {"count": 1, "details": {"private": True}}])
+def test_verified_goal_progress_without_boolean_checks_uses_status_only(study_recovery, checks):
+    controller = study_recovery
+    controller.run["verification"] = {
+        "status": "active", "observation_revision": "obs-1",
+        "evidence": {"checks": checks},
+    }
+
+    controller._refresh_goal_progress()
+
+    assert controller.memory["goal_progress"]["completed"] == []
+    assert controller.memory["goal_progress"]["pending"] == ["objective"]
+
+
+def test_completed_challenges_persist_from_own_observations_after_leaving(study_recovery):
+    controller = study_recovery
+    controller.events.events = [
+        {"kind": "observation", "payload": {
+            "self": {"actor_id": "npc"},
+            "skill_challenges": [{"id": "align_astral_dial", "completed_by": "npc"}],
+        }},
+        {"kind": "observation", "payload": {
+            "self": {"actor_id": "other"},
+            "skill_challenges": [{"id": "private-challenge", "completed_by": "other"}],
+        }},
+    ]
+    observation = copy.deepcopy(controller.observation)
+    observation["location"] = {"description": "A workshop."}
+    observation["skill_challenges"] = [{"id": "new-challenge", "completed_by": None}]
+
+    controller.remember(observation)
+    controller.remember({**observation, "skill_challenges": []})
+    controller.run["verification"] = {
+        "status": "active", "observation_revision": "obs-2", "evidence": {},
+    }
+    controller._refresh_goal_progress()
+
+    assert controller.memory["completed_challenges"] == ["align_astral_dial"]
+    assert controller.memory["goal_progress"]["completed_challenges"] == ["align_astral_dial"]
+
+
+@pytest.mark.parametrize("drawer_open,expected", [
+    (False, ("open", "lens-drawer")),
+    (True, ("search", "ancient-bookcase")),
+])
+def test_loop_recovery_tries_local_prerequisites_before_backtracking(study_recovery, drawer_open, expected):
+    controller = study_recovery
+    controller.observation["visible_entities"][1]["open"] = drawer_open
+    rejected = Decision(action_id="look", arguments={"target": "lens-drawer"},
+                        justification="Inspect the drawer.", expected_outcome="Observe the drawer.")
+
+    replacement = controller._loop_recovery_decision(rejected)
+
+    assert (replacement.action_id, replacement.arguments["target"]) == expected
+
+
+def test_travel_cycle_uses_observed_local_prerequisite_instead_of_more_travel(study_recovery):
+    controller = study_recovery
+    controller.memory["recent"] = [
+        {"action_id": "go", "arguments": {"target": "study-door"}, "location_id": location,
+         "made_progress": False}
+        for location in ("quiet-study", "crossed-gallery", "quiet-study", "crossed-gallery")
+    ]
+    controller.memory["objective_brief"] = {
+        "action_id": "open", "arguments": {"target": "lens-drawer"}, "focus": "Open the visible drawer."}
+    decision = Decision(action_id="go", arguments={"target": "study-door"},
+                        justification="Return again.", expected_outcome="Travel.")
+
+    assert controller._repeats_travel_cycle(decision)
+    replacement = controller._loop_recovery_decision(decision)
+    assert replacement.action_id == "open"
+    assert replacement.arguments == {"target": "lens-drawer"}
+    controller.memory["recent"][-1]["made_progress"] = True
+    assert not controller._repeats_travel_cycle(decision)
+
+
+def test_exhausted_interaction_survives_recent_window_but_not_changed_state(study_recovery):
+    controller = study_recovery
+    decision = Decision(action_id="search", arguments={"target": "ancient-bookcase"},
+                        justification="Search.", expected_outcome="Learn.")
+    controller.memory["interaction_outcomes"] = [{
+        "action_id": decision.action_id, "arguments": decision.arguments,
+        "location_id": "quiet-study", "fingerprint": controller._interaction_fingerprint(),
+    }]
+    controller.memory["recent"] = []
+
+    assert controller._repeats_confirmed_no_change(decision)
+    controller.observation["visible_entities"][1]["open"] = True
+    assert not controller._repeats_confirmed_no_change(decision)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("travel_cycle", [False, True])
+async def test_priority_recovery_is_not_overridden_by_a_second_routing_rule(configuration, travel_cycle):
+    data, config = configuration
+    config.external_agents = {}
+    config.proxy = ProxyConfig(model="test-model")
+    controller = Controller(ROOT, data, config)
+    controller.proxy = TestProxy(controller.proxy, [
+        ("read", {"target": "visitor-ledger"}), ("go", {"target": "hall-arch"}),
+        ("look", {}),
+    ])
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "zork", "decision_mode": "llm"})
+        for _ in range(2):
+            await controller.command("step")
+        controller._treasure_return_decision = lambda: Decision(
+            action_id="go", arguments={"target": "hall-arch"},
+            justification="Return carried treasure.", expected_outcome="Reach the entry.")
+        controller._skill_prerequisite_decision = lambda **_kwargs: Decision(
+            action_id="go", arguments={"target": "study-door"},
+            justification="Another unfinished challenge.", expected_outcome="Reach the study.")
+        if travel_cycle:
+            controller.memory["recent"] = [
+                {"action_id": "go", "arguments": {"target": "hall-arch"}, "made_progress": False,
+                 "location_id": location}
+                for location in ("entry-hall", "crossed-gallery", "entry-hall", "crossed-gallery")]
+
+        await controller.command("step")
+
+        dispatched = [event for event in controller.events.events if event["kind"] == "action_request"]
+        assert dispatched[-1]["payload"]["arguments"] == {"target": "hall-arch"}
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
+@pytest.mark.asyncio
+async def test_navigation_replan_prioritizes_carried_skill_supply_over_exploration(configuration):
+    data, config = configuration
+    config.external_agents = {}
+    config.proxy = ProxyConfig(model="test-model")
+    controller = Controller(ROOT, data, config)
+    controller.proxy = TestProxy(controller.proxy, [
+        ("read", {"target": "visitor-ledger"}), ("go", {"target": "hall-arch"}),
+        ("look", {}),
+    ])
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "zork", "decision_mode": "llm"})
+        for _ in range(2):
+            await controller.command("step")
+        controller.memory["navigation_stagnation"] = {"actions": 0, "replans": 1}
+        controller._lock_prerequisite_decision = lambda: None
+        controller._skill_prerequisite_decision = lambda supplies_only=False: None if supplies_only else Decision(
+            action_id="go", arguments={"target": "study-door"},
+            justification="Bring the carried supply to the observed work site.",
+            expected_outcome="Reach the unfinished challenge.")
+        controller._unexplored_route_decision = lambda: Decision(
+            action_id="go", arguments={"target": "hall-arch"},
+            justification="Explore another route.", expected_outcome="Explore.")
+
+        await controller.command("step")
+
+        dispatched = [event for event in controller.events.events if event["kind"] == "action_request"]
+        assert dispatched[-1]["payload"]["action_id"] == "go"
+        assert dispatched[-1]["payload"]["arguments"] == {"target": "study-door"}
+        assert controller.memory["recent"][-1]["outcome"] == "APPLIED"
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
+def test_planning_brief_exposes_untried_local_prerequisites(study_recovery):
+    brief = study_recovery._objective_planning_brief()
+
+    assert brief["action_id"] == "open"
+    assert brief["arguments"] == {"target": "lens-drawer"}
+
+
+def test_planning_brief_returns_a_carried_treasure_before_more_exploration(study_recovery):
+    study_recovery.observation["self"]["inventory"] = [{"id": "sun-medallion"}]
+
+    brief = study_recovery._objective_planning_brief()
+
+    assert brief["action_id"] == "go"
+    assert brief["arguments"] == {"target": "study-door"}
+
+
+def test_treasure_policy_does_not_pick_up_an_already_delivered_relic(study_recovery):
+    controller = study_recovery
+    controller.observation["self"]["location_id"] = "entry-hall"
+    controller.observation["visible_entities"].append(
+        {"id": "sun-medallion", "location": "entry-hall", "takable": True})
+    controller.observation["actions"].append({
+        "id": "take", "availability": "available", "targets": ["sun-medallion"],
+        "arguments_schema": {"type": "object", "properties": {
+            "target": {"type": "string", "enum": ["sun-medallion"]}}, "required": ["target"]},
+    })
+
+    assert controller._treasure_return_decision() is None
+
+
+@pytest.mark.asyncio
+async def test_defeat_is_deferred_for_an_untried_local_prerequisite(configuration):
+    data, config = configuration
+    config.external_agents = {}
+    config.proxy = ProxyConfig(model="test-model")
+    controller = Controller(ROOT, data, config)
+    controller.proxy = TestProxy(controller.proxy, [
+        ("read", {"target": "visitor-ledger"}),
+        ("go", {"target": "hall-arch"}),
+        ("go", {"target": "study-door"}),
+    ])
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "zork", "decision_mode": "llm"})
+        for _ in range(3):
+            await controller.command("step")
+        contexts = controller.proxy.contexts
+        assert "goal_progress" not in contexts[0]["memory"]
+        assert contexts[1]["memory"]["goal_progress"]["completed"] == ["returned_home"]
+        assert "returned_home" in contexts[2]["memory"]["goal_progress"]["pending"]
+        evidence_id = next(event["id"] for event in reversed(controller.events.events)
+                           if event["kind"] == "verification")
+        controller.proxy.review_progress = AsyncMock(return_value=(
+            DungeonMasterReview(verdict="defeat", findings=[
+                Finding(reason="No progress.", evidence_ids=[evidence_id])]), {}))
+        controller.run["dungeon_master"]["last_review_action"] = 0
+
+        await controller.review_team_progress()
+
+        assert controller.run["status"] == "paused"
+        deferred = next(event["payload"] for event in reversed(controller.events.events)
+                        if event["kind"] == "dungeon_master_defeat_deferred")
+        assert deferred["next_step"] == {"action_id": "open", "arguments": {"target": "lens-drawer"}}
+        assert any(event["kind"] == "dungeon_master_review" and event["payload"]["verdict"] == "defeat"
+                   for event in controller.events.events)
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
+def test_loop_recovery_does_not_repeat_exhausted_or_locked_local_actions(study_recovery):
+    controller = study_recovery
+    controller.observation["visible_entities"][1]["locked"] = True
+    for target in ("ancient-bookcase", "quiet-study"):
+        controller.memory["recent"].append({
+            "action_id": "search", "arguments": {"target": target},
+            "outcome": "NO_CHANGE", "location_id": "quiet-study",
+        })
+    controller.observation["actions"][-1]["availability"] = "blocked"
+    rejected = Decision(action_id="look", arguments={"target": "lens-drawer"},
+                        justification="Inspect the drawer.", expected_outcome="Observe the drawer.")
+
+    assert controller._loop_recovery_decision(rejected) is None
+
+
+def test_nonprogress_travel_uses_actor_memory_and_recent_destinations(study_recovery):
+    controller = study_recovery
+    go = controller.observation["actions"][-1]
+    go["targets"] = ["study-door", "workshop-door"]
+    go["arguments_schema"]["properties"]["target"]["enum"] = go["targets"]
+    controller.observation["visible_entities"].append(
+        {"id": "workshop-door", "kind": "door", "leads_to": "old-workshop"})
+    controller.memory["visited_locations"]["old-workshop"] = ""
+    controller.memory["recent"].append({
+        "action_id": "go", "arguments": {"target": "study-door"},
+        "outcome": "APPLIED", "location_id": "crossed-gallery",
+    })
+
+    replacement = controller._nonprogress_travel_decision(force=True)
+
+    assert replacement.arguments == {"target": "workshop-door"}
+
+
+@pytest.mark.parametrize("visited,blocked,expected", [
+    (False, False, "study-door"),
+    (True, False, None),
+    (False, True, None),
+])
+def test_exploration_routes_use_only_remembered_paths_to_unvisited_rooms(
+        study_recovery, visited, blocked, expected):
+    controller = study_recovery
+    controller.memory["known_entities"] = {
+        "study-door": {"kind": "door", "last_seen_location": "crossed-gallery", "leads_to": "quiet-study"},
+        "workshop-door": {"kind": "door", "last_seen_location": "crossed-gallery", "leads_to": "old-workshop"},
+    }
+    if visited:
+        controller.memory["visited_locations"]["old-workshop"] = ""
+    if blocked:
+        controller.observation["actions"][-1]["target_requirements"] = {"study-door": "Blocked."}
+
+    replacement = controller._unexplored_route_decision()
+
+    assert (replacement.arguments["target"] if replacement else None) == expected
+
+
+def test_exploration_returns_to_an_observed_door_with_an_undisclosed_destination(study_recovery):
+    controller = study_recovery
+    controller.memory["known_entities"] = {
+        "study-door": {"kind": "door", "last_seen_location": "crossed-gallery", "leads_to": "quiet-study"},
+        "workshop-door": {"kind": "door", "last_seen_location": "crossed-gallery", "open": True},
+    }
+
+    replacement = controller._unexplored_route_decision()
+
+    assert replacement.arguments == {"target": "study-door"}
+    assert "old-workshop" not in json.dumps(controller.memory["known_entities"])
+
+
+def test_exploration_does_not_route_through_a_remotely_locked_door(study_recovery):
+    controller = study_recovery
+    controller.memory["known_entities"].update({
+        "blocked-passage": {"kind": "door", "last_seen_location": "crossed-gallery",
+                            "leads_to": "unvisited-room", "locked": True, "open": False}})
+
+    assert controller._unexplored_route_decision() is None
+
+
+@pytest.mark.parametrize("supplies_only", [False, True])
+def test_skill_prerequisite_does_not_route_away_from_a_blocked_local_path(study_recovery, supplies_only):
+    controller = study_recovery
+    controller.observation["self"]["inventory"] = [{"id": "glass-lens"}]
+
+    assert controller._skill_prerequisite_decision(supplies_only=supplies_only) is None
+
+
+def test_skill_prerequisite_still_routes_toward_the_challenge(study_recovery):
+    controller = study_recovery
+    controller.observation["self"]["location_id"] = "crossed-gallery"
+    controller.observation["self"]["inventory"] = [{"id": "glass-lens"}]
+    controller.observation["visible_entities"][0]["leads_to"] = "quiet-study"
+    controller.memory["known_entities"]["bookcase-stair"] = {
+        "kind": "door", "open": True, "last_seen_location": "quiet-study", "leads_to": "sun-chamber"}
+
+    assert controller._skill_prerequisite_decision(supplies_only=True) is None
+    replacement = controller._skill_prerequisite_decision()
+
+    assert replacement.action_id == "go"
+    assert replacement.arguments == {"target": "study-door"}
+
+
+@pytest.mark.parametrize("container_location", [None, "sun-reliquary"])
+def test_treasure_policy_takes_advertised_exposed_container_contents(study_recovery, container_location):
+    controller = study_recovery
+    controller.observation["self"]["location_id"] = "sun-chamber"
+    treasure = {"id": "sun-medallion", "takable": True, "kind": "item"}
+    if container_location is not None:
+        treasure["location"] = container_location
+    controller.observation["visible_entities"] = [treasure]
+    controller.observation["actions"] = [{
+        "id": "take", "availability": "available", "targets": ["sun-medallion"],
+        "arguments_schema": {"type": "object", "properties": {
+            "target": {"type": "string", "enum": ["sun-medallion"]}}, "required": ["target"]}}]
+
+    replacement = controller._treasure_return_decision()
+
+    assert replacement.action_id == "take"
+    assert replacement.arguments == {"target": "sun-medallion"}
+    controller.run["goal"]["revealed"] = False
+    assert controller._treasure_return_decision() is None
+    controller.run["goal"]["revealed"] = True
+    controller.observation["actions"][0]["targets"] = []
+    assert controller._treasure_return_decision() is None
+
+
+def test_observed_route_avoids_a_remotely_locked_shortcut(study_recovery):
+    controller = study_recovery
+    controller.memory["known_entities"].update({
+        "short": {"kind": "door", "open": True, "leads_to": "iron-stair",
+                  "last_seen_location": "crossed-gallery", "locked": True}})
+
+    assert controller._observed_route_decision("iron-stair", "Reach work.", "test") is None
+    controller.memory["known_entities"]["short"]["locked"] = False
+    replacement = controller._observed_route_decision("iron-stair", "Reach work.", "test")
+    assert replacement.arguments == {"target": "study-door"}
+
+
+def test_lock_prerequisite_fetches_only_a_personally_observed_key(study_recovery):
+    controller = study_recovery
+    controller.memory["known_entities"]["cellar-door"] = {
+        "kind": "door", "open": False, "locked": True, "last_seen_location": "crossed-gallery"}
+    controller.observation["visible_entities"] = controller.observation["visible_entities"][:1]
+    assert controller._lock_prerequisite_decision() is None
+    controller.memory["known_entities"]["brass-key"] = {
+        "kind": "item", "name": "Brass house key", "last_seen_location": "entry-hall", "takable": True}
+
+    replacement = controller._lock_prerequisite_decision()
+
+    assert replacement.action_id == "go"
+    assert replacement.arguments == {"target": "study-door"}
+
+
+def test_locked_container_is_inspected_to_expose_its_lock_before_leaving(study_recovery, tmp_path):
+    from npc_sim.contracts import observation
+    from npc_sim.models import Scenario
+    from npc_sim.world import World
+    controller = study_recovery
+    scenario = Scenario.model_validate(read_json(ROOT / "data" / "scenarios" / "zork.json"))
+    world = World(scenario, tmp_path / "world.json", "world", "npc", "session")
+    world.actor.location_id = "old-workshop"
+    world.actor.inventory = ["brass-key"]
+    world.state.entities["brass-key"].location = "npc"
+    rejected = world.act("try-open", world.revision(), "open", {"target": "green-chest"})
+    assert rejected["code"] == "LOCKED"
+    controller.observation = observation(rejected["observation"])
+    controller.remember(controller.observation)
+
+    for index, expected in enumerate(("look", "unlock", "open")):
+        decision = controller._lock_prerequisite_decision()
+        assert decision.action_id == expected
+        result = world.act(f"resolve-{index}", world.revision(), decision.action_id, decision.arguments)
+        assert result["outcome"] == "APPLIED"
+        controller.observation = observation(result["observation"])
+        controller.remember(controller.observation)
+
+    treasure = controller._treasure_return_decision()
+    assert treasure.action_id == "take"
+    assert treasure.arguments == {"target": "moss-seal"}
+
+
+def test_navigation_loop_detects_three_rooms_with_intervening_inspection(study_recovery):
+    controller = study_recovery
+    controller.memory["recent"] = [
+        {"action_id": "go", "location_id": room, "made_progress": False}
+        for room in ("study", "hall", "workshop", "hall")]
+    controller.memory["recent"].insert(2, {"action_id": "look", "made_progress": False})
+    decision = Decision(action_id="go", arguments={"target": "door"},
+                        justification="Travel.", expected_outcome="Travel.")
+
+    assert controller._repeats_travel_cycle(decision)
+    controller.memory["recent"][-1]["made_progress"] = True
+    assert not controller._repeats_travel_cycle(decision)
+
+
+def test_navigation_stagnation_bounds_replans_and_resets_after_real_progress(study_recovery):
+    controller = study_recovery
+    controller.run["config"] = controller.config.model_dump(mode="json")
+    controller.run["config"]["budgets"]["repetition_window"] = 4
+    controller.memory["recent"] = [{"action_id": "go", "made_progress": False}]
+    for _ in range(7):
+        assert not controller._navigation_stagnation()
+    assert controller._navigation_stagnation()
+    controller.memory["recent"][-1]["made_progress"] = True
+    assert not controller._navigation_stagnation()
+    assert "navigation_stagnation" not in controller.memory
+
+
+def test_local_recovery_does_not_search_passages_or_carried_keys(study_recovery):
+    controller = study_recovery
+    controller.observation["self"]["inventory"] = [{"id": "brass-key"}]
+    controller.observation["visible_entities"] = [
+        {"id": "door", "kind": "door"}, {"id": "lock", "kind": "lock"},
+        {"id": "brass-key", "kind": "item"}]
+    search = controller.observation["actions"][1]
+    search["targets"] = ["door", "lock", "brass-key"]
+    search["arguments_schema"]["properties"]["target"]["enum"] = search["targets"]
+    controller.observation["actions"] = [search]
+
+    assert controller._local_exploration_decision() is None
+
+
+def test_carried_relic_does_not_trigger_unnecessary_capacity_drop(study_recovery):
+    controller = study_recovery
+    controller.observation["self"]["inventory"] = [
+        {"id": "sun-medallion"}, {"id": "tarnished-lantern"}]
+    controller.observation["visible_entities"].append(
+        {"id": "sun-medallion", "kind": "item", "takable": True})
+    controller.observation["actions"].append({
+        "id": "drop", "availability": "available", "targets": ["tarnished-lantern"],
+        "arguments_schema": {"type": "object", "properties": {
+            "target": {"type": "string", "enum": ["tarnished-lantern"]}}, "required": ["target"]}})
+
+    replacement = controller._treasure_return_decision()
+
+    assert replacement.action_id == "go"
+    assert replacement.arguments == {"target": "study-door"}
+
+
+@pytest.mark.asyncio
+async def test_recent_actions_record_novelty_instead_of_successful_travel_as_progress(configuration):
+    data, config = configuration
+    config.external_agents = {}
+    config.proxy = ProxyConfig(model="test-model")
+    controller = Controller(ROOT, data, config)
+    controller.proxy = TestProxy(controller.proxy, [
+        ("read", {"target": "visitor-ledger"}), ("go", {"target": "hall-arch"}),
+        ("go", {"target": "hall-arch"}), ("go", {"target": "hall-arch"})])
+    controller._lock_prerequisite_decision = lambda: None
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "zork", "decision_mode": "llm"})
+        for _ in range(4):
+            await controller.command("step")
+        recent = controller.memory["recent"]
+        assert [item["made_progress"] for item in recent] == [True, True, False, False]
+        assert all(item["fingerprint"] for item in recent)
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
+def test_skill_prerequisite_does_not_repeat_a_remembered_completed_challenge(study_recovery):
+    controller = study_recovery
+    controller.observation["self"]["location_id"] = "crossed-gallery"
+    controller.observation["self"]["inventory"] = [{"id": "glass-lens"}]
+    controller.memory["completed_challenges"] = ["align_astral_dial"]
+
+    assert controller._skill_prerequisite_decision(supplies_only=True) is None
+
+
 def test_deterministic_executor_rejects_unknown_schema_without_dispatch(configuration):
     data, config = configuration
     controller = Controller(ROOT, data, config)
@@ -833,6 +1466,291 @@ async def test_reset_defaults_team_turns_to_shared_round(configuration):
         assert controller.run["turn_mode"] == "shared_round"
     finally:
         await controller.shutdown()
+
+
+def test_mystery_memory_prioritizes_unread_local_evidence(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("d" * 32)
+    run_directory.mkdir(parents=True)
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "ravenhall-mystery.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.emit = lambda *args, **kwargs: None
+    controller.run = {
+        "id": "d" * 32, "actor_id": "detective", "goal": {
+            "type": "mystery_solved", "revealed": True},
+    }
+    controller.observation = {
+        "observation_revision": "obs-1", "session_id": "detective-session",
+        "self": {"actor_id": "detective", "location_id": "library",
+                 "body": {"capabilities": ["move", "manipulate"]}, "inventory": []},
+        "location": {"id": "library", "description": "Tall shelves and a reading chair."},
+        "visible_entities": [
+            {"id": "broken-watch", "name": "Broken pocket watch", "kind": "item",
+             "location": "library", "readable": True},
+            {"id": "library-dining", "name": "Dining arch", "kind": "door", "open": True},
+        ],
+        "visible_actors": [],
+        "actions": [
+            {"id": "read", "availability": "available", "targets": ["broken-watch"],
+             "arguments_schema": {"type": "object", "properties": {"target": {
+                 "type": "string", "enum": ["broken-watch"]}}, "required": ["target"],
+                 "additionalProperties": False}},
+            {"id": "look", "availability": "available", "targets": ["broken-watch"],
+             "arguments_schema": {"type": "object", "properties": {"target": {
+                 "type": "string", "enum": ["broken-watch"]}}, "additionalProperties": False}},
+        ],
+    }
+
+    controller.remember(controller.observation)
+    decision = controller._investigation_decision()
+
+    assert controller.memory["mode"] == "investigate"
+    assert decision is not None
+    assert decision.action_id == "read"
+    assert decision.arguments == {"target": "broken-watch"}
+    assert not any(item["id"] == "inspect-door:library-dining"
+                   for item in controller.memory["objectives"])
+    assert {"read-evidence:broken-watch", "read-evidence:muddy-ledger",
+            "read-evidence:hearth-ash", "read-evidence:victim-note"} <= {
+                item["id"] for item in controller.memory["objectives"]}
+    assert any(item["id"] == "investigate-room:library" and item["status"] == "pending"
+               for item in controller.memory["objectives"])
+
+
+def test_completed_mystery_evidence_is_not_requeued(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("e" * 32)
+    run_directory.mkdir(parents=True)
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "ravenhall-mystery.json"))
+    controller.events = SimpleNamespace(directory=run_directory, events=[])
+    controller.run = {
+        "id": "e" * 32, "actor_id": "detective", "goal": {
+            "type": "mystery_solved", "revealed": True},
+    }
+    controller.memory["objectives"] = [{
+        "id": "read-evidence:broken-watch", "kind": "read", "target": "broken-watch",
+        "location": "library", "status": "completed", "priority": 10,
+        "prerequisites": [], "evidence": [], "created_revision": "obs-1",
+        "revision": "obs-2",
+    }]
+    observation = {
+        "observation_revision": "obs-3", "session_id": "detective-session",
+        "self": {"actor_id": "detective", "location_id": "library"},
+        "location": {"id": "library", "description": "Tall shelves and a reading chair."},
+        "visible_entities": [{"id": "broken-watch", "kind": "item", "location": "library",
+                              "readable": True, "text": "The watch stopped at 9:17."}],
+        "visible_actors": [], "actions": [],
+    }
+
+    controller.remember(observation)
+
+    objective = next(item for item in controller.memory["objectives"]
+                     if item["id"] == "read-evidence:broken-watch")
+    assert objective["status"] == "completed"
+    assert objective["revision"] == "obs-3"
+
+
+def test_llm_investigation_action_completes_matching_pending_objective(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config.model_copy(update={"external_agents": {}}))
+    run_directory = data / "runs" / ("f" * 32)
+    run_directory.mkdir(parents=True)
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "ravenhall-mystery.json"))
+    controller.events = SimpleNamespace(directory=run_directory,
+                                        events=[{"id": "event-1"}])
+    controller.emit = lambda *args, **kwargs: None
+    controller.run = {
+        "id": "f" * 32, "actor_id": "detective", "session_id": "session",
+        "goal": {"type": "mystery_solved", "revealed": True},
+    }
+    controller.memory["mode"] = "investigate"
+    controller.memory["objectives"] = [{
+        "id": "inspect-door:hall-library", "kind": "inspect_exit",
+        "target": "hall-library", "location": "grand-hall", "status": "pending",
+        "priority": 30, "prerequisites": [], "evidence": [],
+        "created_revision": "obs-1", "revision": None,
+    }]
+    result = {
+        "outcome": "APPLIED", "code": "INSPECTED",
+        "explanation": "An open arch links the Grand Hall and Library.",
+        "observation": {
+            "observation_revision": "obs-2",
+            "self": {"actor_id": "detective", "location_id": "grand-hall"},
+            "location": {"id": "grand-hall", "description": "The grand hall."},
+            "visible_entities": [{
+                "id": "hall-library", "kind": "door", "location": "grand-hall",
+            }],
+            "visible_actors": [], "actions": [],
+        },
+    }
+
+    controller._accept_action_result(
+        {"request_id": "request-1", "action_id": "look",
+         "arguments": {"target": "hall-library"}}, result, None, True)
+
+    objective = next(item for item in controller.memory["objectives"]
+                     if item["id"] == "inspect-door:hall-library")
+    assert objective["status"] == "completed"
+    assert objective["revision"] == "obs-2"
+
+
+def test_investigation_route_resumes_active_room_before_pending_room(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config.model_copy(update={"external_agents": {}}))
+    run_directory = data / "runs" / ("1" * 32)
+    run_directory.mkdir(parents=True)
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "ravenhall-mystery.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.emit = lambda *args, **kwargs: None
+    controller.run = {
+        "id": "1" * 32, "actor_id": "detective",
+        "goal": {"type": "mystery_solved", "revealed": True},
+    }
+    controller.memory["mode"] = "investigate"
+    controller.memory["objectives"] = [
+        {"id": "investigate-room:study", "kind": "investigate_location",
+         "target": "study", "location": "study", "status": "active",
+         "priority": 40, "prerequisites": [], "evidence": []},
+        {"id": "investigate-room:conservatory", "kind": "investigate_location",
+         "target": "conservatory", "location": "conservatory", "status": "pending",
+         "priority": 40, "prerequisites": [], "evidence": []},
+    ]
+    controller.observation = {
+        "self": {"actor_id": "detective", "location_id": "grand-hall",
+                 "body": {"capabilities": ["move", "manipulate"]}},
+        "visible_entities": [], "visible_actors": [],
+        "actions": [{
+            "id": "go", "availability": "available",
+            "targets": ["hall-study", "hall-conservatory"],
+            "arguments_schema": {"type": "object", "properties": {"target": {
+                "type": "string", "enum": ["hall-study", "hall-conservatory"]}},
+                "required": ["target"], "additionalProperties": False},
+        }],
+    }
+
+    decision = controller._investigation_decision()
+
+    assert decision is not None
+    assert decision.arguments == {"target": "hall-study"}
+
+
+def test_mystery_suspect_follows_personal_routine(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("2" * 32)
+    run_directory.mkdir(parents=True)
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "ravenhall-mystery.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.emit = lambda *args, **kwargs: None
+    controller.run = {
+        "id": "2" * 32, "actor_id": "violet-vane",
+        "goal": {"type": "mystery_solved", "revealed": True},
+    }
+    observation = {
+        "observation_revision": "obs-1", "session_id": "violet-session",
+        "role": "Violet Vane continues a visible routine and answers direct questions.",
+        "self": {"actor_id": "violet-vane", "location_id": "conservatory"},
+        "location": {"id": "conservatory", "description": "Damp flowers."},
+        "visible_entities": [], "visible_actors": [],
+        "actions": [{
+            "id": "go", "availability": "available",
+            "targets": ["conservatory-kitchen", "hall-conservatory"],
+            "arguments_schema": {"type": "object", "properties": {"target": {
+                "type": "string", "enum": ["conservatory-kitchen", "hall-conservatory"]}},
+                "required": ["target"], "additionalProperties": False},
+        }],
+    }
+
+    controller.remember(observation)
+    controller.observation = observation
+    decision = controller._investigation_decision()
+
+    assert controller.memory["mode"] == "routine"
+    assert controller.memory["objectives"] == []
+    assert decision.action_id == "go"
+    assert decision.arguments == {"target": "conservatory-kitchen"}
+    actor_goal = controller._decision_goal_for_actor()
+    assert actor_goal["type"] == "personal_routine"
+    assert "Violet Vane" in actor_goal["objective"]
+
+
+def test_team_progress_sees_detective_investigation_step_while_other_actor_is_active(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    controller.run = {"goal": {"type": "mystery_solved"}, "actor_id": "brass-bell"}
+    controller.agents = {
+        "detective": {
+            "memory": {"mode": "investigate", "objectives": [{
+                "id": "read:watch", "kind": "read", "target": "broken-watch",
+                "location": "library", "status": "pending",
+            }]},
+            "observation": {
+                "self": {"actor_id": "detective", "location_id": "library"},
+                "visible_actors": [],
+                "actions": [{"id": "read", "availability": "available",
+                             "targets": ["broken-watch"]}],
+            },
+        },
+        "brass-bell": {"memory": {"mode": "routine", "objectives": []},
+                       "observation": {}},
+    }
+
+    assert controller._investigation_step_available() is True
+
+
+def test_mystery_objective_brief_requires_accusation_after_all_evidence(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    controller.run = {
+        "goal": {"type": "mystery_solved"},
+        "verification": {"evidence": {
+            "required_evidence": ["watch", "ledger"],
+            "read_evidence": ["watch", "ledger"],
+        }},
+    }
+    controller.observation = {
+        "actions": [{"id": "accuse", "availability": "available"}],
+    }
+
+    brief = controller._objective_planning_brief()
+
+    assert brief["mode"] == "final_accusation"
+    assert brief["action_id"] == "accuse"
+
+
+def test_repeated_failed_mystery_accusation_is_rejected_but_changed_theory_is_allowed(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    controller.run = {"goal": {"type": "mystery_solved"}}
+    arguments = {"killer": "brass-bell", "victim": "dr-hale",
+                 "room": "study", "weapon": "silver-letter-opener"}
+    controller.memory["accusation_attempts"] = [{"arguments": arguments}]
+    repeated = Decision(action_id="accuse", arguments=arguments,
+                        justification="Same theory.", expected_outcome="Solve.")
+    changed = Decision(action_id="accuse", arguments={**arguments, "room": "library"},
+                       justification="The watch places the event in the library.",
+                       expected_outcome="Solve.")
+
+    assert controller._repeated_failed_mystery_accusation(repeated) is True
+    assert controller._repeated_failed_mystery_accusation(changed) is False
+
+    controller.memory.pop("accusation_attempts")
+    controller.run["verification"] = {"evidence": {
+        "accusations": [{**arguments, "correct": False}],
+    }}
+    assert controller._repeated_failed_mystery_accusation(repeated) is True
 
 
 def test_skill_prerequisite_advances_after_completed_challenge(configuration, tmp_path):

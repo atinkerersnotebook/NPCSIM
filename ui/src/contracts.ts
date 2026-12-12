@@ -52,8 +52,25 @@ export const turnModeSchema = z.enum(["round_robin", "shared_round"]);
 export type TurnMode = z.infer<typeof turnModeSchema>;
 export const decisionModeSchema = z.enum(["hybrid", "deterministic", "llm"]);
 export type DecisionMode = z.infer<typeof decisionModeSchema>;
+const localInferenceSchema = z.object({
+  enabled: z.boolean(), executable: z.string(), model_path_environment: z.string(),
+  model_path: z.string().nullable().default(null), lora_path: z.string().nullable().default(null),
+  global_lora_path: z.string().nullable().default(null),
+  scenario_lora_paths: z.record(z.string(), z.string()).default({}),
+  lora_path_environment: z.string().nullable(), model_alias: z.string(),
+  port_start: z.number(), startup_timeout_seconds: z.number()
+});
+const externalAgentSchema = z.object({
+  schema_version: z.literal("0.1"), service_url: z.string(),
+  service_token_environment: z.string().nullable(), llm: z.object({
+    base_url: z.string(), decision_model: z.string().nullable().default(null)
+  }).passthrough(), local_inference: localInferenceSchema.nullable().default(null),
+  health_timeout_seconds: z.number(), lease_timeout_seconds: z.number(),
+  max_model_retries: z.number().int().nonnegative()
+});
 export const dungeonMasterConfigSchema = z.strictObject({
   schema_version: z.literal("1.0"), enabled: z.boolean(), name: z.string().min(1),
+  agent: externalAgentSchema.nullable().default(null),
   identity: z.string(), personality: z.string(),
   capabilities: z.array(z.enum(["observe_team", "adjudicate_actions", "review_progress", "declare_defeat", "configure_village"])),
   operating_rules: z.array(z.string()).min(1), constraints: z.array(z.string()).min(1)
@@ -591,13 +608,8 @@ export const configSchema = z.object({
   budgets: z.object({
     max_actions: z.number(), max_model_calls: z.number(), max_seconds: z.number(), repetition_window: z.number()
   }),
-  external_agents: z.record(z.string(), z.object({
-    schema_version: z.literal("0.1"), service_url: z.string(),
-    service_token_environment: z.string().nullable(), llm: z.object({
-      base_url: z.string(), decision_model: z.string().nullable().default(null)
-    }).passthrough(), health_timeout_seconds: z.number(), lease_timeout_seconds: z.number(),
-    max_model_retries: z.number().int().nonnegative()
-  })).default({})
+  local_inference: localInferenceSchema,
+  external_agents: z.record(z.string(), externalAgentSchema).default({})
 });
 export const worldEditProposalSchema = z.object({
   id: z.string(), revision: z.string(), instruction: z.string(), status: z.enum(["pending", "applied"]),

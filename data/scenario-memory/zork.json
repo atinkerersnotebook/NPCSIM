@@ -1,0 +1,271 @@
+{
+  "schema_version": "1.0",
+  "scenario_id": "zork",
+  "failures": [
+    {
+      "run_id": "a32f1bdbb095450d8a4e5731585077f2",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-11T19:08:20.015835+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "a32f1bdbb095450d8a4e5731585077f2:172"
+          ]
+        },
+        {
+          "reason": "The sun medallion, moss seal and copper bell were not found.",
+          "evidence_ids": [
+            "a32f1bdbb095450d8a4e5731585077f2:172"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "34ec2250523140e19749aa77cee7fecf",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-11T19:19:11.192570+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "34ec2250523140e19749aa77cee7fecf:844"
+          ]
+        },
+        {
+          "reason": "The objective requires returning the sun medallion, moss seal and copper bell to the entry hall and placing them on its floor. The final verification shows the sun medallion, moss seal and copper bell are not returned to the entry hall.",
+          "evidence_ids": [
+            "34ec2250523140e19749aa77cee7fecf:844"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "a35694076ce6428db874d59e29b60620",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-11T19:21:07.085117+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "a35694076ce6428db874d59e29b60620:270"
+          ]
+        },
+        {
+          "reason": "The team has failed to find the sun medallion, moss seal or copper bell.",
+          "evidence_ids": [
+            "a35694076ce6428db874d59e29b60620:267"
+          ]
+        },
+        {
+          "reason": "The team has failed to return to the entry hall.",
+          "evidence_ids": [
+            "a35694076ce6428db874d59e29b60620:267"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "172ab7f586ed426f944145d88c6a7156",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-11T19:41:54.722568+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "172ab7f586ed426f944145d88c6a7156:1541"
+          ]
+        },
+        {
+          "reason": "The moss seal and copper bell are not found.",
+          "evidence_ids": [
+            "172ab7f586ed426f944145d88c6a7156:1541"
+          ]
+        },
+        {
+          "reason": "The team has not discovered a path to the moss seal or copper bell.",
+          "evidence_ids": [
+            "172ab7f586ed426f944145d88c6a7156:1541"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "3c5d1aafcd9a46a380e189096546d7f7",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-11T20:09:20.016837+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "3c5d1aafcd9a46a380e189096546d7f7:1548"
+          ]
+        },
+        {
+          "reason": "The moss seal and copper bell are not found or returned.",
+          "evidence_ids": [
+            "3c5d1aafcd9a46a380e189096546d7f7:1548"
+          ]
+        },
+        {
+          "reason": "The sun medallion is not returned to the entry hall.",
+          "evidence_ids": [
+            "3c5d1aafcd9a46a380e189096546d7f7:1548"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "d8c52a97058c4c6f933c83a2fcd2d852",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-11T21:00:24.904727+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "d8c52a97058c4c6f933c83a2fcd2d852:1125"
+          ]
+        },
+        {
+          "reason": "The moss seal and copper bell are not found.",
+          "evidence_ids": [
+            "d8c52a97058c4c6f933c83a2fcd2d852:1125"
+          ]
+        },
+        {
+          "reason": "The moss seal and copper bell are not returned to the entry hall.",
+          "evidence_ids": [
+            "d8c52a97058c4c6f933c83a2fcd2d852:1125"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "f7f56b3bb68f4585bdcb2ebea83bf506",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-11T21:16:09.664438+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "f7f56b3bb68f4585bdcb2ebea83bf506:1323"
+          ]
+        },
+        {
+          "reason": "The sun medallion, moss seal, and copper bell are not found or returned to the entry hall.",
+          "evidence_ids": [
+            "f7f56b3bb68f4585bdcb2ebea83bf506:1323"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "82ea9171a87f4bcb9f05def7861c2d76",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-11T21:32:33.852218+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "82ea9171a87f4bcb9f05def7861c2d76:1266"
+          ]
+        },
+        {
+          "reason": "The objective requires returning the sun medallion, moss seal and copper bell to the entry hall and placing them on its floor.",
+          "evidence_ids": [
+            "82ea9171a87f4bcb9f05def7861c2d76:1266"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "8df9af7cb6894c219f6a9902ef68f90f",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-12T12:07:00.798944+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "8df9af7cb6894c219f6a9902ef68f90f:2606"
+          ]
+        },
+        {
+          "reason": "The sun medallion is not found.",
+          "evidence_ids": [
+            "8df9af7cb6894c219f6a9902ef68f90f:2504",
+            "8df9af7cb6894c219f6a9902ef68f90f:2527"
+          ]
+        },
+        {
+          "reason": "The moss seal is not found.",
+          "evidence_ids": [
+            "8df9af7cb6894c219f6a9902ef68f90f:2543"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "0d9ca79d2bcf43e0b59e3bf750811d0d",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-12T12:11:34.375578+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "0d9ca79d2bcf43e0b59e3bf750811d0d:429"
+          ]
+        },
+        {
+          "reason": "The final verification shows the sun medallion, moss seal, and copper bell are not returned to the entry hall.",
+          "evidence_ids": [
+            "0d9ca79d2bcf43e0b59e3bf750811d0d:429"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "e57868c2dcd84308994b7c9bf8689c42",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-12T12:21:36.753165+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "e57868c2dcd84308994b7c9bf8689c42:929"
+          ]
+        },
+        {
+          "reason": "The moss seal and copper bell are not found or returned.",
+          "evidence_ids": [
+            "e57868c2dcd84308994b7c9bf8689c42:929"
+          ]
+        },
+        {
+          "reason": "The sun medallion is not returned to the entry hall.",
+          "evidence_ids": [
+            "e57868c2dcd84308994b7c9bf8689c42:929"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "4217c5bdb02744f2a1f623d7064ef260",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-12T12:41:35.826374+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "4217c5bdb02744f2a1f623d7064ef260:1099"
+          ]
+        },
+        {
+          "reason": "The copper bell is not found or returned.",
+          "evidence_ids": [
+            "4217c5bdb02744f2a1f623d7064ef260:1099"
+          ]
+        }
+      ]
+    }
+  ]
+}

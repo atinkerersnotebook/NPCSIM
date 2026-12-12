@@ -1,0 +1,6 @@
+--extra-index-url https://pypi.nvidia.com/nvtorch_oot/
+-r requirements.txt
+torch==2.14.0+cu134
+transformers==4.57.6
+peft==0.18.1
+safetensors==0.8.0

@@ -1,3 +1,5 @@
+import asyncio
+import logging
 import os
 from datetime import datetime, timedelta, timezone
 from typing import Protocol
@@ -5,7 +7,7 @@ from uuid import uuid4
 
 import httpx
 
-from npc_sim.models import Decision, ExternalAgentConfig, TurnLease, TurnLeaseResult
+from npc_sim.models import CognitiveCheckpoint, Decision, ExternalAgentConfig, TurnLease, TurnLeaseResult
 from npc_sim.proxy import Proxy
 
 
@@ -40,11 +42,24 @@ class ExternalAgentExecutor:
 
     async def choose_lease(self, lease: TurnLease) -> TurnLeaseResult:
         timeout = max(self.config.lease_timeout_seconds, 1)
+        scoped = self.config.local_inference and self.config.local_inference.scenario_lora_paths
+        payload = lease.model_dump(mode="json", exclude=set() if scoped else {"scenario_id"})
         async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
-            response = await client.post(
-                self.config.service_url + f"/leases/{lease.lease_id}/execute",
-                json=lease.model_dump(mode="json"), headers=self.headers())
-            response.raise_for_status()
+            for attempt in range(self.config.max_model_retries + 1):
+                try:
+                    response = await client.post(
+                        self.config.service_url + f"/leases/{lease.lease_id}/execute",
+                        json=payload, headers=self.headers())
+                    response.raise_for_status()
+                    break
+                except (httpx.RequestError, httpx.HTTPStatusError) as error:
+                    if (attempt == self.config.max_model_retries or isinstance(error, httpx.HTTPStatusError)
+                            and error.response.status_code not in {408, 429}
+                            and error.response.status_code < 500):
+                        raise
+                    logging.getLogger(__name__).warning(
+                        "Retrying NPC decision lease %s after transport failure: %s", lease.lease_id, error)
+                    await asyncio.sleep(0.25 * (attempt + 1))
             result = TurnLeaseResult.model_validate(response.json())
         if result.lease_id != lease.lease_id or result.run_id != lease.run_id \
                 or result.world_id != lease.world_id or result.actor_id != lease.actor_id:
@@ -74,6 +89,13 @@ class ExternalAgentExecutor:
                 json=result, headers=self.headers())
             response.raise_for_status()
 
+    async def load_checkpoint(self, checkpoint: CognitiveCheckpoint) -> None:
+        async with httpx.AsyncClient(timeout=self.config.health_timeout_seconds, trust_env=False) as client:
+            response = await client.post(
+                self.config.service_url + "/checkpoint/load",
+                json=checkpoint.model_dump(mode="json"), headers=self.headers())
+            response.raise_for_status()
+
 
 def create_turn_lease(*, run: dict[str, object], actor_id: str, messages: list[dict[str, str]],
                       observation: dict[str, object], memory: dict[str, object], goal: dict[str, object],
@@ -83,6 +105,7 @@ def create_turn_lease(*, run: dict[str, object], actor_id: str, messages: list[d
         lease_id=uuid4().hex,
         run_id=str(run["id"]), world_id=str(run["world_id"]), actor_id=actor_id,
         session_id=str(run["session_id"]),
+        scenario_id=str(run["scenario_id"]) if run.get("scenario_id") is not None else None,
         expires_at=(datetime.now(timezone.utc) + timedelta(seconds=timeout_seconds)).isoformat(),
         observation_revision=str(observation["observation_revision"]),
         cognitive_revision=cognitive_revision, goal=goal, observation=observation,

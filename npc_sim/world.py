@@ -1005,6 +1005,8 @@ class World:
             if entity.jammed:
                 detail += " Its lid is jammed."
             if entity.readable_text and entity.kind == "item":
+                if target not in self.actor.read_entities:
+                    self.actor.read_entities.append(target)
                 detail += f" The visible text says: {entity.readable_text}"
             return "APPLIED", "INSPECTED", detail, None
         if action == "read":

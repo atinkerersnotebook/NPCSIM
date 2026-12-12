@@ -4,7 +4,7 @@ from typing import Any, Literal
 from pydantic import Field, model_validator
 
 from npc_sim.assessment import Finding
-from npc_sim.models import StrictModel, VillageConfigurationPatch
+from npc_sim.models import ExternalAgentConfig, StrictModel, VillageConfigurationPatch
 from npc_sim.storage import read_json, write_json
 
 
@@ -14,6 +14,7 @@ class DungeonMasterConfig(StrictModel):
     name: str = Field(default="Dungeon Master", min_length=1)
     identity: str = "An independent supervisor and adjudicator, never a competing NPC."
     personality: str = "Fair, observant and decisive. Be patient with genuine exploration, but candid about futile attempts."
+    agent: ExternalAgentConfig | None = None
     capabilities: list[Literal["observe_team", "adjudicate_actions", "review_progress", "declare_defeat", "configure_village"]] = Field(
         default_factory=lambda: ["observe_team", "adjudicate_actions", "review_progress", "declare_defeat"])
     operating_rules: list[str] = Field(default_factory=lambda: [

@@ -204,14 +204,40 @@ def authoritative_world_state_summary(value: dict[str, Any]) -> str:
     return f"Global state contains {len(actors)} actors. " + "; ".join(location_names) + "."
 
 
+def navigation_context(value: dict[str, Any]) -> dict[str, Any]:
+    fields = ("kind", "name", "last_seen_location", "leads_to", "open", "locked",
+              "status", "takable", "readable")
+    return {
+        "visited": list(value.get("visited_locations") or {})[-40:],
+        "entities": {
+            key: {field: item[field] for field in fields if field in item}
+            for key, item in list((value.get("known_entities") or {}).items())[-40:]
+            if isinstance(item, dict)
+        },
+        "recent_travel": [
+            {key: item[key] for key in ("location_id", "arguments", "made_progress") if key in item}
+            for item in (value.get("recent") or [])[-6:] if item.get("action_id") == "go"
+        ],
+        "exhausted": [
+            {key: item[key] for key in ("location_id", "action_id", "arguments")}
+            for item in (value.get("interaction_outcomes") or [])[-24:]
+            if item.get("fingerprint") == value.get("interaction_state")
+        ],
+    }
+
+
 def memory_context(value: dict[str, Any], tier: str = "long") -> dict[str, Any]:
     result = copy.deepcopy(value)
+    result["navigation"] = navigation_context(value)
+    result.pop("interaction_outcomes", None)
+    result.pop("interaction_state", None)
     result.pop("agent_profile", None)
     result.pop("scenario_details", None)
     action_context_mode = result.pop("action_context_mode", "structured")
     if "recent" in result:
         result["recent"] = result["recent"][-RECENT_ACTIONS:]
         for item in result["recent"]:
+            item.pop("fingerprint", None)
             if action_context_mode == "narrative":
                 contextual = item.pop("contextual_description", None)
                 if isinstance(contextual, str) and contextual.strip():
@@ -245,7 +271,8 @@ def memory_context(value: dict[str, Any], tier: str = "long") -> dict[str, Any]:
     result.pop("last_observation", None)
     if tier == "short":
         short_keys = {"schema_version", "recent", "discoveries", "plan", "subgoal", "active_typed_step",
-                      "objective_brief", "replan_warning", "previous_attempt_feedback"}
+                      "objective_brief", "goal_progress", "navigation", "replan_warning", "previous_attempt_feedback", "mode", "objectives",
+                      "last_planning_revision", "accusation_attempts"}
         result = {key: item for key, item in result.items() if key in short_keys}
         if "recent" in result:
             result["recent"] = result["recent"][-3:]
@@ -267,6 +294,9 @@ def memory_context(value: dict[str, Any], tier: str = "long") -> dict[str, Any]:
 
 def current_memory_context(value: dict[str, Any]) -> dict[str, Any]:
     result = copy.deepcopy(value)
+    result["navigation"] = navigation_context(value)
+    result.pop("interaction_outcomes", None)
+    result.pop("interaction_state", None)
     result.pop("agent_profile", None)
     result.pop("scenario_details", None)
     result.pop("last_observation", None)
@@ -279,6 +309,7 @@ def current_memory_context(value: dict[str, Any]) -> dict[str, Any]:
     if "recent" in result:
         result["recent"] = result["recent"][-2:]
         for item in result["recent"]:
+            item.pop("fingerprint", None)
             _trim_explanation(item)
     result["memory_scope"] = "current"
     return result
@@ -362,7 +393,9 @@ def review_context(value: dict[str, Any]) -> dict[str, Any]:
     result = {key: copy.deepcopy(item) for key, item in value.items() if key not in {"team", "evidence"}}
     if "team" in value:
         result["team"] = {
-            actor: {**{key: copy.deepcopy(item) for key, item in member.items() if key != "observation"},
+            actor: {**{key: copy.deepcopy(item) for key, item in member.items()
+                       if key not in {"observation", "memory"}},
+                    **({"memory": current_memory_context(member["memory"])} if "memory" in member else {}),
                     "observation": _progress_observation(member["observation"])
                     if member["observation"] is not None else None}
             for actor, member in value["team"].items()
@@ -406,6 +439,7 @@ def review_context(value: dict[str, Any]) -> dict[str, Any]:
     result["context_window"] = {
         "evidence_limit": REVIEW_EVENTS,
         "evidence_count": len(evidence),
-        "history": "Recent progress summaries and latest observed team state, not the complete history.",
+        "history": "Recent progress summaries and latest observed team state, not the complete history. "
+                   "NPC identity documents and previous-attempt feedback are omitted.",
     }
     return result

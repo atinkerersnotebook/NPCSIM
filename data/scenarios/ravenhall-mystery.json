@@ -23,12 +23,14 @@
     {
       "id": "violet-vane",
       "role": "Violet Vane, a guarded botanist: continue a visible routine among the Conservatory, Kitchen and Dining Room. Answer questions with personally stated facts, but never invent evidence. You are innocent and may not make the final accusation.",
-      "start_location": "conservatory"
+      "start_location": "conservatory",
+      "routine_locations": ["conservatory", "kitchen", "dining-room"]
     },
     {
       "id": "brass-bell",
       "role": "Brass Bell, an anxious financier: continue moving among the Library, Study and Billiard Room, tending to papers and business matters. Preserve your own alibi and avoid helping the detective unless questioned directly. You may not make the final accusation.",
-      "start_location": "study"
+      "start_location": "study",
+      "routine_locations": ["study", "billiard-room", "library"]
     }
   ],
   "mystery": {

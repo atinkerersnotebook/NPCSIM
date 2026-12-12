@@ -1861,6 +1861,137 @@ Rename it Oracle or Overseer if preferred. Use the supervisor panel or
 `GET/PUT /api/dungeon-master`; changes apply to new episodes and are frozen in
 each run alongside the NPC profiles.
 
+#### Dedicated local DM inference and adapter
+
+Set the optional `agent` in `data/dungeon-master.json` to an external-agent
+configuration to move DM inference into its own HTTP agent. When
+`agent.local_inference.enabled` is true, the engine starts and owns both the DM
+agent and its llama.cpp process at backend startup; neither requires a manually
+started shared LLM server. The installed configuration uses service port **9104**,
+inference port **9204**, and alias **dm-qwen3-4b**: Qwen3-4B-Instruct-2507 Q4_K_M,
+not Llama 4. Each managed inference process uses 16,384 context tokens and one
+parallel slot. NPC services retain their separate inference processes and adapters.
+
+The managed DM configuration has this shape (replace the example file paths):
+
+```json
+{
+  "service_url": "http://127.0.0.1:9104",
+  "llm": {"base_url": "http://127.0.0.1:9204/v1", "model": "dm-qwen3-4b",
+          "timeout_seconds": 30},
+  "local_inference": {
+    "enabled": true,
+    "model_alias": "dm-qwen3-4b",
+    "port_start": 9204,
+    "model_path_environment": "NPCSIM_DM_MODEL_PATH",
+    "lora_path_environment": "NPCSIM_DM_LORA_PATH",
+    "model_path": "C:\\models\\Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+    "lora_path": "C:\\models\\dm-lora-f16.gguf"
+  }
+}
+```
+
+Non-secret model/adapter paths can be persisted directly; configured environment
+variables override them. Remove both adapter path fields to run without an adapter.
+Restart the backend after changing the managed DM service/model/adapter settings,
+then create a new episode. Identity and capability edits still apply to new
+episodes without a restart. `agent: null` preserves legacy shared-proxy behavior;
+with local inference disabled, the configured DM service must already be running.
+Managed services must use distinct loopback HTTP ports; remote external services
+require an authentication-token environment variable. Startup failures are explicit,
+not a silent fallback to the shared server.
+
+The independent agent handles progress reviews, action/world narration, and final
+completion assessment. Inspect `http://127.0.0.1:9104/health` and `/api/status` for
+readiness and recent typed tasks (supply the service bearer token when configured).
+Responses are bounded to 512 output tokens, at most two findings, and at most two
+evidence citations per finding so longer adventures cannot exhaust the output
+budget by enumerating the event history. All supplied evidence remains available
+for selecting citations. Supervisory
+context excludes NPC identity documents, duplicated observations and previous-attempt
+failure feedback; it retains current plans, recent actions and authoritative evidence.
+The UI labels it **INDEPENDENT AGENT / AI + WORLD**. Its process and inference
+process are stopped when the engine shuts down. Review frequency and all existing
+world/evidence/permission checks remain unchanged; an adapter cannot grant skills,
+mutate world state, or override authoritative completion checks.
+
+After a repeated no-change action, recovery tries advertised local opening,
+reading and searching before backtracking, excluding exhausted interactions and
+observably locked containers. Travel recovery uses the NPC's own visited-location
+memory and recent destinations. Prerequisite routing must reduce distance to its
+target rather than send an NPC away from a blocked local route. These engine
+guards also apply to real-LLM decisions; they are not learned LoRA behavior.
+Local prerequisites are included in planning briefs, and an AI defeat ruling is
+deferred while such an untried, advertised interaction remains available.
+Treasure-return guards apply in real-LLM mode too: collect exposed objectives,
+return carried relics, and leave already delivered relics at their destination.
+Exploration can backtrack toward unvisited rooms through personally observed
+doors recorded in NPC memory, but it never uses undiscovered scenario routes
+and still checks the current exit's advertised requirements. An observed open
+door with an undisclosed destination is an exploration opportunity, not a dead end.
+
+Every decision includes `memory.goal_progress`: a fresh world-verified checklist
+of completed and pending goal conditions, its verification revision, and completed
+challenges learned from the NPC's own observations. It survives short/medium/long
+prompt-memory projections and checkpoints, but is recomputed rather than treated
+as permanently true: a condition that stops holding becomes pending again. Hidden
+assignments and other NPCs' private verification details are not disclosed.
+NPCs are instructed to prioritize this checklist over stale plans and subgoals;
+it is planning context, not a model guarantee or a substitute for world validation.
+All memory tiers also retain a compact `memory.navigation` summary of personally
+observed entities, visited rooms, recent travel and unchanged exhausted interactions.
+Repeated travel through explored rooms does not reset the non-progress counter.
+After a back-and-forth cycle, recovery prefers an available objective prerequisite
+or a different observed route. Exhausted interactions can be retried after their
+local observed conditions change.
+
+Treasure pickup uses visible objectives and the world's advertised `take`
+targets, including exposed container contents; it does not require the object's
+location to be the room itself. Quest delivery and skill-supply routes use
+personally observed passages and exclude known locked or closed links. For a
+known lock, recovery can retrieve a previously observed key, try it on an
+advertised lock, then open the unlocked barrier. A locked container is inspected
+to expose its child lock before planning an unlock; the container itself need
+not be an advertised unlock target. Rejected key attempts are not repeated
+under unchanged conditions. Required skill supplies and recognizable keys are
+protected when freeing inventory space for relics.
+
+Collecting supplies, resolving locks and returning carried relics take priority
+over exploratory travel. Cycle detection covers multiple rooms and intervening
+non-progress inspections. Recent actions record actual observed progress rather
+than treating every successful movement as progress. A stagnation replan first
+routes carried skill supplies to their observed work site or completes the ready
+challenge, then prefers an observed unexplored frontier; known closed, locked or
+unfinished-work passages are not traversable routing edges. After two
+navigation windows without new knowledge or useful state changes (4--12 actions
+per window, bounded by the repetition setting), the controller pauses with a
+diagnostic instead of continuing indefinitely, including in run-until-complete
+mode.
+
+Ordinary episodes with independently bound NPCs no longer need the shared server
+on port 9080 for those NPC decisions or DM work. Other operator features, such as
+NPC chat, world-edit proposals and interventions, and any unbound in-process NPCs,
+still use the separately configured application proxy. Model discovery in the
+global proxy editor also probes that proxy, independently of DM readiness.
+
+The experimental **DM-only** adapter is trained separately from the NPC decision
+adapter. Reproduce its dataset/training with the optional training environment
+described below:
+
+```powershell
+.\.venv\Scripts\python.exe -m npc_sim.dm_lora_experiment prepare
+.\data\evaluations\lora-experiment\venv\Scripts\python.exe -m npc_sim.dm_lora_experiment train --epochs 2
+```
+
+Convert `data\evaluations\dm-lora\adapter` using llama.cpp's official
+`convert_lora_to_gguf.py --base <matching-original-base-directory> --outtype f16
+--outfile <dm-lora-f16.gguf> <adapter-directory>`, and configure that GGUF path.
+The installed pilot uses rank 8 on `q_proj`/`v_proj`, 64 authored synthetic training
+examples and 16 related-template validation examples. It teaches evidence-backed
+continuation/defeat, patience with recoverable failures, authoritative completion
+and concise narration. This is not human-rated gameplay data or proof of general
+reasoning improvement. A LoRA does not inherently increase tokens per second.
+
 The world adjudicates every dispatched action using actual abilities,
 inventory, prerequisites and action schemas. The supervisor records allowed
 and rejected actions with links to their world-result event IDs; malformed
@@ -1868,7 +1999,8 @@ proposals also receive rejection rulings. Neither an AI ruling nor a task-slot
 name can grant a skill or override a world restriction.
 
 After each round (one action per roster member, or each action for a solo NPC),
-the Dungeon Master uses the selected proxy model to review the team's combined
+the Dungeon Master uses its configured agent, or the selected proxy model in
+legacy mode, to review the team's combined
 observations and recent authoritative world events. It may rule **continue**
 or **defeat**, with reasons citing supplied evidence IDs. It must not mistake
 exploration, missing-but-findable tools or legitimate timed waits for futility.
@@ -2395,6 +2527,219 @@ The bundled server is launched as a separate Python process over MCP stdio. It o
 The model sees only contextual actions, not infrastructure MCP tools. Admin inspection/toggles use private local JSON files, not NPC tools.
 
 The engine supports independent bound `self` objects and atomic competing actions within one owning world process. Scenarios may declare up to two agents with unique IDs, roles and optional starting locations. The controller schedules autonomous turns sequentially, persisting each agent's memory and loop state in the run. Simultaneous model/action execution is not implemented. Do not launch multiple writer processes against the same world file.
+
+### Independent agents with local llama.cpp
+
+The default scenario is **The Locked Room** (`escape-room`). In Admin, start the
+episode and select **Start independent agents** to launch one NPC service and a
+dedicated `llama-server` process per selected independent agent. Each inference
+server binds to loopback on its own port; the initial model API alias is
+`llama4:8b`. These processes are stopped when the NPCSIM backend shuts down.
+Each dedicated server uses a 16,384-token context and one parallel slot
+(`--ctx-size 16384 --parallel 1`) to avoid reserving memory for unused context
+and concurrent requests. This does not change the shared LLM server settings.
+
+Make `llama-server` or the llama.cpp `llama` CLI available on `PATH` (the
+launcher uses `llama serve` when `llama-server` is unavailable). Set
+`NPCSIM_LLAMA_MODEL_PATH` to an actual llama.cpp-compatible GGUF model file
+before starting NPCSIM:
+
+```powershell
+$env:NPCSIM_LLAMA_MODEL_PATH = "C:\models\llama4-8b-q4.gguf"
+.\start.ps1
+```
+
+`llama4:8b` is the API alias, not a model download. Point the environment
+variable at the actual compatible Llama4 GGUF; the Hugging Face `hub` cache
+directory itself is not a model file. The launcher reports a clear error if
+the executable or GGUF path is missing or invalid. To attach an agent-specific
+LoRA, add an override such as this to that actor's
+`external_agents` entry, then set the named environment variable to a compatible
+LoRA GGUF path:
+
+```json
+{
+  "external_agents": {
+    "npc-001": {
+      "local_inference": {
+        "lora_path_environment": "NPCSIM_ESCAPE_ROOM_LORA_PATH"
+      }
+    }
+  }
+}
+```
+
+Unspecified per-agent inference settings inherit the global defaults. Keep each
+adapter matched to its base model.
+
+For optional global planning habits plus an NPC-and-scenario specialization, use:
+
+```json
+{
+  "local_inference": {
+    "global_lora_path": "C:\\models\\general-planning.gguf"
+  },
+  "external_agents": {
+    "npc-001": {
+      "local_inference": {
+        "scenario_lora_paths": {
+          "zork": "C:\\models\\npc-001-hollow-hill.gguf"
+        }
+      }
+    }
+  }
+}
+```
+
+Synchronizing managed NPC services selects the active scenario's adapter from
+that NPC's mapping and loads it alongside the optional global adapter. Unmatched
+scenarios use the existing `lora_path`/environment fallback (or only the global
+adapter if no fallback is configured); they never load another mapping's adapter.
+The specialization overrides its legacy environment path for that scenario.
+Mappings remain persisted when services are synchronized, so changing scenarios
+does not overwrite them. Synchronize again after changing scenarios: scoped
+services refuse leases from a different scenario rather than use the wrong LoRA.
+Actor bindings are checked separately. Neither adapter stores episode state:
+current goals, memory and world validation still come from the runtime.
+
+Stacked adapters must share a compatible base and be evaluated together; combining
+independently trained adapters is not automatically better. Candidate weights
+must not replace the previous adapter merely because training completed.
+
+#### Experimental local decision LoRA
+
+`npc_sim.lora_experiment` provides an opt-in, local-only training and replay
+workflow for the actual `Qwen/Qwen3-4B-Instruct-2507` base model. It does not
+change the running agent, its model alias, or the shared server. Generated data,
+weights and results stay under the ignored `data/evaluations/lora-experiment`
+directory. The optional dependencies are separate from the application runtime;
+`requirements-lora.txt` selects NVIDIA's Windows Arm64 CUDA PyTorch build.
+
+```powershell
+uv venv --system-site-packages data\evaluations\lora-experiment\venv
+uv pip install --python data\evaluations\lora-experiment\venv\Scripts\python.exe -r requirements-lora.txt --index-strategy unsafe-best-match
+$env:HF_HUB_DISABLE_TELEMETRY = "1"
+$env:DO_NOT_TRACK = "1"
+.\.venv\Scripts\python.exe -m npc_sim.lora_experiment prepare
+.\data\evaluations\lora-experiment\venv\Scripts\python.exe -m npc_sim.lora_experiment train
+```
+
+Preparation authors concise decisions for renamed escape-room variants and
+verifies every teacher action with the real world implementation. Training uses
+assistant-only loss, rank-8 query/value adapters and a pinned original base
+revision. It downloads the original base weights if absent; the quantized GGUF
+is used for serving, not training. Validation variants and the three recorded
+benchmark prompts are excluded from training. These closely related synthetic
+variants are a small feasibility experiment, not evidence of broad generalization.
+
+Convert the saved PEFT adapter with the official llama.cpp
+`convert_lora_to_gguf.py`, specifying the matching original base directory with
+`--base` and `--outtype f16`. Start an **isolated** llama.cpp test server on
+port 9221 with the same base GGUF, `--ctx-size 16384 --parallel 1`,
+`--alias npc-lora-test`, `--lora <adapter.gguf>` and
+`--lora-init-without-apply`. Then run:
+
+```powershell
+.\.venv\Scripts\python.exe -m npc_sim.lora_experiment benchmark --rounds 3
+```
+
+The replay alternates adapter-off/on requests within the same test server, uses
+the original benchmark's first three prompts, fixes the seed and disables prompt
+reuse. It writes full responses, timings and validity results to
+`benchmark-results.json`, and resets the test adapter to off afterward. Validity
+means the decision matches the advertised action and argument schemas; it does
+not prove successful world execution. Previously inspected benchmark prompts
+are regression checks, not an unseen evaluation set. Stop the isolated test
+server after testing. Do not enable the adapter for the live agent unless its
+measured behavior is acceptable.
+
+#### Global and NPC/scenario planning LoRAs
+
+`npc_sim.planning_lora_experiment` keeps generic planning habits separate from
+the `npc-001` / `zork` specialization. The scoped adapter is trained as a residual
+with the global adapter active and frozen; evaluate the pair together, not just
+the scoped weights alone. Global examples contain no NPC-specific scenario
+solutions. Episode facts and completed goals remain runtime memory, not weights.
+
+Using the optional training environment above:
+
+```powershell
+.\.venv\Scripts\python.exe -m npc_sim.planning_lora_experiment prepare
+.\data\evaluations\lora-experiment\venv\Scripts\python.exe -m npc_sim.planning_lora_experiment train --epochs 2
+.\.venv\Scripts\python.exe -m npc_sim.planning_lora_experiment prepare --scope npc-001-zork
+.\data\evaluations\lora-experiment\venv\Scripts\python.exe -m npc_sim.planning_lora_experiment train --scope npc-001-zork --epochs 1
+```
+
+Outputs are under `data\evaluations\planning-lora\current-context\global` and
+`data\evaluations\planning-lora\current-context\npc-001\zork`. Preparation replaces
+generated datasets at those locations. Convert both PEFT adapters separately with
+the matching llama.cpp converter and base, as above. The scoped PEFT adapter is
+in `adapter\scoped`; its frozen-global dependency is recorded in its training
+result. Preserve the exact paired weights when deploying.
+
+The local comparison command is:
+
+```powershell
+.\.venv\Scripts\python.exe -m npc_sim.planning_lora_experiment benchmark
+```
+
+It requires the converted candidates and matching hashes in
+`data\evaluations\planning-lora\experiment-result.json`. It owns an isolated
+server on port 9221, refuses an occupied port, and compares base, global-only,
+scoped-only and combined settings with a fixed seed, disabled prompt reuse and
+verified adapter scales. It writes `current-context\behavioral-benchmark.json`,
+restores scales, and stops its server; it does not activate production adapters.
+
+The initial 104-request comparison produced valid decisions throughout but no
+exact-action improvement: every setting matched 18/18 generic targets and 0/8
+held-out scoped targets. Global/combined outputs were generally shorter, which
+is not evidence of better adventure completion. The small synthetic generic set
+shares training templates; the scoped training covers only an early route, and
+the four held-out states test a workshop detour rather than the whole adventure.
+Lower training loss, schema validity, authored-action agreement and completed
+gameplay are distinct measurements. Keep these weights experimental unless
+fresh full-episode comparisons demonstrate useful behavior.
+
+Two initial fresh Hollow Hill attempts also delivered no relics:
+base stopped after 71 actions / 932 seconds at the 15-minute limit (including
+settling the in-flight action); combined stopped after 69 actions / 702 seconds
+after 20 non-novel actions. Both solved the astronomical dial but failed to
+collect and deliver the released relic. These are bounded, incomplete attempts,
+not successful adventures or evidence of improved planning. Original NPC and DM
+adapters were restored at that stage; the candidates were not promoted. Reports
+and saved-run IDs are in `current-context\full-episode-comparison.json`.
+
+The candidates were subsequently re-enabled for NPC-001/Zork at the operator's
+request, with the original DM adapter unchanged. Runtime recovery corrections
+then addressed exposed-container pickup, observed key/lock prerequisites,
+child-lock inspection, purposeful exploration and progress accounting. During
+iterative autonomous validation, the first two corrected-runtime attempts paused
+at 23 actions / zero delivered relics and 50 actions / one delivered relic.
+The third attempt, `a8226a33cf2d4e3494eac3f259836c98`, succeeded in 63 actions,
+657.983 seconds and 126 model calls. The world verified all three relics delivered
+and the NPC home; completion analysis also passed. Its full trace is in
+`quest-recovery\autonomous-a8226a33cf2d4e3494eac3f259836c98.json` under the planning
+evaluation directory. No operator puzzle actions or scenario simplifications
+were used, and no adapters were retrained during these corrections. This
+demonstrates success of the combined model/runtime, not a LoRA-only improvement
+or a general success-rate guarantee.
+
+A subsequent fresh confirmation paused after 60 actions with two relics
+delivered, just after reaching the bridge with its required rope. This exposed
+an overly late carried-supply recovery: repeated inspections could consume the
+stagnation allowance before the skill action. Replanning now prioritizes the
+carried-supply route and ready challenge over further exploration, including
+when the model proposes another inspection rather than travel.
+
+The fresh final-source run, `a1d10db4caac44e1ad6116df431addf5`, then succeeded
+in 67 actions, 667.392 seconds and 134 model calls, with all four world checks
+true and completion analysis passing. It started with fresh episode memory and
+used the same two NPC adapters and original DM adapter, with zero operator
+puzzle actions. The final controller hash and full trace are recorded in
+`quest-recovery\autonomous-a1d10db4caac44e1ad6116df431addf5.json`.
+These iterative runs include both failures and successes; they are not a
+controlled success-rate comparison. The focused related regression selection
+passed 102 tests (76 deselected).
 
 ### Second-world fixture
 

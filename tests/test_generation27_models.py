@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
+import httpx
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
@@ -227,6 +228,13 @@ def test_raven_service_executes_only_raven_leases():
             "narrative": "The released optical cache is visible.",
             "actions": [], "visible_entities": [],
         },
+        "memory": {
+            "mode": "investigate",
+            "objectives": [{
+                "id": "read:cache-note", "kind": "read", "target": "cache-note",
+                "status": "completed", "evidence": ["READ"],
+            }],
+        },
     })
     assert acknowledgement.status_code == 200
     status = client.get("/api/status").json()
@@ -241,6 +249,16 @@ def test_raven_service_executes_only_raven_leases():
     assert status["current"]["decision"]["action_id"] == "look"
     assert status["current"]["decision"]["justification"] == fixture["decision"]["justification"]
     assert status["current"]["available_actions"] == []
+    assert status["current"]["mode"] == "investigate"
+    assert status["current"]["objectives"][0]["status"] == "completed"
+    checkpoint = client.post("/checkpoint/export").json()
+    assert checkpoint["memory"]["objectives"][0]["status"] == "completed"
+    next_run = {**checkpoint, "run_id": "next-run", "revision": 1,
+                "predecessor_revision": 0, "observation_revision": "obs-next",
+                "memory": {"mode": "investigate", "objectives": []}}
+    loaded = client.post("/checkpoint/load", json=next_run)
+    assert loaded.status_code == 200
+    assert client.get("/api/status").json()["current"]["mode"] == "investigate"
     assert "decision_completed" in {item["event"] for item in status["activity"]}
     serialized = str(status)
     assert "Return one strict NPCSIM decision" not in serialized
@@ -251,6 +269,125 @@ def test_raven_service_executes_only_raven_leases():
     assert "Latest decision" in page.text
     assert "Available actions" in page.text
     assert "Current scene" in page.text
+    assert "Scenario objectives" in page.text
+
+
+def test_service_reports_invalid_output_and_clears_failed_active_lease():
+    lease = protocol_fixture()["lease"]
+    app = create_app(actor_id=lease["actor_id"], proxy_config=ExternalAgentConfig().llm)
+    calls = 0
+
+    async def choose(*_args):
+        nonlocal calls
+        calls += 1
+        raise ValueError("Proxy response must contain text JSON")
+
+    app.state.proxy.choose = choose
+    client = TestClient(app)
+    response = client.post(f"/leases/{lease['lease_id']}/execute", json=lease)
+    assert response.status_code == 200
+    assert response.json()["error"]["code"] == "invalid_model_output"
+    assert response.json()["error"]["retryable"] is False
+    assert client.post(f"/leases/{lease['lease_id']}/execute", json=lease).json() == response.json()
+    assert calls == 1
+    status = client.get("/api/status").json()
+    assert status["active_leases"] == []
+    assert status["failed_leases"] == 1
+    assert status["activity"][0]["detail"] == "Proxy response must contain text JSON"
+
+
+@pytest.mark.asyncio
+async def test_external_executor_retries_transient_error_with_the_same_lease(monkeypatch):
+    lease = TurnLease.model_validate(protocol_fixture()["lease"])
+    calls = []
+
+    def handler(request):
+        calls.append(json.loads(request.content))
+        if len(calls) == 1:
+            return httpx.Response(503, json={"detail": "Temporary model interruption"})
+        return httpx.Response(200, json={
+            "lease_id": lease.lease_id, "run_id": lease.run_id, "world_id": lease.world_id,
+            "actor_id": lease.actor_id, "status": "completed", "decision": protocol_fixture()["decision"]})
+
+    client_type = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client_type(
+        transport=httpx.MockTransport(handler), **kwargs))
+
+    result = await ExternalAgentExecutor(ExternalAgentConfig()).choose_lease(lease)
+
+    assert result.status == "completed"
+    assert calls == [lease.model_dump(mode="json", exclude={"scenario_id"})] * 2
+
+
+def test_scenario_scoped_service_refuses_another_scenario_before_inference():
+    lease = {**protocol_fixture()["lease"], "scenario_id": "other-scenario"}
+    app = create_app(actor_id=lease["actor_id"], proxy_config=ExternalAgentConfig().llm,
+                     scenario_id="zork")
+    client = TestClient(app)
+    response = client.post(f"/leases/{lease['lease_id']}/execute", json=lease)
+    assert response.status_code == 200
+    assert response.json()["error"]["code"] == "scenario_mismatch"
+    assert app.state.checkpoint is None
+
+
+@pytest.mark.asyncio
+async def test_single_external_agent_applies_decisions_and_persists_checkpoint_revision(
+        configuration, monkeypatch):
+    from unittest.mock import AsyncMock
+    from npc_sim.controller import Controller
+    from test_controller import TestProxy
+
+    data, config = configuration
+    config.world.scenario = "escape-room"
+    config.external_agents = {
+        "npc-001": ExternalAgentConfig(llm={"decision_model": "local-model"})
+    }
+    controller = Controller(ROOT, data, config)
+    controller.proxy = TestProxy(controller.proxy, [])
+    revisions = []
+    actions = iter([("open", {"target": "box"}), ("take", {"target": "key"})])
+    acknowledge = AsyncMock()
+    monkeypatch.setattr(ExternalAgentExecutor, "acknowledge", acknowledge)
+
+    class LocalExecutor:
+        async def choose_lease(self, lease):
+            revisions.append(lease.cognitive_revision)
+            action_id, arguments = next(actions)
+            return TurnLeaseResult(
+                lease_id=lease.lease_id, run_id=lease.run_id, world_id=lease.world_id,
+                actor_id=lease.actor_id, status="completed", model="local-model",
+                model_calls=1,
+                decision=Decision(
+                    action_id=action_id, arguments=arguments,
+                    justification="Find and collect the key.",
+                    expected_outcome="Make progress toward leaving the room."),
+                checkpoint=CognitiveCheckpoint(
+                    run_id=lease.run_id, world_id=lease.world_id,
+                    actor_id=lease.actor_id, session_id=lease.session_id,
+                    revision=lease.cognitive_revision + 1,
+                    predecessor_revision=lease.cognitive_revision,
+                    observation_revision=lease.observation_revision,
+                    memory=lease.memory, goal=lease.goal),
+            )
+
+    controller.agent_executor = lambda actor_id: LocalExecutor()
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"decision_mode": "llm"})
+        await controller.command("step")
+        await controller.command("step")
+        assert controller.run["actions"] == 2
+        assert controller.run["status"] == "paused"
+        assert revisions == [0, 1]
+        assert controller.run["cognitive_revision"] == 2
+        assert controller.agents == {}
+        saved = read_json(controller.events.directory / "run.json")
+        assert saved["cognitive_revision"] == 2
+        assert acknowledge.await_count == 2
+        assert not [event for event in controller.events.events
+                    if event["kind"] == "validation" and not event["payload"]["valid"]]
+    finally:
+        await controller.shutdown()
 
 
 @pytest.mark.asyncio

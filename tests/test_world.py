@@ -195,6 +195,19 @@ def test_ravenhall_detective_solves_mystery_from_required_evidence(tmp_path):
     assert result["evidence"]["read_evidence"] == scenario.mystery.required_evidence
 
 
+def test_ravenhall_examining_readable_evidence_records_it_as_read(tmp_path):
+    scenario = Scenario.model_validate(read_json(ROOT / "data" / "scenarios" / "ravenhall-mystery.json"))
+    detective = World(scenario, tmp_path / "world.json", "mystery-world",
+                      "detective", "detective-session")
+    act(detective, "go", target="hall-library")
+
+    result = act(detective, "look", target="broken-watch")
+
+    assert result["code"] == "INSPECTED"
+    assert "broken-watch" in detective.actor.read_entities
+    assert "The watch stopped at 9:17." in result["explanation"]
+
+
 def test_needs_progression_toggles_and_recovery(world):
     other = world.bind("npc-b", "session-b")
     act(world, "open", target="box")

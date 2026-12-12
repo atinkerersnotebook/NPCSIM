@@ -21,6 +21,8 @@ from npc_sim.report_formats import REPORT_FORMATS
 from npc_sim.agents import default_profile_id, load_profiles, save_profile, slots
 from npc_sim.dungeon_master import DungeonMasterConfig, load_config as load_dungeon_master
 from npc_sim.interactions import ApprovalRequest, ChatRequest, DungeonAppealResponse, EditRequest
+from npc_sim.local_inference import LocalInferenceManager
+from npc_sim.dungeon_master_service import ManagedDungeonMaster
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -33,15 +35,29 @@ async def lifespan(app: FastAPI):
     config = AppConfig.model_validate(read_json(DATA / "config.json"))
     controller = Controller(ROOT, DATA, config)
     app.state.controller = controller
-    await controller.start_worker()
+    app.state.local_inference_manager = LocalInferenceManager()
+    app.state.agent_processes = {}
+    app.state.dungeon_master_manager = ManagedDungeonMaster(ROOT)
     global _event_compaction
-    _event_compaction = asyncio.create_task(_compact_event_history(), name="event-compaction")
+    _event_compaction = None
     try:
+        await app.state.dungeon_master_manager.start(load_dungeon_master(DATA))
+        await controller.start_worker()
+        _event_compaction = asyncio.create_task(_compact_event_history(), name="event-compaction")
         yield
     finally:
         if _event_compaction:
             _event_compaction.cancel()
-        await controller.shutdown()
+        try:
+            await controller.shutdown()
+        finally:
+            try:
+                await _stop_agent_processes(app.state.agent_processes)
+            finally:
+                try:
+                    await app.state.dungeon_master_manager.stop()
+                finally:
+                    await app.state.local_inference_manager.stop_all()
 
 
 app = FastAPI(title="NPCSIM Admin", lifespan=lifespan)
@@ -272,6 +288,21 @@ async def _wait_for_actor(port: int, actor_id: str, timeout: float = 10) -> None
     raise RuntimeError(f"NPC service on port {port} did not become ready for {actor_id}.")
 
 
+async def _stop_agent_processes(processes: dict[str, subprocess.Popen[bytes]]) -> None:
+    for actor_id, process in list(processes.items()):
+        del processes[actor_id]
+        if process.poll() is None:
+            try:
+                process.terminate()
+            except ProcessLookupError:
+                pass
+            try:
+                await asyncio.wait_for(asyncio.to_thread(process.wait), timeout=5)
+            except asyncio.TimeoutError:
+                process.kill()
+                await asyncio.to_thread(process.wait)
+
+
 @app.post("/api/agent-services/sync")
 async def sync_agent_services(request: Request) -> dict[str, Any]:
     simulator = controller(request)
@@ -289,40 +320,89 @@ async def sync_agent_services(request: Request) -> dict[str, Any]:
     ports = [9101, 9102, 9103]
     config = simulator.config.model_copy(deep=True)
     config.external_agents = {}
-    for actor_id, port in zip(selected, ports):
+    inference_configs = {}
+    for index, (actor_id, port) in enumerate(zip(selected, ports)):
         existing = simulator.config.external_agents.get(actor_id)
-        config.external_agents[actor_id] = existing.model_copy(update={
-            "service_url": f"http://127.0.0.1:{port}",
-            "llm": simulator.config.proxy.model_copy(deep=True),
-        }) if existing else ExternalAgentConfig(
-            service_url=f"http://127.0.0.1:{port}", llm=simulator.config.proxy.model_copy(deep=True))
+        inference = simulator.config.local_inference
+        if existing and existing.local_inference is not None:
+            inference = inference.model_copy(update={
+                field: getattr(existing.local_inference, field)
+                for field in existing.local_inference.model_fields_set
+            })
+        llm = (existing.llm if existing else simulator.config.proxy).model_copy(deep=True)
+        if inference.enabled:
+            inference_port = inference.port_start + index
+            inference_url = f"http://127.0.0.1:{inference_port}/v1"
+            llm = llm.model_copy(update={
+                "base_url": inference_url,
+                "model": inference.model_alias,
+                "decision_model": inference.model_alias,
+            })
+            inference_configs[actor_id] = (inference.for_scenario(simulator.run["scenario_id"]), inference_port)
+        config.external_agents[actor_id] = ExternalAgentConfig(
+            service_url=f"http://127.0.0.1:{port}",
+            service_token_environment=(
+                existing.service_token_environment if existing else None),
+            llm=llm,
+            local_inference=inference if inference.enabled else None,
+            health_timeout_seconds=existing.health_timeout_seconds if existing else 5,
+            lease_timeout_seconds=existing.lease_timeout_seconds if existing else 30,
+            max_model_retries=existing.max_model_retries if existing else 1,
+        )
 
+    replacing = False
     try:
         selected_ports = ports[:len(selected)]
+        for actor_id in selected:
+            inference = inference_configs.get(actor_id)
+            if inference:
+                LocalInferenceManager.command(inference[0], inference[1])
+        replacing = True
         for port in ports:
             _stop_port_processes(port)
         for port in ports:
             await _wait_for_port_free(port)
+        await _stop_agent_processes(request.app.state.agent_processes)
+        await request.app.state.local_inference_manager.stop_all()
         python = ROOT / ".venv" / "Scripts" / "python.exe"
         if not python.exists():
             python = Path(sys.executable)
         creation_flags = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "DETACHED_PROCESS", 0) if os.name == "nt" else 0
         for actor_id, port in zip(selected, selected_ports):
-            model = config.external_agents[actor_id].llm.model_for("decision") or config.proxy.model
-            subprocess.Popen([
+            inference = inference_configs.get(actor_id)
+            if inference:
+                await request.app.state.local_inference_manager.start(
+                    actor_id, inference[0], inference[1])
+            agent_config = config.external_agents[actor_id]
+            model = agent_config.llm.model_for("decision") or config.proxy.model or "text-helper"
+            scope_args = (["--scenario", simulator.run["scenario_id"]]
+                          if agent_config.local_inference and agent_config.local_inference.scenario_lora_paths else [])
+            process = subprocess.Popen([
                 str(python), "-m", "npc_sim.agent_service", "--actor", actor_id,
-                "--port", str(port), "--llm-url", config.proxy.base_url,
-                "--model", model or "text-helper",
+                "--port", str(port), "--llm-url", agent_config.llm.base_url,
+                "--model", model, *scope_args,
             ], cwd=ROOT, creationflags=creation_flags,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            request.app.state.agent_processes[actor_id] = process
             await _wait_for_actor(port, actor_id)
         await simulator.command("configure", config.model_dump(mode="json"))
-    except (OSError, RuntimeError, subprocess.SubprocessError) as error:
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+        if replacing:
+            await _stop_agent_processes(request.app.state.agent_processes)
+            await request.app.state.local_inference_manager.stop_all()
         LOGGER.exception("Local NPC services could not be synchronized")
         raise HTTPException(500, f"NPC service synchronization failed: {error}") from error
     return {
-        "services": [{"actor_id": actor_id, "port": port}
-                     for actor_id, port in zip(selected, selected_ports)],
+        "services": [
+            {
+                "actor_id": actor_id,
+                "port": port,
+                "inference_port": inference_configs[actor_id][1]
+                if actor_id in inference_configs else None,
+                "model": config.external_agents[actor_id].llm.model_for("decision"),
+            }
+            for actor_id, port in zip(selected, selected_ports)
+        ],
         "in_process_actors": [actor_id for actor_id in actor_ids if actor_id not in selected],
         "state": simulator.status(),
     }

@@ -209,7 +209,7 @@ app.innerHTML = `
           <p id="proxy-message" class="muted"></p>
           <div class="agent-service-sync">
             <div><span class="eyebrow">INDEPENDENT NPC SERVICES</span><p id="agent-service-summary" class="muted">Loading scenario bindings…</p></div>
-            <button id="sync-agent-services" class="button">Sync NPC services</button>
+            <button id="sync-agent-services" class="button">Start independent agents</button>
           </div>
           <p id="agent-service-message" class="muted" role="status"></p>
         </section>
@@ -745,7 +745,8 @@ function renderDungeonMaster(): void {
   const config = active?.config ?? dungeonMasterConfig;
   element("dungeon-master-name").textContent = config?.name ?? "Dungeon Master";
   element("dungeon-master-status").textContent = active ? (config?.enabled ?
-    config.capabilities.includes("review_progress") ? "HYBRID / AI + WORLD" : "WORLD RULES ONLY" : "DISABLED FOR EPISODE") :
+    config.capabilities.includes("review_progress") ?
+      config.agent ? "INDEPENDENT AGENT / AI + WORLD" : "HYBRID / AI + WORLD" : "WORLD RULES ONLY" : "DISABLED FOR EPISODE") :
     state?.run ? "LEGACY EPISODE / NO SUPERVISOR" : "NEXT EPISODE";
   updateReadingPane(element("dungeon-master-rulings"), dungeonMasterMarkup(events));
   renderDungeonAppeal(state, failure => notice(errorMessage(failure)));
@@ -1852,15 +1853,19 @@ element("save-proxy").addEventListener("click", () => {
 element("sync-agent-services").addEventListener("click", () => {
   busy = true;
   renderControls();
-  element("agent-service-message").textContent = "Stopping and rebinding local NPC services…";
+  element("agent-service-message").textContent = "Starting local model and NPC services…";
   void api("/agent-services/sync", "POST", {}).then(payload => {
     const result = z.object({
-      services: z.array(z.object({actor_id: z.string(), port: z.number()})),
+      services: z.array(z.object({
+        actor_id: z.string(), port: z.number(), inference_port: z.number().nullable(),
+        model: z.string().nullable()
+      })),
       in_process_actors: z.array(z.string()), state: stateSchema,
     }).parse(payload);
     applyState(result.state);
     element("agent-service-message").textContent = result.services.map(service =>
-      `${service.actor_id} on ${service.port}`).join(", ") +
+      `${service.actor_id} on ${service.port}` +
+      (service.inference_port ? ` · ${service.model} on ${service.inference_port}` : "")).join(", ") +
       (result.in_process_actors.length ? `; in-process: ${result.in_process_actors.join(", ")}` : "") + ".";
   }).catch(error => { element("agent-service-message").textContent = errorMessage(error); }).finally(() => {
     busy = false;

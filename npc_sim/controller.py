@@ -1,5 +1,6 @@
 import asyncio
 import copy
+import hashlib
 import json
 import logging
 import math
@@ -17,7 +18,7 @@ from pydantic import ValidationError
 
 from npc_sim.contracts import action_result, goal_result, observation
 from npc_sim.mcp_client import WorldClient
-from npc_sim.models import AppConfig, BudgetExtension, Budgets, ClockMode, ClockRequest, Decision, DecisionMode, EpisodeLoadRequest, EpisodeSave, EpisodeSaveRequest, PlayerActionRequest, ReopenRequest, RunModeRequest, Scenario, SkillMode, TurnMode, VillagePlanStep, WorldState
+from npc_sim.models import AppConfig, BudgetExtension, Budgets, ClockMode, ClockRequest, CognitiveCheckpoint, Decision, DecisionMode, EpisodeLoadRequest, EpisodeSave, EpisodeSaveRequest, PlayerActionRequest, ReopenRequest, RunModeRequest, Scenario, SkillMode, TurnMode, VillagePlanStep, WorldState
 from npc_sim.proxy import EmptyModelResponse, Proxy
 from npc_sim.prompt_context import REVIEW_EVENTS, memory_context, public_proxy_messages
 from npc_sim.storage import EventStore, StoryStore, read_json, write_json
@@ -27,6 +28,7 @@ from npc_sim.story import build_narrative
 from npc_sim.agents import assign_profiles, load_profiles, profile_context
 from npc_sim.dungeon_master import DungeonMasterConfig, DungeonMasterReview, load_config as load_dungeon_master, validate_review
 from npc_sim.agent_executors import AgentExecutor, ExternalAgentExecutor, InProcessAgentExecutor, create_turn_lease
+from npc_sim.dungeon_master_service import DungeonMasterClient
 
 
 LOGGER = logging.getLogger(__name__)
@@ -150,6 +152,11 @@ class Controller:
         if external is not None:
             return ExternalAgentExecutor(external)
         return InProcessAgentExecutor(self.proxy)
+
+    def dungeon_master_client(self) -> DungeonMasterClient | None:
+        config = (DungeonMasterConfig.model_validate(self.run["dungeon_master"]["config"])
+                  if self.run and self.run.get("dungeon_master") else load_dungeon_master(self.data))
+        return DungeonMasterClient(config.agent) if config.agent else None
 
     async def require_task_model(self, task: Literal["text_generation", "decision", "reasoning", "evaluation"]) -> str:
         selected = self.task_model(task)
@@ -1324,13 +1331,26 @@ class Controller:
             self.started_clock = time.monotonic() - (self.run["elapsed_seconds"] if self.run else 0)
 
     def remember(self, value: dict[str, Any]) -> None:
+        self.memory["interaction_state"] = self._interaction_fingerprint(value)
         location = value["self"]["location_id"]
         self.memory.setdefault("visited_locations", {})[location] = value["location"]["description"]
+        observations = [value]
+        if "completed_challenges" not in self.memory:
+            observations.extend(event["payload"] for event in getattr(self.events, "events", [])
+                                if event.get("kind") == "observation")
+        completed = self.memory.setdefault("completed_challenges", [])
+        for observed in observations:
+            if observed.get("self", {}).get("actor_id") != value["self"]["actor_id"]:
+                continue
+            for challenge in observed.get("skill_challenges", []):
+                if challenge.get("completed_by") and challenge["id"] not in completed:
+                    completed.append(challenge["id"])
         known = self.memory.setdefault("known_entities", {})
         for entity in value["visible_entities"]:
             known[entity["id"]] = {**entity, "last_seen_location": location}
             if entity["id"] not in self.memory["discoveries"]:
                 self.memory["discoveries"].append(entity["id"])
+        self._refresh_scenario_objectives(value)
         discovered = value.get("discovered_goal")
         if self.run and discovered is not None:
             source = known.get(discovered["source_id"])
@@ -1347,6 +1367,371 @@ class Controller:
                 self.emit("goal_discovered", {"goal": self.run["goal"].copy(), "source_id": discovered["source_id"]})
             elif discovered["objective"] != self.run["goal"]["objective"]:
                 raise ValueError("The discovered goal conflicts with the assigned objective")
+
+    def _refresh_scenario_objectives(self, value: dict[str, Any]) -> None:
+        if (not self.run or not self.events
+                or self.run.get("goal", {}).get("type") != "mystery_solved"):
+            return
+        scenario = Scenario.model_validate(read_json(self.events.directory / "scenario.json"))
+        mystery = scenario.mystery
+        if mystery is None:
+            return
+        actor_id = value["self"]["actor_id"]
+        location = value["self"]["location_id"]
+        mode = "investigate" if actor_id == mystery.detective_id else "routine"
+        self.memory["mode"] = mode
+        if mode == "routine":
+            self.memory["objectives"] = []
+            self.memory["routine_index"] = max(0, int(self.memory.get("routine_index", 0)))
+            self.memory["last_planning_revision"] = value["observation_revision"]
+            return
+        objectives = {objective["id"]: objective for objective in self.memory.setdefault("objectives", [])}
+        self._sync_failed_accusations()
+
+        def add(objective_id: str, kind: str, target: str, target_location: str | None,
+                priority: int, prerequisites: list[str] | None = None) -> None:
+            existing = objectives.get(objective_id)
+            if existing is not None:
+                if existing["status"] == "completed" and existing.get("revision") != value["observation_revision"]:
+                    return
+                existing.update(location=target_location)
+                return
+            objectives[objective_id] = {
+                "id": objective_id, "kind": kind, "target": target,
+                "location": target_location, "status": "pending", "priority": priority,
+                "prerequisites": prerequisites or [], "evidence": [],
+                "created_revision": value["observation_revision"], "revision": None,
+            }
+
+        if mode == "investigate":
+            for entity_id in mystery.required_evidence:
+                add(f"read-evidence:{entity_id}", "read", entity_id, None, 10)
+            for room in mystery.rooms:
+                add(f"investigate-room:{room}", "investigate_location", room, room, 40)
+            for entity in value["visible_entities"]:
+                if entity["id"] in mystery.required_evidence and entity.get("readable"):
+                    add(f"read-evidence:{entity['id']}", "read", entity["id"], location, 10)
+                elif entity.get("kind") == "door" and entity.get("open") is False:
+                    add(f"inspect-door:{entity['id']}", "inspect_exit", entity["id"], location, 30)
+            for actor in value.get("visible_actors") or []:
+                if actor.get("actor_id") in mystery.suspects:
+                    add(f"question:{actor['actor_id']}", "question", actor["actor_id"], location, 20)
+            add("return-for-accusation", "travel", mystery.accusation_location,
+                mystery.accusation_location, 5,
+                [f"read-evidence:{entity_id}" for entity_id in mystery.required_evidence])
+            add("make-accusation", "accuse", mystery.accusation_location,
+                mystery.accusation_location, 0, ["return-for-accusation"])
+            for objective in objectives.values():
+                if objective["kind"] == "read" \
+                        and objective["target"] in {entity.get("id") for entity in value["visible_entities"]
+                                                     if entity.get("text") is not None}:
+                    objective["status"] = "completed"
+                    objective["revision"] = value["observation_revision"]
+            for room in mystery.rooms:
+                unresolved_local = [objective for objective in objectives.values()
+                                    if objective.get("location") == room
+                                    and objective["kind"] in {"read", "inspect", "inspect_exit", "question"}
+                                    and objective["status"] in {"pending", "active", "blocked"}]
+                room_objective = objectives.get(f"investigate-room:{room}")
+                if room_objective is None:
+                    continue
+                if unresolved_local:
+                    if room_objective["status"] == "completed":
+                        room_objective["status"] = "pending"
+                        room_objective["revision"] = None
+                elif room == location and room_objective["status"] in {"pending", "active"}:
+                    room_objective["status"] = "completed"
+                    room_objective["revision"] = value["observation_revision"]
+        self.memory["objectives"] = sorted(objectives.values(),
+                                            key=lambda item: (item["priority"], item["id"]))
+        self.memory["last_planning_revision"] = value["observation_revision"]
+
+    def _decision_goal_for_actor(self) -> dict[str, Any]:
+        goal = self.run["goal"] if self.run else {}
+        if (goal.get("type") != "mystery_solved"
+                or self.memory.get("mode") != "routine"):
+            return goal
+        role = (self.observation or {}).get("role") or "Continue your assigned personal routine."
+        return {
+            "type": "personal_routine", "objective": role,
+            "status": "active", "revealed": True,
+        }
+
+    def _refresh_goal_progress(self) -> None:
+        if (not self.run or not self.run["goal"].get("revealed", True)
+                or self.memory.get("mode") == "routine"):
+            self.memory.pop("goal_progress", None)
+            return
+        verification = self.run.get("verification")
+        if not verification:
+            self.memory.pop("goal_progress", None)
+            return
+        actor_id = self.run["actor_id"]
+        evidence = verification.get("evidence") or {}
+        scoped = verification
+        if "agents" in evidence:
+            scoped = evidence["agents"].get(actor_id)
+            if not scoped:
+                self.memory.pop("goal_progress", None)
+                return
+            evidence = scoped.get("evidence") or {}
+        if evidence.get("actor_id", actor_id) != actor_id:
+            self.memory.pop("goal_progress", None)
+            return
+        raw_checks = evidence.get("checks")
+        checks = {key: value for key, value in raw_checks.items() if isinstance(value, bool)} \
+            if isinstance(raw_checks, dict) else {}
+        if not checks:
+            checks = {"objective": scoped["status"] == "achieved"}
+        self.memory["goal_progress"] = {
+            "source": "world_verification",
+            "observation_revision": verification["observation_revision"],
+            "scope": "actor" if scoped is not verification else "goal",
+            "goal_status": verification["status"],
+            "completed": [key for key, complete in checks.items() if complete],
+            "pending": [key for key, complete in checks.items() if not complete],
+            "completed_challenges": list(self.memory.get("completed_challenges") or []),
+        }
+
+    def _investigation_decision(self) -> Decision | None:
+        if (not self.run or not self.observation
+                or self.memory.get("mode") not in {"investigate", "routine"}):
+            return None
+        actions = {action["id"]: action for action in self.observation.get("actions", [])}
+        location = self.observation["self"]["location_id"]
+
+        if self.memory.get("mode") == "routine":
+            return self._routine_decision(actions, location)
+        objectives = self.memory.get("objectives", [])
+
+        def available(action_id: str) -> dict[str, Any] | None:
+            action = actions.get(action_id)
+            return action if action and action.get("availability") != "blocked" else None
+
+        completed_reads = {item["target"] for item in objectives
+                           if item["kind"] == "read" and item["status"] == "completed"}
+        required_reads = {item["target"] for item in objectives if item["kind"] == "read"}
+        for objective in objectives:
+            if objective["status"] != "pending":
+                continue
+            if objective["kind"] == "read" and objective["location"] == location:
+                read = available("read")
+                if read and objective["target"] in set(read.get("targets") or []):
+                    objective["status"] = "active"
+                    return self._validated_deterministic_action(
+                        read, "read", {"target": objective["target"]},
+                        f"Read the unexamined evidence in this room: {objective['target']}.",
+                        f"investigation:{objective['id']}")
+            if objective["kind"] in {"inspect", "inspect_exit"} and objective["location"] == location:
+                look = available("look")
+                if look and objective["target"] in set(look.get("targets") or []):
+                    objective["status"] = "active"
+                    return self._validated_deterministic_action(
+                        look, "look", {"target": objective["target"]},
+                        f"Inspect the unexamined local object: {objective['target']}.",
+                        f"investigation:{objective['id']}")
+            if objective["kind"] == "question":
+                say = available("say")
+                visible = {actor.get("actor_id") for actor in self.observation.get("visible_actors") or []}
+                if say and objective["target"] in visible:
+                    objective["status"] = "active"
+                    message = (f"What did you personally observe about Dr. Hale, the evidence, "
+                               f"or your movements on the night of the murder, {objective['target']}?")
+                    return self._validated_deterministic_action(
+                        say, "say", {"message": message},
+                        f"Question a nearby suspect who has not yet been interviewed: {objective['target']}.",
+                        f"investigation:{objective['id']}")
+
+        if required_reads and required_reads <= completed_reads:
+            final_travel = next((objective for objective in objectives
+                                 if objective["id"] == "return-for-accusation"
+                                 and objective["status"] in {"pending", "active"}), None)
+            if final_travel is not None:
+                if location == final_travel["target"]:
+                    final_travel["status"] = "completed"
+                    final_travel["revision"] = self.observation["observation_revision"]
+                else:
+                    go = available("go")
+                    if go and self.events:
+                        scenario = Scenario.model_validate(read_json(self.events.directory / "scenario.json"))
+                        distances = self._scenario_distances_to(scenario, final_travel["target"])
+                        candidates = []
+                        for target in go.get("targets") or []:
+                            if (go.get("target_requirements") or {}).get(target):
+                                continue
+                            door = scenario.entities.get(target)
+                            if door is None:
+                                continue
+                            destination = next((endpoint for endpoint in (door.location, door.destination)
+                                                if endpoint and endpoint != location), None)
+                            if destination in distances:
+                                candidates.append((distances[destination], target))
+                        if candidates:
+                            final_travel["status"] = "active"
+                            route = min(candidates)[1]
+                            return self._validated_deterministic_action(
+                                go, "go", {"target": route},
+                                f"Return to {final_travel['target']} now that all required evidence is read.",
+                                f"investigation:{final_travel['id']}")
+
+        pending_rooms = [objective for objective in objectives
+                         if objective["kind"] == "investigate_location"
+                         and objective["status"] in {"active", "pending"}
+                         and objective["target"] != location]
+        go = available("go")
+        if pending_rooms and go and self.events:
+            scenario = Scenario.model_validate(read_json(self.events.directory / "scenario.json"))
+            for room in sorted(pending_rooms,
+                               key=lambda item: (item["status"] != "active", item["priority"], item["id"])):
+                distances = self._scenario_distances_to(scenario, room["target"])
+                candidates = []
+                for target in go.get("targets") or []:
+                    if (go.get("target_requirements") or {}).get(target):
+                        continue
+                    door = scenario.entities.get(target)
+                    if door is None:
+                        continue
+                    destination = next((endpoint for endpoint in (door.location, door.destination)
+                                        if endpoint and endpoint != location), None)
+                    if destination in distances:
+                        candidates.append((distances[destination], target))
+                if candidates:
+                    room["status"] = "active"
+                    route = min(candidates)[1]
+                    return self._validated_deterministic_action(
+                        go, "go", {"target": route},
+                        f"Travel toward the uninvestigated location {room['target']}.",
+                        f"investigation:{room['id']}")
+
+        if required_reads and required_reads <= completed_reads:
+            return None
+        return None
+
+    def _routine_decision(self, actions: dict[str, Any], location: str) -> Decision | None:
+        if not self.events:
+            return None
+        scenario = Scenario.model_validate(read_json(self.events.directory / "scenario.json"))
+        agent = next((item for item in scenario.agents if item.id == self.run.get("actor_id")), None)
+        routine = agent.routine_locations if agent is not None else []
+        if not routine:
+            return None
+        index = int(self.memory.get("routine_index", 0)) % len(routine)
+        target = routine[index]
+        if location == target:
+            index = (index + 1) % len(routine)
+            self.memory["routine_index"] = index
+            target = routine[index]
+        go = actions.get("go")
+        if go is None or go.get("availability") == "blocked":
+            return None
+        distances = self._scenario_distances_to(scenario, target)
+        candidates = []
+        for route in go.get("targets") or []:
+            if (go.get("target_requirements") or {}).get(route):
+                continue
+            door = scenario.entities.get(route)
+            if door is None:
+                continue
+            destination = next((endpoint for endpoint in (door.location, door.destination)
+                                if endpoint and endpoint != location), None)
+            if destination in distances:
+                candidates.append((distances[destination], route))
+        if not candidates:
+            return None
+        route = min(candidates)[1]
+        return self._validated_deterministic_action(
+            go, "go", {"target": route},
+            f"Continue the assigned routine toward {target}.",
+            f"mystery-routine:{target}",
+        )
+
+    def _investigation_step_available(self) -> bool:
+        if not self.run or self.run["goal"].get("type") != "mystery_solved":
+            return False
+        detective = self.agents.get(next(
+            (actor_id for actor_id, agent in self.agents.items()
+             if (agent.get("memory") or {}).get("mode") == "investigate"), ""))
+        if not detective:
+            return False
+        observation = detective.get("observation") or {}
+        memory = detective.get("memory") or {}
+        location = (observation.get("self") or {}).get("location_id")
+        actions = {action.get("id"): action for action in observation.get("actions", [])}
+
+        def targets(action_id: str) -> set[str]:
+            action = actions.get(action_id)
+            if not action or action.get("availability") == "blocked":
+                return set()
+            return set(action.get("targets") or [])
+
+        read_targets = targets("read")
+        look_targets = targets("look")
+        go_targets = targets("go")
+        accuse = actions.get("accuse")
+        nearby = {actor.get("actor_id") for actor in observation.get("visible_actors") or []}
+        for objective in memory.get("objectives", []):
+            if objective.get("status") not in {"pending", "active"}:
+                continue
+            kind = objective.get("kind")
+            if kind == "read" and objective.get("target") in read_targets \
+                    and objective.get("location") == location:
+                return True
+            if kind in {"inspect", "inspect_exit"} and objective.get("target") in look_targets \
+                    and objective.get("location") == location:
+                return True
+            if kind == "question" and objective.get("target") in nearby:
+                return True
+            if kind == "investigate_location" and objective.get("target") != location \
+                    and go_targets:
+                return True
+            if kind == "travel" and objective.get("target") != location and go_targets:
+                return True
+            if kind == "accuse" and accuse is not None \
+                    and accuse.get("availability") != "blocked":
+                return True
+        return False
+
+    def _mystery_accusation_ready(self) -> bool:
+        if not self.run or not self.observation \
+                or self.run["goal"].get("type") != "mystery_solved":
+            return False
+        self._sync_failed_accusations()
+        evidence = (self.run.get("verification") or {}).get("evidence") or {}
+        required = set(evidence.get("required_evidence") or [])
+        read = set(evidence.get("read_evidence") or [])
+        accuse = next((action for action in self.observation.get("actions", [])
+                       if action.get("id") == "accuse"), None)
+        return bool(required and required <= read and accuse is not None
+                    and accuse.get("availability") != "blocked")
+
+    def _repeated_failed_mystery_accusation(self, decision: Decision) -> bool:
+        if decision.action_id != "accuse" or not self.run \
+                or self.run["goal"].get("type") != "mystery_solved":
+            return False
+        self._sync_failed_accusations()
+        return any(attempt.get("arguments") == decision.arguments
+                   for attempt in self.memory.get("accusation_attempts", []))
+
+    def _sync_failed_accusations(self) -> None:
+        if not self.run or self.run["goal"].get("type") != "mystery_solved":
+            return
+        attempts = self.memory.setdefault("accusation_attempts", [])
+        known_attempts = {json.dumps(item.get("arguments") or {}, sort_keys=True)
+                          for item in attempts}
+        verification = (self.run.get("verification") or {}).get("evidence") or {}
+        for accusation in verification.get("accusations") or []:
+            if accusation.get("correct"):
+                continue
+            arguments = {key: accusation[key] for key in ("killer", "victim", "room", "weapon")
+                         if key in accusation}
+            signature = json.dumps(arguments, sort_keys=True)
+            if signature not in known_attempts:
+                attempts.append({
+                    "arguments": arguments, "code": "ACCUSATION_RECORDED",
+                    "explanation": "A prior accusation was recorded as incorrect by the world.",
+                })
+                known_attempts.add(signature)
+        self.memory["accusation_attempts"] = attempts[-8:]
 
     def remaining(self) -> float:
         if self.run_until_complete:
@@ -1366,6 +1751,7 @@ class Controller:
         result = goal_result(await self.world.operation(
             "evaluate_goal", {"goal_type": self.run["goal"]["type"]}, timeout))
         self.run["verification"] = result
+        self._refresh_goal_progress()
         self.emit("verification", result)
         if result["status"] == "achieved":
             if self.run["goal"]["type"] == "relic_quest_completed":
@@ -1470,7 +1856,15 @@ class Controller:
         if not self.run or self.run["status"] != "paused" or self._llm_retry_at is None:
             return
         try:
-            await asyncio.wait_for(self._call_proxy(self.proxy.models()), timeout=5)
+            dm = self.dungeon_master_client()
+            external = self.config.external_agents.get(self.run["actor_id"])
+            if self.run.get("pending_dungeon_master_review"):
+                probe = self._call_proxy(dm.health() if dm else self.proxy.models(), "dungeon_master")
+            elif external:
+                probe = self._call_proxy(ExternalAgentExecutor(external).health())
+            else:
+                probe = self._call_proxy(self.proxy.models())
+            await asyncio.wait_for(probe, timeout=5)
         except (LLMUnavailable, asyncio.TimeoutError):
             LOGGER.info("LLM still unavailable; retrying in %.0f seconds", self._llm_retry_delay)
             self._llm_retry_at = time.monotonic() + self._llm_retry_delay
@@ -1527,7 +1921,9 @@ class Controller:
         else:
             self.memory.pop("objective_brief", None)
         mode = self.run.get("decision_mode", "hybrid")
-        decision = None if mode == "llm" else self._deterministic_decision()
+        investigation_decision = self._investigation_decision()
+        decision = investigation_decision if investigation_decision is not None \
+            else None if mode == "llm" else self._deterministic_decision()
         deterministic = decision is not None
         if mode == "deterministic" and decision is None:
             self.finish("blocked", "Deterministic-only decision policy has no valid engine decision for the current observation.")
@@ -1542,7 +1938,8 @@ class Controller:
         empty_attempts = 0
         memory_tiers: tuple[str | None, str | None] = (("short", "medium")
             if self.config.proxy.use_memory_tiers else (None, None))
-        for attempt in range(0 if decision is not None else 2):
+        attempt_limit = 0 if decision is not None else 3 if self._mystery_accusation_ready() else 2
+        for attempt in range(attempt_limit):
             if decision_model is None:
                 decision_model = await self.require_task_model("decision")
                 self.run["model"] = decision_model
@@ -1550,10 +1947,12 @@ class Controller:
                 if not await self.verify(final=True):
                     self.finish("budget_exceeded", "Model-call or wall-time budget exhausted.")
                 return
+            memory_tier = memory_tiers[min(attempt, len(memory_tiers) - 1)]
             messages = self.proxy.context(
-                self.run["goal"], self.observation, self.memory, repair, memory_tier=memory_tiers[attempt])
+                self._decision_goal_for_actor(), self.observation, self.memory, repair,
+                memory_tier=memory_tier)
             self.emit("proxy_request", {"model": decision_model, "messages": public_proxy_messages(messages), "repair": bool(repair),
-                                        "memory_tier": memory_tiers[attempt] if self.config.proxy.use_memory_tiers else "current",
+                                        "memory_tier": memory_tier if self.config.proxy.use_memory_tiers else "current",
                                         "compression": dict(getattr(self.proxy, "context_diagnostics", {}))})
             self.run["model_calls"] += 1
             self.checkpoint()
@@ -1571,10 +1970,10 @@ class Controller:
                     external_model = external.llm.model_for("decision") or decision_model
                     lease = create_turn_lease(
                         run=self.run, actor_id=self.run["actor_id"], messages=messages,
-                        observation=self.observation, memory=self.memory, goal=self.run["goal"],
+                        observation=self.observation, memory=self.memory, goal=self._decision_goal_for_actor(),
                         timeout_seconds=min(external.lease_timeout_seconds, max(0.1, self.remaining())),
                         model=external_model,
-                        cognitive_revision=self.agents.get(self.run["actor_id"], {}).get("cognitive_revision", 0),
+                        cognitive_revision=self.agents.get(self.run["actor_id"], self.run).get("cognitive_revision", 0),
                     )
                     self.emit("agent_lease", {
                         "lease_id": lease.lease_id, "actor_id": lease.actor_id,
@@ -1584,12 +1983,17 @@ class Controller:
                     result = await self._call_proxy(executor.choose_lease(lease))
                     if result.status != "completed" or result.decision is None:
                         detail = result.error.message if result.error else f"Lease ended as {result.status}"
+                        if result.error and result.error.code in {"actor_mismatch", "scenario_mismatch"}:
+                            raise LLMUnavailable(detail, "decision")
+                        if result.error and result.error.code == "invalid_model_output":
+                            raise ValueError(f"Invalid NPC model output: {detail}")
                         raise EmptyModelResponse(detail)
                     decision, metadata = result.decision, {"lease_id": result.lease_id,
                                                             "model_calls": result.model_calls,
                                                             "model": result.model}
                     if result.checkpoint is not None:
-                        self.agents[self.run["actor_id"]]["cognitive_revision"] = result.checkpoint.revision
+                        agent = self.agents.get(self.run["actor_id"], self.run)
+                        agent["cognitive_revision"] = result.checkpoint.revision
                     self.run["active_agent_lease_id"] = result.lease_id
                 self.emit("decision", {**decision.model_dump(mode="json"), **metadata,
                                        "latency_ms": round((time.monotonic() - started) * 1000)})
@@ -1602,8 +2006,19 @@ class Controller:
                         "replacement_arguments": normalized.arguments,
                     })
                     decision, deterministic = normalized, False
-                prerequisite = self._skill_prerequisite_decision(supplies_only=True)
-                if prerequisite is not None and prerequisite.action_id != decision.action_id:
+                if self._repeated_failed_mystery_accusation(decision):
+                    raise ValueError(
+                        "That exact accusation was already rejected. Change at least one of killer, room, "
+                        "victim or weapon and justify the changed field from the four read clues. "
+                        "Do not infer a murder room or weapon solely from where an object was found.")
+                prerequisite = (self._treasure_return_decision()
+                                or self._skill_prerequisite_decision(supplies_only=True)
+                                or self._lock_prerequisite_decision()
+                                or (self._skill_prerequisite_decision() or self._unexplored_route_decision()
+                                    if (self.memory.get("navigation_stagnation") or {}).get("replans") else None))
+                if prerequisite is not None and (
+                        prerequisite.action_id != decision.action_id
+                        or prerequisite.arguments != decision.arguments):
                     self.emit("loop_recovery", {
                         "rejected_action_id": decision.action_id,
                         "rejected_arguments": decision.arguments,
@@ -1613,6 +2028,10 @@ class Controller:
                     decision, deterministic = prerequisite, True
                 descriptor = next((a for a in self.observation["actions"] if a["id"] == decision.action_id), None)
                 brief = self.memory.get("objective_brief") or {}
+                if self._mystery_accusation_ready() and decision.action_id != "accuse":
+                    raise ValueError(
+                        "All required mystery evidence is read and the accusation action is available. "
+                        "Do not move or inspect again; submit a complete accusation from the collected evidence.")
                 if brief.get("mode") == "exit_route" and brief.get("action_id") == "go":
                     go = next((item for item in self.observation.get("actions", [])
                                if item.get("id") == "go"), None)
@@ -1632,8 +2051,9 @@ class Controller:
                         descriptor = go
                 if descriptor is None or decision.action_id == "go":
                     replacement = (self._skill_prerequisite_decision()
-                                   if descriptor is None and decision.action_id == "say"
-                                   or decision.action_id == "go" else None)
+                                   if prerequisite is None and (
+                                       descriptor is None and decision.action_id == "say"
+                                       or decision.action_id == "go") else None)
                     if (replacement is None and brief.get("mode") == "exit_route"
                             and brief.get("action_id") == "go"):
                         go = next((item for item in self.observation.get("actions", [])
@@ -1654,7 +2074,9 @@ class Controller:
                                 replacement = self._safe_invalid_action_fallback()
                             if replacement is None:
                                 raise ValueError("Select an action from the current advertised action IDs.")
-                    if replacement is not None:
+                    if replacement is not None and (
+                            replacement.action_id != decision.action_id
+                            or replacement.arguments != decision.arguments):
                         self.emit("loop_recovery", {
                             "rejected_action_id": decision.action_id,
                             "rejected_arguments": decision.arguments,
@@ -1664,7 +2086,8 @@ class Controller:
                         decision, deterministic = replacement, True
                         descriptor = next((a for a in self.observation["actions"]
                                            if a["id"] == decision.action_id), None)
-                if self._repeats_confirmed_no_change(decision):
+                if self._repeats_confirmed_no_change(decision) or (
+                        prerequisite is None and self._repeats_travel_cycle(decision)):
                     replacement = self._loop_recovery_decision(decision)
                     if replacement is None:
                         raise ValueError(
@@ -1697,8 +2120,9 @@ class Controller:
                 repair = self.safe_error(error)
                 self.emit("validation", {"valid": False, "error": repair, "attempt": attempt + 1})
                 self.dungeon_master_ruling("action", "rejected", repair, [self.events.events[-1]["id"]], "validation")
-                if attempt == 1:
-                    raise ValueError(f"Decision remained invalid after one repair: {repair}") from error
+                if attempt == attempt_limit - 1:
+                    repairs = "one repair" if attempt_limit == 2 else f"{attempt_limit - 1} repairs"
+                    raise ValueError(f"Decision remained invalid after {repairs}: {repair}") from error
         if decision is None:
             raise ValueError("No valid model decision")
         long_memory = memory_context(self.memory, "long")
@@ -1743,13 +2167,20 @@ class Controller:
         await self._describe_action_result(request, result)
         if await self.verify(final=self.remaining() <= 0):
             return
+        if self._navigation_stagnation():
+            await self._command("pause", {})
+            self.run["reason"] = "Navigation paused after two windows without new knowledge or objective progress."
+            self.emit("planning_stalled", {"reason": self.run["reason"]})
+            self.checkpoint()
+            return
         if (not deterministic or self.run["actions"] -
                 self.run.get("dungeon_master", {}).get("last_review_action", 0) >= 12):
             await self.review_team_progress()
         if self.run["status"] in TERMINAL:
             return
         pattern = json.dumps([decision.action_id, decision.arguments, result["outcome"], result["code"]], sort_keys=True)
-        if result["outcome"] == "APPLIED" or result["code"] in {"WAITING", "STALE_OBSERVATION"}:
+        if (result["outcome"] == "APPLIED" and self.memory["recent"][-1].get("made_progress", True)
+                or result["code"] in {"WAITING", "STALE_OBSERVATION"}):
             self.patterns = []
         else:
             self.patterns.append(pattern)
@@ -1778,7 +2209,8 @@ class Controller:
                 "request_id": request["request_id"], "message": "Contextual description skipped: model budget exhausted."
             })
             return
-        model = await self.require_task_model("text_generation")
+        dm = self.dungeon_master_client()
+        model = dm.model if dm else await self.require_task_model("text_generation")
         messages = self.proxy.action_context_context(
             actor=self.run["actor_id"], action=request, result=result, memory=self.memory)
         self.emit("action_context_request", {
@@ -1788,9 +2220,11 @@ class Controller:
         self.run["model_calls"] += 1
         self.checkpoint()
         try:
-            context, metadata = await self._call_proxy(self.proxy.action_context(
-                model, messages, f"{self.run['id']}:action-context:{request['request_id']}",
-                max(0.1, self.remaining())), "text_generation")
+            request_id = f"{self.run['id']}:action-context:{request['request_id']}"
+            timeout = max(0.1, self.remaining())
+            operation = (dm.describe("action_context", messages, request_id, timeout) if dm
+                         else self.proxy.action_context(model, messages, request_id, timeout))
+            context, metadata = await self._call_proxy(operation)
             recent = self.memory.get("recent")
             if recent:
                 for item in reversed(recent):
@@ -1812,19 +2246,22 @@ class Controller:
             return
         ruling = next((event for event in reversed(self.events.events)
                        if event["kind"] == "dungeon_master_ruling" and event["payload"].get("scope") == "action"), None)
-        if ruling is None or not hasattr(self.proxy, "adjudication_context"):
+        dm = self.dungeon_master_client()
+        if ruling is None or (dm is None and not hasattr(self.proxy, "adjudication_context")):
             return
         if (not self.run_until_complete and self.run["model_calls"] >= self.budgets.max_model_calls) \
                 or self.remaining() <= 0:
             return
-        model = await self.require_task_model("text_generation")
+        model = dm.model if dm else await self.require_task_model("text_generation")
         messages = self.proxy.adjudication_context_context(ruling=ruling["payload"])
         self.run["model_calls"] += 1
         self.checkpoint()
         try:
-            context, metadata = await self._call_proxy(self.proxy.adjudication_context(
-                model, messages, f"{self.run['id']}:adjudication-context:{request_id}",
-                max(0.1, self.remaining())), "text_generation")
+            correlation_id = f"{self.run['id']}:adjudication-context:{request_id}"
+            timeout = max(0.1, self.remaining())
+            operation = (dm.describe("adjudication", messages, correlation_id, timeout) if dm
+                         else self.proxy.adjudication_context(model, messages, correlation_id, timeout))
+            context, metadata = await self._call_proxy(operation)
             self.emit("adjudication_context", {
                 "request_id": request_id, "ruling_event_id": ruling["id"],
                 "description": context.description, **metadata,
@@ -1849,17 +2286,20 @@ class Controller:
         if (not self.run_until_complete and self.run["model_calls"] >= self.budgets.max_model_calls) \
                 or self.remaining() <= 0:
             return
-        if not hasattr(self.proxy, "describe_world_state"):
+        dm = self.dungeon_master_client()
+        if dm is None and not hasattr(self.proxy, "describe_world_state"):
             return
-        model = await self.require_task_model("text_generation")
+        model = dm.model if dm else await self.require_task_model("text_generation")
         messages = self.proxy.world_state_context(
             observation=self.observation, world_state=self.status()["world"])
         self.run["model_calls"] += 1
         self.checkpoint()
         try:
-            context, metadata = await self._call_proxy(self.proxy.describe_world_state(
-                model, messages, f"{self.run['id']}:world-state-context",
-                max(0.1, self.remaining())), "text_generation")
+            request_id = f"{self.run['id']}:world-state-context"
+            timeout = max(0.1, self.remaining())
+            operation = (dm.describe("world_context", messages, request_id, timeout) if dm
+                         else self.proxy.describe_world_state(model, messages, request_id, timeout))
+            context, metadata = await self._call_proxy(operation)
             self.emit("world_state_context", {
                 "source_observation_event_id": self.events.events[-1]["id"],
                 "description": context.description, **metadata,
@@ -1870,6 +2310,9 @@ class Controller:
     def _deterministic_decision(self) -> Decision | None:
         if not self.run or not self.observation:
             return None
+        investigation_decision = self._investigation_decision()
+        if investigation_decision is not None:
+            return investigation_decision
         need_decision = self._blocking_need_decision()
         if need_decision is not None:
             return need_decision
@@ -2216,6 +2659,7 @@ class Controller:
         actions = {action.get("id"): action for action in self.observation.get("actions", [])}
         cooperative = self.run.get("verification", {}).get("evidence", {}).get("cooperative_work") or {}
         completed = {challenge_id for challenge_id, owner in cooperative.items() if owner}
+        completed.update(self.memory.get("completed_challenges") or [])
         completed.update(challenge.get("id") for challenge in self.observation.get("skill_challenges", [])
                          if challenge.get("completed_by"))
         inventory = {item.get("id") for item in self.observation.get("self", {}).get("inventory", [])}
@@ -2240,31 +2684,6 @@ class Controller:
                         f"skill-prerequisite-take:{challenge.id}",
                     )
             if supplies_only:
-                if challenge.capability in capabilities:
-                    carried = next((item for item in challenge.carried if item in inventory), None)
-                    target_entity = scenario.entities.get(challenge.target)
-                    go = actions.get("go")
-                    if carried and target_entity is not None and target_entity.location != location \
-                            and go is not None and go.get("availability") != "blocked":
-                        distances = self._scenario_distances_to(scenario, target_entity.location)
-                        candidates = []
-                        for target in go.get("targets") or []:
-                            if (go.get("target_requirements") or {}).get(target):
-                                continue
-                            door = scenario.entities.get(target)
-                            if door is None:
-                                continue
-                            destination = next((endpoint for endpoint in (door.location, door.destination)
-                                                if endpoint and endpoint != location), None)
-                            if destination in distances:
-                                candidates.append((distances[destination], target))
-                        if candidates:
-                            route = min(candidates)[1]
-                            return self._validated_deterministic_action(
-                                go, "go", {"target": route},
-                                f"Carry {carried} toward {target_entity.location} for {challenge.id}.",
-                                f"skill-prerequisite-carry:{challenge.id}",
-                            )
                 continue
             if any(required not in completed for required in challenge.requires):
                 continue
@@ -2316,35 +2735,48 @@ class Controller:
             go = actions.get("go")
             if (target_entity is not None and target_entity.location != location
                     and go is not None and go.get("availability") != "blocked"
+                    and all(item in inventory for item in challenge.carried)
                     and (challenge.capability in capabilities
                          or any(item in inventory for item in challenge.carried))):
-                distances = self._scenario_distances_to(scenario, target_entity.location)
-                candidates = []
-                for target in go.get("targets") or []:
-                    if (go.get("target_requirements") or {}).get(target):
-                        continue
-                    door = scenario.entities.get(target)
-                    if door is None:
-                        continue
-                    destination = next((endpoint for endpoint in (door.location, door.destination)
-                                        if endpoint and endpoint != location), None)
-                    if destination is not None and destination in distances:
-                        candidates.append((distances[destination], target))
-                if candidates:
-                    route = min(candidates)[1]
-                    return self._validated_deterministic_action(
-                        go, "go", {"target": route},
-                        f"Advance toward {target_entity.location}, where {challenge.id} is available.",
-                        f"skill-prerequisite-route:{challenge.id}",
-                    )
+                route = self._observed_route_decision(
+                    target_entity.location,
+                    f"Advance toward the observed work site for {challenge.id}.",
+                    f"skill-prerequisite-route:{challenge.id}")
+                if route is not None:
+                    return route
         return None
 
     def _objective_planning_brief(self) -> dict[str, Any] | None:
         if not self.run or not self.observation:
             return None
+        if self._mystery_accusation_ready():
+            previous = self.memory.get("accusation_attempts", [])
+            known_entities = self.memory.get("known_entities") or {}
+            verification = (self.run.get("verification") or {}).get("evidence") or {}
+            clue_text = " | ".join(
+                f"{entity_id}: {(known_entities.get(entity_id) or {}).get('text', '')}"
+                for entity_id in verification.get("required_evidence") or []
+                if (known_entities.get(entity_id) or {}).get("text"))
+            return {
+                "mode": "final_accusation",
+                "focus": (f"All required evidence is read at the accusation location. {clue_text} "
+                          "Derive each field only from direct clue statements."),
+                "action_id": "accuse",
+                "arguments": {},
+                "instruction": (
+                    "Choose accuse now. Use only direct statements in the four read clues and the candidate "
+                    "values in the current observation. Do not infer the crime room or weapon merely because "
+                    "an object was found in a room. "
+                    + ("The exact prior accusation(s) are recorded as rejected; change at least one field."
+                       if previous else "Do not travel or repeat inspection.")),
+            }
         shared_team_goal = self.run.get("goal", {}).get("type") == "all_actors_at_exit_location"
-        action = (None if shared_team_goal else self._objective_priority_decision()) \
-            or self._skill_prerequisite_decision()
+        action = self._treasure_return_decision() \
+            or self._skill_prerequisite_decision(supplies_only=True) \
+            or self._lock_prerequisite_decision() \
+            or (None if shared_team_goal else self._objective_priority_decision()) \
+            or self._skill_prerequisite_decision() or self._local_exploration_decision() \
+            or self._unexplored_route_decision()
         if action is not None:
             return {
                 "mode": "objective_step",
@@ -2442,26 +2874,140 @@ class Controller:
             )
         return None
 
+    def _interaction_fingerprint(self, observation: dict[str, Any] | None = None) -> str:
+        observation = (self.observation or {}) if observation is None else observation
+        state = json.dumps({
+            "location": observation.get("self", {}).get("location_id"),
+            "inventory": observation.get("self", {}).get("inventory"),
+            "visible_entities": observation.get("visible_entities"),
+            "skill_challenges": observation.get("skill_challenges"),
+        }, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(state.encode("utf-8")).hexdigest()
+
+    def _repeats_travel_cycle(self, decision: Decision) -> bool:
+        if decision.action_id != "go":
+            return False
+        travel = []
+        for item in reversed(self.memory.get("recent") or []):
+            if item.get("made_progress", False):
+                break
+            if item.get("action_id") == "go":
+                travel.append(item)
+        locations = [item.get("location_id") for item in travel]
+        return (len(travel) >= 4 and all(locations)
+                and len(set(locations)) < len(locations))
+
+    def _navigation_stagnation(self) -> bool:
+        if not self.run or self.run.get("goal", {}).get("type") not in {
+                "treasures_returned", "actor_at_exit_location", "actor_outside_start_location",
+                "all_actors_at_exit_location"}:
+            return False
+        recent = self.memory.get("recent") or []
+        if not recent or recent[-1].get("code") in {"WAITING", "STALE_OBSERVATION"}:
+            return False
+        if recent[-1].get("made_progress", False):
+            self.memory.pop("navigation_stagnation", None)
+            self.memory.pop("replan_warning", None)
+            return False
+        state = self.memory.setdefault("navigation_stagnation", {"actions": 0, "replans": 0})
+        state["actions"] += 1
+        if state["actions"] < max(4, min(12, self.budgets.repetition_window)):
+            return False
+        state["actions"] = 0
+        state["replans"] += 1
+        self.memory["plan"], self.memory["subgoal"] = [], ""
+        for key in ("typed_plan", "active_typed_step", "objective_brief"):
+            self.memory.pop(key, None)
+        self.memory["replan_warning"] = (
+            "Movement and repeated inspection have not advanced the objective. "
+            "Resolve an observed prerequisite or collect and deliver an available objective item.")
+        self.emit("replan", {"reason": self.memory["replan_warning"], **state})
+        return state["replans"] >= 2
+
     def _repeats_confirmed_no_change(self, decision: Decision) -> bool:
         signature = (decision.action_id, json.dumps(decision.arguments, sort_keys=True))
         current_location = self.observation.get("self", {}).get("location_id") if self.observation else None
+        fingerprint = self._interaction_fingerprint()
+        for item in reversed(self.memory.get("interaction_outcomes") or []):
+            if (item["location_id"] == current_location and item["fingerprint"] == fingerprint
+                    and (item["action_id"], json.dumps(item["arguments"], sort_keys=True)) == signature):
+                return True
         for item in reversed(self.memory.get("recent") or []):
             if item.get("location_id") != current_location and item.get("location_id") is not None:
                 continue
             if (item.get("action_id"), json.dumps(item.get("arguments") or {}, sort_keys=True)) == signature:
-                return item.get("outcome") == "NO_CHANGE"
+                return item.get("outcome") == "NO_CHANGE" and item.get("fingerprint", fingerprint) == fingerprint
         return False
+
+    def _local_exploration_decision(self, rejected: Decision | None = None) -> Decision | None:
+        if not self.observation:
+            return None
+        rejected_signature = ((rejected.action_id, json.dumps(rejected.arguments, sort_keys=True))
+                              if rejected is not None else None)
+        actions = self.observation.get("actions") or []
+        visible = {entity["id"]: entity for entity in self.observation.get("visible_entities", [])}
+        inventory = {item["id"] for item in self.observation.get("self", {}).get("inventory", [])}
+        for action_id in ("open", "read", "search"):
+            action = next((item for item in actions if item.get("id") == action_id
+                           and item.get("availability") != "blocked"), None)
+            if action is None:
+                continue
+            targets = sorted(action.get("targets") or [], key=lambda target: target not in visible)
+            for target in targets:
+                entity = visible.get(target) or {}
+                if action_id == "open" and (entity.get("open") is not False or entity.get("locked")):
+                    continue
+                if action_id == "read" and entity.get("text") is not None:
+                    continue
+                if action_id == "search" and (entity.get("kind") in {"door", "lock"} or target in inventory):
+                    continue
+                arguments = {"target": target}
+                if ((action_id, json.dumps(arguments, sort_keys=True)) == rejected_signature
+                        or (action.get("target_requirements") or {}).get(target)):
+                    continue
+                candidate = Decision(
+                    action_id=action_id, arguments=arguments,
+                    justification="Try an available local interaction before backtracking.",
+                    expected_outcome="Discover new information or expose a prerequisite.",
+                )
+                if self._repeats_confirmed_no_change(candidate):
+                    continue
+                replacement = self._validated_deterministic_action(
+                    action, action_id, arguments, candidate.justification, "local-loop-recovery")
+                if replacement is not None:
+                    return replacement
+        return None
 
     def _loop_recovery_decision(self, rejected: Decision) -> Decision | None:
         if not self.observation:
             return None
-        replacement = self._nonprogress_travel_decision(force=True)
+        brief = self.memory.get("objective_brief") or {}
+        if brief.get("action_id") and brief.get("action_id") != "go":
+            descriptor = next((item for item in self.observation.get("actions", [])
+                               if item["id"] == brief["action_id"]
+                               and item.get("availability") != "blocked"), None)
+            candidate = Decision(action_id=brief["action_id"], arguments=brief.get("arguments") or {},
+                                 justification=brief.get("focus") or "Advance the current objective.",
+                                 expected_outcome="Resolve the current observed prerequisite.")
+            if (descriptor is not None and not self._repeats_confirmed_no_change(candidate)
+                    and (candidate.action_id != rejected.action_id or candidate.arguments != rejected.arguments)):
+                replacement = self._validated_deterministic_action(
+                    descriptor, candidate.action_id, candidate.arguments, candidate.justification, "objective-recovery")
+                if replacement is not None:
+                    return replacement
+        replacement = (self._treasure_return_decision() or self._lock_prerequisite_decision()
+                       or self._local_exploration_decision(rejected))
+        if replacement is not None:
+            return replacement
+        replacement = self._nonprogress_travel_decision(
+            force=True, avoid_target=rejected.arguments.get("target") if rejected.action_id == "go" else None)
         if replacement is not None:
             return replacement
         rejected_signature = (rejected.action_id, json.dumps(rejected.arguments, sort_keys=True))
         actions = self.observation.get("actions") or []
         for action in actions:
-            if action.get("availability") == "blocked" or action.get("id") in {"look", "search", "say", "wait"}:
+            if action.get("availability") == "blocked" or action.get("id") in {
+                    "look", "open", "read", "search", "go", "say", "wait"}:
                 continue
             for target in action.get("targets") or []:
                 arguments = {"target": target}
@@ -2486,7 +3032,8 @@ class Controller:
                     return replacement
         return None
 
-    def _nonprogress_travel_decision(self, *, force: bool = False) -> Decision | None:
+    def _nonprogress_travel_decision(self, *, force: bool = False,
+                                    avoid_target: str | None = None) -> Decision | None:
         if not self.observation:
             return None
         recent = self.memory.get("recent") or []
@@ -2494,34 +3041,217 @@ class Controller:
                                                 or item.get("outcome") != "NO_CHANGE"
                                                 for item in recent[-2:])):
             return None
+        unexplored = self._unexplored_route_decision()
+        if unexplored is not None and unexplored.arguments.get("target") != avoid_target:
+            return unexplored
         go = next((action for action in self.observation.get("actions", [])
                    if action.get("id") == "go" and action.get("availability") != "blocked"), None)
         if go is None:
             return None
         requirements = go.get("target_requirements") or {}
         targets = [target for target in go.get("targets") or [] if not requirements.get(target)]
+        alternatives = [target for target in targets if target != avoid_target]
+        if alternatives:
+            targets = alternatives
         if not targets:
             return None
-        visited = set(self.observation.get("self", {}).get("visited_locations") or [])
+        visited = set(self.memory.get("visited_locations") or {})
+        visited.update(self.observation.get("self", {}).get("visited_locations") or [])
         visible = {entity.get("id"): entity for entity in self.observation.get("visible_entities", [])}
         ranked = []
         capabilities = set(self.observation.get("self", {}).get("body", {}).get("capabilities") or [])
         for target in targets:
             entity = visible.get(target) or {}
-            destination = entity.get("destination") or entity.get("leads_to")
+            destination = entity.get("leads_to") or entity.get("destination")
             required_capabilities = set(entity.get("traversal_capabilities") or [])
             ranked.append((destination in visited if destination else True,
+                           sum(item.get("action_id") == "go" and item.get("location_id") == destination
+                               for item in recent) if destination else len(recent),
                            -len(required_capabilities & capabilities), target))
-        target = min(ranked)[2]
+        target = min(ranked)[3]
         return self._validated_deterministic_action(
             go, "go", {"target": target},
             "Repeated inspection produced no new information; use an available route instead of looping.",
             "nonprogress-inspection-travel",
         )
 
+    def _unexplored_route_decision(self) -> Decision | None:
+        if not self.observation:
+            return None
+        go = next((action for action in self.observation.get("actions", [])
+                   if action.get("id") == "go" and action.get("availability") != "blocked"), None)
+        if go is None:
+            return None
+        location = self.observation["self"]["location_id"]
+        known = dict(self.memory.get("known_entities") or {})
+        for entity in self.observation.get("visible_entities", []):
+            known[entity["id"]] = {**entity, "last_seen_location": location}
+        graph: dict[str, set[str]] = {}
+        unexplored_doors = {}
+        for entity_id, entity in known.items():
+            origin = entity.get("last_seen_location")
+            destination = entity.get("leads_to")
+            if (entity.get("kind") != "door" or not origin or entity.get("locked")
+                    or entity.get("open") is False or entity.get("required_work")):
+                continue
+            graph.setdefault(origin, set())
+            if not destination:
+                if entity.get("open") and not entity.get("locked"):
+                    unexplored_doors[entity_id] = origin
+                continue
+            graph.setdefault(origin, set()).add(destination)
+            graph.setdefault(destination, set()).add(origin)
+        visited = set(self.memory.get("visited_locations") or {})
+        visited.update(self.observation["self"].get("visited_locations") or [])
+        distances = {destination: 0 for destination in graph if destination not in visited | {location}}
+        distances.update({origin: 0 for origin in unexplored_doors.values()})
+        pending = list(distances)
+        for destination in pending:
+            for adjacent in graph[destination]:
+                if adjacent not in distances:
+                    distances[adjacent] = distances[destination] + 1
+                    pending.append(adjacent)
+        candidates = []
+        for target in go.get("targets") or []:
+            if (go.get("target_requirements") or {}).get(target):
+                continue
+            if unexplored_doors.get(target) == location:
+                candidates.append((-1, target))
+                continue
+            destination = (known.get(target) or {}).get("leads_to")
+            if destination in distances and distances[destination] < distances.get(location, float("inf")):
+                candidates.append((distances[destination], target))
+        if not candidates:
+            return None
+        return self._validated_deterministic_action(
+            go, "go", {"target": min(candidates)[1]},
+            "Follow personally observed routes toward an unvisited location or an untried open doorway.",
+            "unexplored-route",
+        )
+
+    def _observed_route_decision(self, destination: str | None, reason: str, source: str) -> Decision | None:
+        if not self.observation or not destination:
+            return None
+        location = self.observation["self"]["location_id"]
+        go = next((item for item in self.observation.get("actions", [])
+                   if item["id"] == "go" and item.get("availability") != "blocked"), None)
+        if go is None or location == destination:
+            return None
+        known = dict(self.memory.get("known_entities") or {})
+        for entity in self.observation.get("visible_entities", []):
+            previous = known.get(entity["id"]) or {}
+            known[entity["id"]] = {**previous, **entity, "last_seen_location": location}
+        graph: dict[str, set[str]] = {}
+        for entity in known.values():
+            origin, endpoint = entity.get("last_seen_location"), entity.get("leads_to")
+            if (entity.get("kind") != "door" or not origin or not endpoint
+                    or entity.get("locked") or entity.get("open") is False or entity.get("required_work")):
+                continue
+            graph.setdefault(origin, set()).add(endpoint)
+            graph.setdefault(endpoint, set()).add(origin)
+        distances = {destination: 0}
+        pending = [destination]
+        for endpoint in pending:
+            for adjacent in graph.get(endpoint, set()):
+                if adjacent not in distances:
+                    distances[adjacent] = distances[endpoint] + 1
+                    pending.append(adjacent)
+        candidates = [
+            (distances[known[target]["leads_to"]], target)
+            for target in go.get("targets") or []
+            if target in known and not (go.get("target_requirements") or {}).get(target)
+            and known[target].get("leads_to") in distances
+            and distances[known[target]["leads_to"]] < distances.get(location, float("inf"))
+        ]
+        if not candidates:
+            return None
+        return self._validated_deterministic_action(
+            go, "go", {"target": min(candidates)[1]}, reason, source)
+
+    def _lock_prerequisite_decision(self) -> Decision | None:
+        if (not self.run or not self.observation
+                or self.run.get("goal", {}).get("type") != "treasures_returned"
+                or not self.run.get("goal", {}).get("revealed", True)):
+            return None
+        location = self.observation["self"]["location_id"]
+        actions = {item["id"]: item for item in self.observation.get("actions", [])}
+        visible = {item["id"]: item for item in self.observation.get("visible_entities", [])}
+        known = {**(self.memory.get("known_entities") or {}),
+                 **{key: {**value, "last_seen_location": location} for key, value in visible.items()}}
+        inventory = {item["id"]: item for item in self.observation["self"].get("inventory", [])}
+        keys = {
+            key: entity for key, entity in {**known, **inventory}.items()
+            if entity.get("kind", "item") == "item"
+            and "key" in (entity.get("name", "") + " " + key.replace("-", " ")).lower().split()
+        }
+        unlock = actions.get("unlock")
+        for target in (unlock or {}).get("targets") or []:
+            if unlock.get("availability") == "blocked":
+                break
+            for key in sorted(keys.keys() & inventory.keys()):
+                candidate = Decision(action_id="unlock", arguments={"target": target, "item": key},
+                                     justification="Try an observed carried key on the visible lock.",
+                                     expected_outcome="Resolve the observed locked passage or container.")
+                if not self._repeats_confirmed_no_change(candidate):
+                    decision = self._validated_deterministic_action(
+                        unlock, "unlock", candidate.arguments, candidate.justification, "lock-prerequisite-unlock")
+                    if decision is not None:
+                        return decision
+        inspect = actions.get("look")
+        if inspect is not None and inspect.get("availability") != "blocked":
+            target = next((key for key, entity in visible.items()
+                           if entity.get("kind") in {"door", "container"} and entity.get("open") is False
+                           and key in set(inspect.get("targets") or [])
+                           and (entity.get("kind") == "container" and entity.get("locked") is True
+                                or "locked" not in entity and key in set((unlock or {}).get("targets") or []))
+                           and not self._repeats_confirmed_no_change(Decision(
+                               action_id="look", arguments={"target": key},
+                               justification="Inspect the barrier.", expected_outcome="Identify its lock."))), None)
+            if target:
+                return self._validated_deterministic_action(
+                    inspect, "look", {"target": target}, "Inspect the closed barrier before planning its prerequisites.",
+                    "lock-prerequisite-inspect")
+        open_action = actions.get("open")
+        if open_action is not None and open_action.get("availability") != "blocked":
+            target = next((key for key, entity in visible.items()
+                           if entity.get("kind") in {"door", "container"} and entity.get("open") is False
+                           and entity.get("locked") is not True
+                           and key in set(open_action.get("targets") or [])
+                           and not (open_action.get("target_requirements") or {}).get(key)
+                           and not entity.get("required_work")), None)
+            if target:
+                return self._validated_deterministic_action(
+                    open_action, "open", {"target": target}, "Open the available unlocked passage or container.",
+                    "lock-prerequisite-open")
+        locked = sorted(
+            (entity for entity in known.values() if entity.get("locked") is True
+             and entity.get("kind") in {"door", "container", "lock"}),
+            key=lambda entity: entity.get("last_seen_location") != location)
+        for barrier in locked:
+            for key, entity in sorted(keys.items()):
+                if key in inventory:
+                    route = self._observed_route_decision(
+                        barrier.get("last_seen_location"),
+                        "Bring an observed key to the known locked passage or container.",
+                        "lock-prerequisite-return")
+                elif key in set((actions.get("take") or {}).get("targets") or []):
+                    take = actions["take"]
+                    route = (self._validated_deterministic_action(
+                        take, "take", {"target": key}, "Collect an observed key for the known lock.",
+                        "lock-prerequisite-take") if take.get("availability") != "blocked" else None)
+                else:
+                    route = self._observed_route_decision(
+                        entity.get("last_seen_location"),
+                        "Retrieve a previously observed key before retrying the locked route.",
+                        "lock-prerequisite-fetch")
+                if route is not None:
+                    return route
+        return None
+
     def _treasure_return_decision(self) -> Decision | None:
         if (not self.run or not self.events or not self.observation
-                or self.run.get("goal", {}).get("type") != "treasures_returned"):
+                or self.run.get("goal", {}).get("type") != "treasures_returned"
+                or not self.run.get("goal", {}).get("revealed", True)):
             return None
         scenario = Scenario.model_validate(read_json(self.events.directory / "scenario.json"))
         treasure_ids = set(scenario.treasure_ids)
@@ -2549,8 +3279,8 @@ class Controller:
                     return decision
         visible_treasures = {
             entity.get("id") for entity in self.observation.get("visible_entities", [])
-            if entity.get("id") in treasure_ids and entity.get("takable")
-            and entity.get("location") == location
+            if location != exit_location and entity.get("id") in treasure_ids - set(inventory)
+            and entity.get("takable")
         }
         take = actions.get("take")
         if take is not None and take.get("availability") != "blocked" and visible_treasures:
@@ -2564,8 +3294,13 @@ class Controller:
         if visible_treasures and treasure_ids - set(inventory):
             drop = actions.get("drop")
             if drop is not None and drop.get("availability") != "blocked":
+                completed = set(self.memory.get("completed_challenges") or [])
+                supplies = {item for challenge in scenario.skill_challenges if challenge.id not in completed
+                            for item in challenge.carried}
                 target = next((item for item in sorted(inventory)
-                               if item not in treasure_ids and item in set(drop.get("targets") or [])), None)
+                               if item not in treasure_ids | supplies
+                               and "key" not in (inventory[item].get("name", "") + " " + item.replace("-", " ")).lower().split()
+                               and item in set(drop.get("targets") or [])), None)
                 decision = self._validated_deterministic_action(
                     drop, "drop", {"target": target} if target is not None else {},
                     "Free carrying capacity for a visible required treasure.",
@@ -2574,28 +3309,9 @@ class Controller:
                 if decision is not None:
                     return decision
         if carried_treasures and location != exit_location:
-            go = actions.get("go")
-            if go is not None and go.get("availability") != "blocked":
-                distances = self._scenario_distances_to(scenario, exit_location)
-                candidates = []
-                for target in go.get("targets") or []:
-                    if (go.get("target_requirements") or {}).get(target):
-                        continue
-                    door = scenario.entities.get(target)
-                    if door is None:
-                        continue
-                    destinations = [door.location, door.destination]
-                    destination = next((endpoint for endpoint in destinations
-                                        if endpoint and endpoint != location), None)
-                    distance = distances.get(destination, len(distances) + 1)
-                    candidates.append((distance, target))
-                if candidates:
-                    target = min(candidates)[1]
-                    return self._validated_deterministic_action(
-                        go, "go", {"target": target},
-                        "Return carried treasures toward the required destination.",
-                        "treasure-return-route",
-                    )
+            return self._observed_route_decision(
+                exit_location, "Return carried treasures along observed traversable passages.",
+                "treasure-return-route")
         return None
 
     @staticmethod
@@ -2662,8 +3378,52 @@ class Controller:
         self.dungeon_master_ruling(
             "action", "rejected" if result["outcome"] == "REJECTED" else "allowed",
             result["explanation"], [self.events.events[-1]["id"]], "world")
-        self.observation = result["observation"]
+        observed_after = result["observation"]
+        location_after = observed_after["self"]["location_id"]
+        known = self.memory.get("known_entities") or {}
+        made_progress = (request["action_id"] not in {"go", "look", "search", "read"}
+                         or observed_after["self"].get("inventory") != (self.observation or {}).get("self", {}).get("inventory")
+                         or location_after not in (self.memory.get("visited_locations") or {})
+                         or any(entity["id"] not in known or any(
+                             entity.get(key) != known[entity["id"]].get(key)
+                             for key in ("open", "locked", "hidden", "status", "text", "required_work"))
+                                for entity in observed_after.get("visible_entities", [])))
+        self.observation = observed_after
         self.remember(self.observation)
+        fingerprint = self._interaction_fingerprint()
+        if (result["outcome"] == "NO_CHANGE" and request["action_id"] in {"look", "read", "open", "search"}
+                or result["outcome"] == "REJECTED" and request["action_id"] == "unlock"):
+            outcome = {
+                "action_id": request["action_id"], "arguments": copy.deepcopy(request["arguments"]),
+                "location_id": location_after, "fingerprint": fingerprint,
+            }
+            outcomes = self.memory.setdefault("interaction_outcomes", [])
+            if outcome not in outcomes:
+                outcomes.append(outcome)
+                self.memory["interaction_outcomes"] = outcomes[-64:]
+        completed_kind = {"read": "read", "look": "inspect", "say": "question"}.get(request["action_id"])
+        if completed_kind:
+            target = request.get("arguments", {}).get("target")
+            for objective in self.memory.get("objectives", []):
+                expected_kinds = {completed_kind}
+                if completed_kind == "inspect":
+                    expected_kinds.add("inspect_exit")
+                if objective["status"] not in {"active", "pending"} \
+                        or objective["kind"] not in expected_kinds:
+                    continue
+                question_matches = (completed_kind == "question"
+                                    and (objective["status"] == "active"
+                                         or objective["target"] == request.get("arguments", {}).get("recipient")))
+                if question_matches or objective["target"] == target:
+                    objective["status"] = ("blocked" if result["outcome"] == "REJECTED" else "completed")
+                    objective["revision"] = self.observation["observation_revision"]
+                    objective["evidence"].append({
+                        "action": request["action_id"], "result": result["code"],
+                        "explanation": result["explanation"],
+                        "fingerprint": fingerprint,
+                        "made_progress": made_progress and result["outcome"] == "APPLIED",
+                    })
+            self._refresh_scenario_objectives(self.observation)
         if result["code"] == "WAITING" and self.observation.get("clock") is not None:
             now = self.observation["clock"]["seconds"]
             wakeups = [now + request["arguments"]["seconds"]]
@@ -2672,11 +3432,22 @@ class Controller:
                                if value is not None and value > now and batch["stage"] not in {"served", "ruined"})
             self.wait_until = min(wakeups)
             self.wait_revision = self.observation["observation_revision"]
+        if request["action_id"] == "accuse" and result["code"] == "ACCUSATION_RECORDED":
+            attempts = self.memory.setdefault("accusation_attempts", [])
+            attempts.append({
+                "arguments": copy.deepcopy(request["arguments"]),
+                "outcome": result["outcome"], "code": result["code"],
+                "explanation": result["explanation"],
+                "observation_revision": self.observation["observation_revision"],
+            })
+            self.memory["accusation_attempts"] = attempts[-8:]
         self.memory["recent"] = (self.memory["recent"] + [{
             "action_id": request["action_id"], "arguments": request["arguments"],
             "outcome": result["outcome"], "code": result["code"],
             "location_id": (result.get("observation") or {}).get("self", {}).get("location_id"),
             "explanation": result["explanation"],
+            "fingerprint": fingerprint,
+            "made_progress": made_progress and result["outcome"] == "APPLIED",
         }])[-12:]
         summaries = self.memory.setdefault("event_summaries", [])
         item = {
@@ -2716,12 +3487,29 @@ class Controller:
                 "outcome": result["outcome"], "code": result["code"],
                 "explanation": result["explanation"],
                 "observation": result["observation"],
+                "memory": self.memory,
             }
-            from npc_sim.agent_executors import ExternalAgentExecutor
             task = asyncio.create_task(ExternalAgentExecutor(external).acknowledge(lease_id, acknowledgement))
             self._external_acknowledgements.add(task)
             task.add_done_callback(self._external_acknowledgements.discard)
             self.run.pop("active_agent_lease_id", None)
+        elif external is not None:
+            agent = self.agents.get(self.run["actor_id"], self.run)
+            revision = agent.get("cognitive_revision", 0) + 1
+            checkpoint = CognitiveCheckpoint(
+                run_id=self.run["id"], world_id=self.run["world_id"],
+                actor_id=self.run["actor_id"], session_id=self.run["session_id"],
+                revision=revision, predecessor_revision=revision - 1,
+                observation_revision=self.observation["observation_revision"],
+                last_action_request_id=request["request_id"], memory=self.memory,
+                patterns=self.patterns, replan_count=self.replan_count,
+                wait_until=self.wait_until, wait_revision=self.wait_revision,
+                goal=self.run["goal"],
+            )
+            agent["cognitive_revision"] = revision
+            task = asyncio.create_task(ExternalAgentExecutor(external).load_checkpoint(checkpoint))
+            self._external_acknowledgements.add(task)
+            task.add_done_callback(self._external_acknowledgements.discard)
 
     def dungeon_master_ruling(self, scope: str, verdict: str, reason: str,
                               evidence_ids: list[str], source: str,
@@ -2753,10 +3541,11 @@ class Controller:
         self._save_agent()
         evidence = [event for event in self.events.events
                     if event["kind"] in {"observation", "action_result", "verification"}][-REVIEW_EVENTS:]
-        team = ({actor_id: {"observation": agent["observation"], "role": agent["role"]}
+        team = ({actor_id: {"observation": agent["observation"], "role": agent["role"],
+                            "memory": agent["memory"]}
                  for actor_id, agent in self.agents.items()} if self.agents else {
-                     self.run["actor_id"]: {"observation": self.observation}})
-        payload = {"config": config.model_dump(mode="json"), "goal": self.run["goal"],
+                     self.run["actor_id"]: {"observation": self.observation, "memory": self.memory}})
+        payload = {"config": config.model_dump(mode="json", exclude={"agent"}), "goal": self.run["goal"],
                    "team": team, "evidence": evidence}
         if "configure_village" in config.capabilities and self.world and self.world.manifest.get("village_configuration"):
             from npc_sim.models import VillageConfigurationPatch
@@ -2764,7 +3553,8 @@ class Controller:
             payload["configuration_authority"] = (
                 "You may propose validated village configuration through village_configuration. "
                 "Use only supported effects; never alter actors, teleport, grant success, or bypass accounting.")
-        reasoning_model = await self.require_task_model("reasoning")
+        dm = self.dungeon_master_client()
+        reasoning_model = dm.model if dm else await self.require_task_model("reasoning")
         repair = None
         review: DungeonMasterReview | None = None
         metadata: dict[str, Any] = {}
@@ -2779,9 +3569,11 @@ class Controller:
             supervisor["model_calls"] += 1
             self.checkpoint()
             try:
-                review, metadata = await self._call_proxy(self.proxy.review_progress(
-                    reasoning_model, messages, f"{self.run['id']}:dungeon-master:{self.run['actions']}:{attempt}",
-                    max(0.1, self.remaining())), "dungeon_master")
+                request_id = f"{self.run['id']}:dungeon-master:{self.run['actions']}:{attempt}"
+                timeout = max(0.1, self.remaining())
+                operation = (dm.review(messages, request_id, timeout, config, evidence) if dm
+                             else self.proxy.review_progress(reasoning_model, messages, request_id, timeout))
+                review, metadata = await self._call_proxy(operation, "dungeon_master")
                 validate_review(review, evidence, config)
                 if review.village_configuration is not None:
                     if not self.world or not self.world.manifest.get("village_configuration"):
@@ -2807,6 +3599,15 @@ class Controller:
         if review.verdict == "defeat":
             if await self.verify(final=self.remaining() <= 0):
                 return
+            if self._investigation_step_available():
+                reason = ("The detective still has a valid, authoritative investigation step in scenario "
+                          "memory; defer defeat until that objective is completed or becomes blocked.")
+                verification_id = self.events.events[-1]["id"]
+                self.emit("dungeon_master_defeat_deferred", {
+                    "reason": reason, "verification_id": verification_id,
+                })
+                self.dungeon_master_ruling("episode", "continue", reason, [verification_id], "world")
+                return
             if self._daily_requirements_recoverable(self.run["verification"]):
                 reason = ("The world confirms recoverable daily-village requirements, not an irreversible defeat. "
                           "Breakfast is optional for completion; missed meals and unfinished daily work do not "
@@ -2828,7 +3629,10 @@ class Controller:
                 })
                 self.dungeon_master_ruling("episode", "continue", reason, [verification_id], "world")
                 return
-            next_step = self._objective_priority_decision() or self._skill_prerequisite_decision()
+            next_step = (self._investigation_decision() or self._treasure_return_decision()
+                         or self._objective_priority_decision()
+                         or self._skill_prerequisite_decision() or self._local_exploration_decision()
+                         or self._unexplored_route_decision())
             if self.run["verification"].get("status") == "active" and next_step is not None:
                 reason = ("The world remains active and the engine has a valid next objective step: "
                           f"{next_step.action_id} {json.dumps(next_step.arguments, sort_keys=True)}. "
@@ -2852,7 +3656,8 @@ class Controller:
         if isinstance(error, httpx.HTTPStatusError):
             return f"LLM proxy returned HTTP {error.response.status_code}; no direct-provider fallback."
         if isinstance(error, httpx.RequestError):
-            return f"LLM proxy at {self.config.proxy.base_url} is unreachable or timed out ({type(error).__name__})."
+            return (f"LLM endpoint at {error.request.url.host}:{error.request.url.port} is unreachable "
+                    f"or timed out ({type(error).__name__}).")
         text = str(error)
         if self.config.proxy.token_environment:
             import os
@@ -2975,7 +3780,8 @@ class Controller:
                     self.events.events, self.run["actor_id"], actor_names={
                         actor: profile["name"]
                         for actor, profile in self.run.get("agent_profiles", {}).items()})
-            model = await self.require_task_model("evaluation")
+            dm = self.dungeon_master_client()
+            model = dm.model if dm else await self.require_task_model("evaluation")
             analysis.model = model
             messages = self.proxy.completion_context({
                 "objective": self.run["goal"]["objective"],
@@ -2988,8 +3794,14 @@ class Controller:
             analysis.model_calls = 1
             self.run["completion_analysis"] = analysis.model_dump(mode="json")
             self.checkpoint()
-            review, metadata = await self.proxy.assess(
-                model, messages, f"{self.run['id']}:assessment:{verification_id}", self.config.proxy.timeout_seconds)
+            request_id = f"{self.run['id']}:assessment:{verification_id}"
+            if dm:
+                review, metadata = await dm.assess(
+                    messages, request_id, self.config.proxy.timeout_seconds,
+                    [paragraph.id for paragraph in analysis.story] + [verification_id])
+            else:
+                review, metadata = await self.proxy.assess(
+                    model, messages, request_id, self.config.proxy.timeout_seconds)
             analysis.story_review = review
             analysis.verdict, analysis.findings = grade(review, verification, verification_id, analysis.story)
             analysis.status = "completed"

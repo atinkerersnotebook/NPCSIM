@@ -217,6 +217,7 @@ class ScenarioAgent(StrictModel):
     role: str = Field(min_length=1)
     start_location: str | None = None
     body: Body | None = None
+    routine_locations: list[str] = Field(default_factory=list)
 
 
 class SkillChallenge(StrictModel):
@@ -1418,6 +1419,11 @@ class Scenario(StrictModel):
             location = agent.start_location or self.start_location
             if location not in self.entities or self.entities[location].kind != "location":
                 raise ValueError("Agent starting locations must name existing locations")
+            if any(target not in self.entities or self.entities[target].kind != "location"
+                   for target in agent.routine_locations):
+                raise ValueError("Agent routine locations must name existing locations")
+            if len(agent.routine_locations) != len(set(agent.routine_locations)):
+                raise ValueError("Agent routine locations must be unique")
         if self.goal_type == "all_actors_at_exit_location" and len(self.agents) < 2:
             raise ValueError("The cooperative exit goal requires at least two declared agents")
         if self.goal_type == "village_snapshot_completed" and (self.village is None
@@ -1962,11 +1968,39 @@ class WorldConfig(StrictModel):
     url: str | None = None
 
 
+class LocalInferenceConfig(StrictModel):
+    enabled: bool = False
+    executable: str = "llama-server"
+    model_path: str | None = Field(default=None, min_length=1)
+    lora_path: str | None = Field(default=None, min_length=1)
+    global_lora_path: str | None = Field(default=None, min_length=1)
+    scenario_lora_paths: dict[str, str] = Field(default_factory=dict)
+    model_path_environment: str = Field(
+        default="NPCSIM_LLAMA_MODEL_PATH", pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
+    lora_path_environment: str | None = Field(
+        default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
+    model_alias: str = "llama4:8b"
+    port_start: int = Field(default=9201, ge=1024, le=65532)
+    startup_timeout_seconds: float = Field(default=300, gt=0, le=900)
+
+    @field_validator("scenario_lora_paths")
+    @classmethod
+    def valid_scenario_adapters(cls, value: dict[str, str]) -> dict[str, str]:
+        if any(not scenario.strip() or not path.strip() for scenario, path in value.items()):
+            raise ValueError("Scenario adapter IDs and paths must not be empty")
+        return value
+
+    def for_scenario(self, scenario_id: str) -> "LocalInferenceConfig":
+        path = self.scenario_lora_paths.get(scenario_id)
+        return self.model_copy(update={"lora_path": path, "lora_path_environment": None}) if path else self
+
+
 class ExternalAgentConfig(StrictModel):
     schema_version: Literal["0.1"] = "0.1"
     service_url: str = "http://127.0.0.1:9101"
     service_token_environment: str | None = Field(default=None, pattern=r"^[A-Za-z_][A-Za-z0-9_]*$")
     llm: ProxyConfig = Field(default_factory=ProxyConfig)
+    local_inference: LocalInferenceConfig | None = None
     health_timeout_seconds: float = Field(default=5, gt=0, le=120)
     lease_timeout_seconds: float = Field(default=30, gt=0, le=600)
     max_model_retries: int = Field(default=1, ge=0, le=5)
@@ -1993,6 +2027,14 @@ class AppConfig(StrictModel):
     world: WorldConfig
     budgets: Budgets
     external_agents: dict[str, ExternalAgentConfig] = Field(default_factory=dict)
+    local_inference: LocalInferenceConfig = Field(default_factory=LocalInferenceConfig)
+
+    @field_validator("local_inference")
+    @classmethod
+    def scoped_adapters_belong_to_npcs(cls, value: LocalInferenceConfig) -> LocalInferenceConfig:
+        if value.scenario_lora_paths:
+            raise ValueError("Configure scenario_lora_paths under an individual external_agents NPC, not globally")
+        return value
 
 
 class Decision(StrictModel):
@@ -2006,6 +2048,7 @@ class Decision(StrictModel):
 
 
 class TurnLease(StrictModel):
+    scenario_id: str | None = None
     protocol: Literal["npc-service/0.1"] = "npc-service/0.1"
     lease_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
     run_id: str = Field(pattern=r"^[A-Za-z0-9_-]+$")
@@ -2052,7 +2095,7 @@ class CognitiveCheckpoint(StrictModel):
 
 class NpcServiceError(StrictModel):
     code: Literal[
-        "actor_mismatch", "checkpoint_mismatch", "expired_lease", "invalid_model_output",
+        "actor_mismatch", "scenario_mismatch", "checkpoint_mismatch", "expired_lease", "invalid_model_output",
         "model_unavailable", "lease_cancelled", "lease_not_found", "protocol_error",
     ]
     message: str = Field(min_length=1)

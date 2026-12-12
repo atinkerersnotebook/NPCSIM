@@ -39,7 +39,7 @@
   },
   "world": {
     "transport": "stdio",
-    "scenario": "grand-theft-millhaven",
+    "scenario": "escape-room",
     "command": null,
     "args": [],
     "url": null
@@ -51,15 +51,15 @@
     "repetition_window": 24
   },
   "external_agents": {
-    "detective": {
+    "npc-001": {
       "schema_version": "0.1",
       "service_url": "http://127.0.0.1:9101",
       "service_token_environment": null,
       "llm": {
-        "base_url": "http://127.0.0.1:9080/v1",
-        "model": "text-helper",
+        "base_url": "http://127.0.0.1:9201/v1",
+        "model": "llama4:8b",
         "text_generation_model": "text-helper",
-        "decision_model": "text-helper",
+        "decision_model": "llama4:8b",
         "reasoning_model": "default",
         "evaluation_model": "text-helper",
         "token_environment": null,
@@ -92,9 +92,37 @@
         "action_context_mode": "structured",
         "use_memory_tiers": false
       },
+      "local_inference": {
+        "enabled": true,
+        "executable": "llama-server",
+        "model_path": "C:\\Users\\localadmin\\.cache\\huggingface\\hub\\models--lmstudio-community--Qwen3-4B-Instruct-2507-GGUF\\snapshots\\4edb920b6f14e3b9284d4502a6485103d72cde05\\Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
+        "lora_path": "C:\\Repos\\NPCSIM\\data\\evaluations\\lora-experiment\\decision-lora-f16.gguf",
+        "global_lora_path": "C:\\Repos\\NPCSIM\\data\\evaluations\\planning-lora\\current-context\\global\\planning-global-f16.gguf",
+        "scenario_lora_paths": {
+          "zork": "C:\\Repos\\NPCSIM\\data\\evaluations\\planning-lora\\current-context\\npc-001\\zork\\npc-001-zork-f16.gguf"
+        },
+        "model_path_environment": "NPCSIM_LLAMA_MODEL_PATH",
+        "lora_path_environment": null,
+        "model_alias": "llama4:8b",
+        "port_start": 9201,
+        "startup_timeout_seconds": 300.0
+      },
       "health_timeout_seconds": 5.0,
       "lease_timeout_seconds": 30.0,
       "max_model_retries": 1
     }
+  },
+  "local_inference": {
+    "enabled": true,
+    "executable": "llama-server",
+    "model_path": null,
+    "lora_path": null,
+    "global_lora_path": null,
+    "scenario_lora_paths": {},
+    "model_path_environment": "NPCSIM_LLAMA_MODEL_PATH",
+    "lora_path_environment": null,
+    "model_alias": "llama4:8b",
+    "port_start": 9201,
+    "startup_timeout_seconds": 300.0
   }
 }

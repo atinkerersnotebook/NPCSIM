@@ -8,7 +8,6 @@ from typing import Any
 import httpx
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
-from pydantic import ValidationError
 
 from npc_sim.models import (
     CognitiveCheckpoint,
@@ -20,7 +19,8 @@ from npc_sim.models import (
 from npc_sim.proxy import EmptyModelResponse, Proxy
 
 
-def create_app(*, actor_id: str, proxy_config: ProxyConfig, service_token: str | None = None) -> FastAPI:
+def create_app(*, actor_id: str, proxy_config: ProxyConfig, service_token: str | None = None,
+               scenario_id: str | None = None) -> FastAPI:
     app = FastAPI(title=f"NPCSIM {actor_id} service")
     app.state.actor_id = actor_id
     app.state.proxy_config = proxy_config
@@ -93,6 +93,7 @@ def create_app(*, actor_id: str, proxy_config: ProxyConfig, service_token: str |
             "actor_id": app.state.actor_id,
             "model": selected_model or (models[0] if len(models) == 1 else None),
             "base_url": app.state.proxy_config.base_url,
+            "scenario_id": scenario_id,
         }
 
     @app.get("/npc/{requested_actor}")
@@ -117,12 +118,21 @@ def create_app(*, actor_id: str, proxy_config: ProxyConfig, service_token: str |
             record("lease_failed", lease_id=lease.lease_id,
                    error="actor_mismatch", latency_ms=round((time.monotonic() - started) * 1000))
             return result
+        if scenario_id is not None and lease.scenario_id != scenario_id:
+            result = TurnLeaseResult(**base, status="failed", error=NpcServiceError(
+                code="scenario_mismatch",
+                message="Synchronize NPC services for this scenario before making decisions.",
+                retryable=False))
+            record("lease_failed", lease_id=lease.lease_id, error="scenario_mismatch")
+            return result
         app.state.current.update({
             "state": "thinking",
             "lease_id": lease.lease_id,
             "run_id": lease.run_id,
             "goal": lease.goal.get("objective"),
             **observation_view(lease),
+            "mode": lease.memory.get("mode"),
+            "objectives": lease.memory.get("objectives", []),
             "decision": None,
             "last_result": None,
         })
@@ -137,13 +147,16 @@ def create_app(*, actor_id: str, proxy_config: ProxyConfig, service_token: str |
         try:
             decision, metadata = await app.state.proxy.choose(
                 model, lease.messages, lease.lease_id, app.state.proxy_config.timeout_seconds)
-        except (httpx.RequestError, httpx.HTTPStatusError, EmptyModelResponse, ValidationError) as error:
-            retryable = not isinstance(error, ValidationError)
-            code = "invalid_model_output" if retryable is False else "model_unavailable"
+        except (httpx.RequestError, httpx.HTTPStatusError, ValueError) as error:
+            retryable = isinstance(error, (httpx.RequestError, EmptyModelResponse))
+            if isinstance(error, httpx.HTTPStatusError):
+                retryable = error.response.status_code in {408, 429} or error.response.status_code >= 500
+            code = "model_unavailable" if isinstance(error, (httpx.RequestError, httpx.HTTPStatusError)) \
+                else "invalid_model_output"
             result = TurnLeaseResult(**base, status="failed", error=NpcServiceError(
                 code=code,
                 message=str(error), retryable=retryable))
-            record("lease_failed", lease_id=lease.lease_id, error=code,
+            record("lease_failed", lease_id=lease.lease_id, error=code, detail=str(error),
                    latency_ms=round((time.monotonic() - started) * 1000))
             app.state.current.update(state="failed", last_result=code)
             return result
@@ -178,6 +191,14 @@ def create_app(*, actor_id: str, proxy_config: ProxyConfig, service_token: str |
         )
         return result
 
+    async def execute_cached(lease: TurnLease) -> TurnLeaseResult:
+        try:
+            result = await execute(lease)
+            app.state.results[lease.lease_id] = result
+            return result
+        finally:
+            app.state.running.pop(lease.lease_id, None)
+
     @app.post("/leases/{lease_id}/execute", response_model=TurnLeaseResult)
     async def execute_lease(lease_id: str, lease: TurnLease,
                             authorization: str | None = Header(default=None)):
@@ -189,11 +210,9 @@ def create_app(*, actor_id: str, proxy_config: ProxyConfig, service_token: str |
             return existing
         existing_task = app.state.running.get(lease_id)
         if existing_task is None:
-            existing_task = asyncio.create_task(execute(lease))
+            existing_task = asyncio.create_task(execute_cached(lease))
             app.state.running[lease_id] = existing_task
-        result = await existing_task
-        app.state.results[lease_id] = result
-        return result
+        return await asyncio.shield(existing_task)
 
     @app.get("/leases/{lease_id}", response_model=TurnLeaseResult)
     async def get_lease(lease_id: str, authorization: str | None = Header(default=None)):
@@ -214,6 +233,21 @@ def create_app(*, actor_id: str, proxy_config: ProxyConfig, service_token: str |
         self_state = observation.get("self") or {}
         location = observation.get("location") or {}
         outcome = acknowledgement.get("outcome")
+        memory = acknowledgement.get("memory")
+        if memory is not None:
+            if not isinstance(memory, dict):
+                raise HTTPException(status_code=422, detail="Acknowledgement memory must be an object")
+            checkpoint = app.state.checkpoint
+            if (checkpoint is not None and result.checkpoint is not None
+                    and checkpoint.run_id == result.run_id
+                    and checkpoint.actor_id == result.actor_id
+                    and checkpoint.revision == result.checkpoint.revision):
+                checkpoint = checkpoint.model_copy(update={
+                    "memory": memory,
+                    "observation_revision": str(
+                        observation.get("observation_revision") or checkpoint.observation_revision),
+                })
+                app.state.checkpoint = checkpoint
         app.state.current.update({
             "state": "action_applied" if outcome == "APPLIED" else "action_not_applied",
             "last_result": outcome,
@@ -232,6 +266,9 @@ def create_app(*, actor_id: str, proxy_config: ProxyConfig, service_token: str |
                 {"id": entity.get("id"), "description": entity.get("description")}
                 for entity in observation.get("visible_entities", [])
             ],
+            "mode": memory.get("mode") if isinstance(memory, dict) else app.state.current.get("mode"),
+            "objectives": (memory.get("objectives", [])
+                          if isinstance(memory, dict) else app.state.current.get("objectives", [])),
         })
         record("action_result", lease_id=lease_id, outcome=outcome,
                code=acknowledgement.get("code"), explanation=acknowledgement.get("explanation"),
@@ -296,6 +333,7 @@ p {{ margin:4px 0 }}
 <div class="card span-2"><h2>Latest decision</h2><div id="decision">Waiting for a model decision…</div></div>
 <div class="card span-2"><h2>Available actions</h2><div id="actions">—</div></div>
 <div class="card span-2"><h2>Visible entities</h2><div id="entities">—</div></div>
+<div class="card wide"><h2>Scenario objectives</h2><div id="objectives">—</div></div>
 </div><div class="card"><h2>Activity log</h2><table><thead><tr><th>Time</th><th>Event</th><th>Details</th></tr></thead><tbody id="activity"><tr><td colspan="3">Waiting for activity…</td></tr></tbody></table></div>
 <script>
 const esc=v=>String(v ?? '').replace(/[&<>"']/g,c=>({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}}[c]));
@@ -317,6 +355,9 @@ async function refresh() {{
     document.querySelector('#actions').innerHTML=(c.available_actions || []).map(a=>
       `<p><strong>${{esc(a.id)}}</strong> — ${{esc(a.description || '')}} <span class="muted">[${{esc(a.availability)}}]</span></p>`).join('') || '—';
     document.querySelector('#entities').innerHTML=(c.visible_entities || []).map(e=>`<p><strong>${{esc(e.id)}}</strong> — ${{esc(e.description || '')}}</p>`).join('') || '—';
+    const objectives=c.objectives || [];
+    document.querySelector('#objectives').innerHTML=objectives.map(o=>
+      `<p><strong>${{esc(o.target || o.id)}}</strong> — ${{esc(o.kind || 'objective')}} <span class="muted">[${{esc(o.status)}}]</span>${{o.location ? ' · '+esc(o.location) : ''}}</p>`).join('') || 'No scenario objectives';
     document.querySelector('#inventory').innerHTML=(c.inventory || []).map(i=>`<code>${{esc(typeof i==='string'?i:JSON.stringify(i))}}</code>`).join('<br>') || 'empty';
     if (c.last_result) {{ document.querySelector('#npc-state').textContent=(c.state || 'idle')+' · '+c.last_result; }}
     document.querySelector('#activity').innerHTML=d.activity.map(x=>{{
@@ -334,10 +375,17 @@ refresh(); setInterval(refresh,1000);
         if checkpoint.actor_id != app.state.actor_id:
             raise HTTPException(status_code=400, detail="Checkpoint actor does not match this service")
         current = app.state.checkpoint
-        if current is not None and (
-                checkpoint.run_id != current.run_id or checkpoint.revision <= current.revision):
+        if current is not None and checkpoint.run_id == current.run_id \
+                and checkpoint.revision <= current.revision:
             raise HTTPException(status_code=409, detail="Checkpoint does not advance the bound run")
         app.state.checkpoint = checkpoint
+        app.state.current.update({
+            "state": "checkpoint_loaded",
+            "mode": checkpoint.memory.get("mode"),
+            "objectives": checkpoint.memory.get("objectives", []),
+            "goal": checkpoint.goal.get("objective"),
+            "run_id": checkpoint.run_id,
+        })
         return {"loaded": True, "revision": checkpoint.revision}
 
     @app.post("/checkpoint/export")
@@ -357,11 +405,13 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=9101)
     parser.add_argument("--llm-url", default="http://127.0.0.1:9080/v1")
     parser.add_argument("--model", default="text-helper")
+    parser.add_argument("--scenario")
     parser.add_argument("--token-environment")
     args = parser.parse_args()
     token = os.environ.get(args.token_environment) if args.token_environment else None
     app = create_app(
         actor_id=args.actor,
+        scenario_id=args.scenario,
         proxy_config=ProxyConfig(
             base_url=args.llm_url, decision_model=args.model,
             token_environment=args.token_environment),
