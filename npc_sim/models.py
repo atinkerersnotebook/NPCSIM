@@ -1907,7 +1907,7 @@ class ProxyConfig(StrictModel):
     reasoning_model: str | None = None
     evaluation_model: str | None = None
     token_environment: str | None = None
-    timeout_seconds: float = Field(default=15, gt=0, le=120)
+    timeout_seconds: float = Field(default=15, gt=0, le=600)
     message_format: Literal["normal", "compact", "shorthand", "fact-shorthand"] = "normal"
     message_deduplicate: bool = False
     message_relevant_memory: bool = False
@@ -2021,6 +2021,32 @@ class ExternalAgentConfig(StrictModel):
         return self
 
 
+class StallPlannerConfig(StrictModel):
+    llm: ProxyConfig
+    scenario_ids: list[str] = Field(default_factory=list)
+    stall_window: int = Field(default=3, ge=2, le=12)
+    max_calls: int = Field(default=6, ge=1, le=60)
+    max_tokens: int = Field(default=2048, ge=256, le=8192)
+    continue_after_progress: bool = True
+
+    @model_validator(mode="after")
+    def require_planner_model(self) -> "StallPlannerConfig":
+        if not self.llm.model_for("reasoning"):
+            raise ValueError("The stall planner requires an explicit reasoning model")
+        return self
+
+
+class DependencyStep(StrictModel):
+    action_id: str = Field(min_length=1)
+    arguments: dict[str, Any]
+    expected_outcome: str = Field(min_length=1, max_length=400)
+
+
+class DependencyPlan(StrictModel):
+    milestone: str = Field(min_length=1, max_length=400)
+    steps: list[DependencyStep] = Field(min_length=1, max_length=6)
+
+
 class AppConfig(StrictModel):
     schema_version: Literal["1.0"] = "1.0"
     proxy: ProxyConfig
@@ -2028,6 +2054,7 @@ class AppConfig(StrictModel):
     budgets: Budgets
     external_agents: dict[str, ExternalAgentConfig] = Field(default_factory=dict)
     local_inference: LocalInferenceConfig = Field(default_factory=LocalInferenceConfig)
+    stall_planner: StallPlannerConfig | None = None
 
     @field_validator("local_inference")
     @classmethod
@@ -2062,9 +2089,11 @@ class TurnLease(StrictModel):
     observation: dict[str, Any]
     memory: dict[str, Any]
     typed_plan: list[dict[str, Any]] = Field(default_factory=list)
+    available_skills: list[dict[str, Any]] = Field(default_factory=list)
     operation: Literal["decide"] = "decide"
     messages: list[dict[str, str]] = Field(min_length=1)
     model: str | None = None
+    decision_seed: int | None = Field(default=None, ge=0, le=4294967294, strict=True)
 
 
 class CognitiveCheckpoint(StrictModel):
@@ -2145,6 +2174,7 @@ class StartRequest(StrictModel):
     skill_mode: SkillMode | None = None
     turn_mode: TurnMode | None = None
     decision_mode: DecisionMode = "hybrid"
+    decision_seed: int | None = Field(default=None, ge=0, le=4294967294, strict=True)
     generation_save_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     player_controlled: bool = False
 

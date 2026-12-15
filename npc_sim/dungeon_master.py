@@ -15,6 +15,9 @@ class DungeonMasterConfig(StrictModel):
     identity: str = "An independent supervisor and adjudicator, never a competing NPC."
     personality: str = "Fair, observant and decisive. Be patient with genuine exploration, but candid about futile attempts."
     agent: ExternalAgentConfig | None = None
+    review_cadence: Literal["rounds", "events"] = "rounds"
+    review_interval_rounds: int = Field(default=1, ge=1, le=100)
+    highlight_current_evidence: bool = False
     capabilities: list[Literal["observe_team", "adjudicate_actions", "review_progress", "declare_defeat", "configure_village"]] = Field(
         default_factory=lambda: ["observe_team", "adjudicate_actions", "review_progress", "declare_defeat"])
     operating_rules: list[str] = Field(default_factory=lambda: [

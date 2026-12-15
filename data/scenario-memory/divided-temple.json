@@ -198,6 +198,32 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "eda3c149b7b141dea2c6c33ddbf69996",
+      "objective": "Use fire, freezing and strength to make safe shared routes through the divided temple and bring both companions to the sanctuary.",
+      "recorded_at": "2026-12-15T12:31:48.588208+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "eda3c149b7b141dea2c6c33ddbf69996:579"
+          ]
+        },
+        {
+          "reason": "The team failed to complete the required skill challenges 'cool_arch', 'raise_sluice', and 'freeze_bridge' as explicitly ruled by the Dungeon Master, despite attempts to use fire, freezing, and strength. The golem possesses freezing magic but lacks access to the frost seal, which is required to perform 'cool_arch', and no evidence shows the frost seal was successfully obtained or shared. The 'raise_sluice' challenge remains unfinished, and 'freeze_bridge' is not completed, with no successful execution of the required actions or outcomes.",
+          "evidence_ids": [
+            "eda3c149b7b141dea2c6c33ddbf69996:576",
+            "eda3c149b7b141dea2c6c33ddbf69996:579"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that 'cool_arch', 'raise_sluice', and 'freeze_bridge' are all unfulfilled, as the cooperative_work field shows null values for all three, directly violating the objective requirement to complete these skill challenges using fire, freezing, and strength.",
+          "evidence_ids": [
+            "eda3c149b7b141dea2c6c33ddbf69996:579"
+          ]
+        }
+      ]
     }
   ]
 }

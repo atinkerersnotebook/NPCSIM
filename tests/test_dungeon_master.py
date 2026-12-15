@@ -1,4 +1,5 @@
 import json
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -29,6 +30,98 @@ def test_supervisor_configuration_and_evidence_authority(tmp_path):
         validate_review(review, [{"id": "event:1"}], config)
     with pytest.raises(ValueError, match="observe_team"):
         DungeonMasterConfig(capabilities=["review_progress"])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cadence,interval", [("rounds", 4), ("events", 1)])
+async def test_optional_dm_review_cadence_and_forced_pending_review(configuration, cadence, interval):
+    data, config = configuration
+    config.external_agents = {}
+    config.proxy = ProxyConfig(model="test-model")
+    write_json(data / "dungeon-master.json", DungeonMasterConfig(
+        review_cadence=cadence, review_interval_rounds=interval).model_dump(mode="json"))
+    controller = Controller(ROOT, data, config)
+    controller.proxy = TestProxy(controller.proxy, [("read", {"target": "visitor-ledger"})])
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "zork", "decision_mode": "llm"})
+        await controller.command("step")
+        assert controller.run["dungeon_master"]["model_calls"] == 0
+        if cadence == "rounds":
+            controller.run["actions"] = 4
+        else:
+            controller.memory["recent"] = [{"outcome": "REJECTED", "made_progress": False}]
+        await controller.review_team_progress()
+        assert controller.run["dungeon_master"]["model_calls"] == 1
+        await controller.review_team_progress()
+        assert controller.run["dungeon_master"]["model_calls"] == 1
+        await controller.review_team_progress(force=True)
+        assert controller.run["dungeon_master"]["model_calls"] == 2
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cadence,interval", [("rounds", 1), ("rounds", 4), ("events", 1)])
+async def test_irreversible_world_failure_stops_immediately_under_each_review_cadence(
+        configuration, cadence, interval):
+    data, config = configuration
+    config.proxy = ProxyConfig(model="test-model")
+    write_json(data / "dungeon-master.json", DungeonMasterConfig(
+        review_cadence=cadence, review_interval_rounds=interval).model_dump(mode="json"))
+    controller = Controller(ROOT, data, config)
+    controller.proxy = TestProxy(controller.proxy, [
+        ("take", {"target": "rock"}),
+        *[("hit", {"target": "door", "item": "rock"})] * 4,
+    ])
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "escape-room", "decision_mode": "llm"})
+        for _ in range(5):
+            await controller.command("step")
+
+        assert controller.run["actions"] == 5
+        assert controller.run["status"] == "blocked"
+        assert controller.run["verification"]["status"] == "failed"
+        assert controller.run["completion_analysis"]["verdict"] == "fail"
+        assert any(event["kind"] == "dungeon_master_ruling"
+                   and event["payload"]["source"] == "world"
+                   and event["payload"]["verdict"] == "defeat" for event in controller.events.events)
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
+@pytest.mark.asyncio
+async def test_pending_event_review_is_retried_before_a_new_action(configuration):
+    data, config = configuration
+    config.proxy = ProxyConfig(model="test-model")
+    write_json(data / "dungeon-master.json", DungeonMasterConfig(
+        review_cadence="events").model_dump(mode="json"))
+    controller = Controller(ROOT, data, config)
+    proxy = TestProxy(controller.proxy, [("look", {})])
+    controller.proxy = proxy
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "escape-room", "decision_mode": "llm"})
+        await controller.command("step")
+        evidence_id = next(event["id"] for event in reversed(controller.events.events)
+                           if event["kind"] == "verification")
+        proxy.review_progress = AsyncMock(side_effect=[
+            httpx.ConnectError("service unavailable", request=httpx.Request("POST", "http://127.0.0.1:9901")),
+            (DungeonMasterReview(verdict="continue", findings=[
+                Finding(reason="Continue with the observed evidence.", evidence_ids=[evidence_id])]), {})])
+        controller.run["pending_dungeon_master_review"] = True
+        await controller.cycle()
+        assert controller.run["pending_dungeon_master_review"] is True
+        actions = controller.run["actions"]
+        controller._cycle = AsyncMock()
+        await controller.cycle()
+        assert not controller.run.get("pending_dungeon_master_review")
+        assert controller.run["actions"] == actions
+        assert proxy.review_progress.await_count == 2
+        controller._cycle.assert_awaited_once()
+    finally:
+        await controller.shutdown(preserve_paused=True)
 
 
 class FutilityProxy(TestProxy):

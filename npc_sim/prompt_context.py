@@ -7,6 +7,7 @@ RECENT_ACTIONS = 6
 RECENT_MESSAGES = 6
 PREVIOUS_FAILURES = 3
 REVIEW_EVENTS = 40
+REVIEW_CONTEXT_CHARACTERS = 32_000
 RESULT_CHARACTERS = 600
 EVENT_RESULT_CHARACTERS = 800
 ACTION_DESCRIPTION_CHARACTERS = 240
@@ -400,6 +401,10 @@ def review_context(value: dict[str, Any]) -> dict[str, Any]:
                     if member["observation"] is not None else None}
             for actor, member in value["team"].items()
         }
+        for member in result["team"].values():
+            planner = member.get("memory", {}).get("dependency_planner")
+            if isinstance(planner, dict):
+                planner.pop("verified_changes", None)
     evidence = []
     for event in value["evidence"][-REVIEW_EVENTS:]:
         projected = {key: copy.deepcopy(item) for key, item in event.items()
@@ -421,6 +426,21 @@ def review_context(value: dict[str, Any]) -> dict[str, Any]:
         evidence.append(projected)
     result["evidence"] = evidence
     result["citation_ids"] = [event["id"] for event in evidence if isinstance(event.get("id"), str)]
+    if (value.get("config") or {}).get("highlight_current_evidence"):
+        result["current_evidence"] = {
+            "actors": {
+                actor: {
+                    "observation_revision": (member.get("observation") or {}).get("observation_revision"),
+                    "self": _progress_observation(member.get("observation") or {}).get("self"),
+                    "goal_progress": copy.deepcopy((member.get("memory") or {}).get("goal_progress")),
+                }
+                for actor, member in value.get("team", {}).items()
+            },
+            "latest_action": next((copy.deepcopy(event) for event in reversed(evidence)
+                                   if event.get("kind") == "action_result"), None),
+            "latest_verification": next((copy.deepcopy(event) for event in reversed(evidence)
+                                         if event.get("kind") == "verification"), None),
+        }
     policies: list[str] = []
     notices: list[dict[str, Any]] = []
     for member in value.get("team", {}).values():
@@ -439,7 +459,21 @@ def review_context(value: dict[str, Any]) -> dict[str, Any]:
     result["context_window"] = {
         "evidence_limit": REVIEW_EVENTS,
         "evidence_count": len(evidence),
+        "character_target": REVIEW_CONTEXT_CHARACTERS,
+        "evidence_omitted_for_size": 0,
         "history": "Recent progress summaries and latest observed team state, not the complete history. "
                    "NPC identity documents and previous-attempt feedback are omitted.",
     }
+    protected = {next((event.get("id") for event in reversed(evidence) if event.get("kind") == kind), None)
+                 for kind in ("action_result", "verification")}
+    protected.discard(None)
+    while (len(evidence) > 2
+           and len(json.dumps(result, ensure_ascii=True, separators=(",", ":"))) > REVIEW_CONTEXT_CHARACTERS):
+        oldest = next((event for event in evidence if event.get("id") not in protected), None)
+        if oldest is None:
+            break
+        evidence.remove(oldest)
+        result["citation_ids"] = [event["id"] for event in evidence if isinstance(event.get("id"), str)]
+        result["context_window"]["evidence_count"] = len(evidence)
+        result["context_window"]["evidence_omitted_for_size"] += 1
     return result

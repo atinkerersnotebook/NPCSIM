@@ -1,12 +1,13 @@
 import argparse
 import asyncio
+import json
 import os
 import time
 from datetime import datetime, timezone
 from typing import Any
 
 import httpx
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, Header, HTTPException, Response
 from fastapi.responses import HTMLResponse
 
 from npc_sim.models import (
@@ -26,6 +27,7 @@ def create_app(*, actor_id: str, proxy_config: ProxyConfig, service_token: str |
     app.state.proxy_config = proxy_config
     app.state.proxy = Proxy(proxy_config)
     app.state.results: dict[str, TurnLeaseResult] = {}
+    app.state.usage: dict[str, dict[str, int]] = {}
     app.state.checkpoint: CognitiveCheckpoint | None = None
     app.state.running: dict[str, asyncio.Task[TurnLeaseResult]] = {}
     app.state.service_token = service_token
@@ -133,6 +135,7 @@ def create_app(*, actor_id: str, proxy_config: ProxyConfig, service_token: str |
             **observation_view(lease),
             "mode": lease.memory.get("mode"),
             "objectives": lease.memory.get("objectives", []),
+            "available_skills": lease.available_skills,
             "decision": None,
             "last_result": None,
         })
@@ -145,21 +148,54 @@ def create_app(*, actor_id: str, proxy_config: ProxyConfig, service_token: str |
             app.state.current.update(state="failed", last_result="model_unavailable")
             return result
         try:
-            decision, metadata = await app.state.proxy.choose(
-                model, lease.messages, lease.lease_id, app.state.proxy_config.timeout_seconds)
+            messages = list(lease.messages)
+            if lease.available_skills:
+                messages.append({
+                    "role": "system",
+                    "content": (
+                        "Verified NPC skills are available for the current world state. They are "
+                        "evidence-backed procedures, not commands: choose the first applicable step "
+                        "only when its preconditions match the current observation and advertised "
+                        "actions. Prefer a matching skill to inventing a new procedure. The world "
+                        "engine will still validate and apply the selected action.\n"
+                        + json.dumps(lease.available_skills, ensure_ascii=True, separators=(",", ":"))
+                    ),
+                })
+            request_view = {
+                "lease_id": lease.lease_id,
+                "model": model,
+                "messages": messages,
+                "decision_seed": lease.decision_seed,
+            }
+            app.state.current["model_request"] = request_view
+            record("model_request_sent", **request_view)
+            if lease.decision_seed is None:
+                decision, metadata = await app.state.proxy.choose(
+                    model, messages, lease.lease_id, app.state.proxy_config.timeout_seconds)
+            else:
+                decision, metadata = await app.state.proxy.choose(
+                    model, messages, lease.lease_id, app.state.proxy_config.timeout_seconds,
+                    seed=lease.decision_seed)
         except (httpx.RequestError, httpx.HTTPStatusError, ValueError) as error:
             retryable = isinstance(error, (httpx.RequestError, EmptyModelResponse))
             if isinstance(error, httpx.HTTPStatusError):
                 retryable = error.response.status_code in {408, 429} or error.response.status_code >= 500
             code = "model_unavailable" if isinstance(error, (httpx.RequestError, httpx.HTTPStatusError)) \
                 else "invalid_model_output"
+            message = str(error) or f"{type(error).__name__} while contacting the NPC model"
             result = TurnLeaseResult(**base, status="failed", error=NpcServiceError(
                 code=code,
-                message=str(error), retryable=retryable))
-            record("lease_failed", lease_id=lease.lease_id, error=code, detail=str(error),
+                message=message, retryable=retryable))
+            record("lease_failed", lease_id=lease.lease_id, error=code, detail=message,
                    latency_ms=round((time.monotonic() - started) * 1000))
             app.state.current.update(state="failed", last_result=code)
             return result
+        usage = metadata.get("usage")
+        if isinstance(usage, dict):
+            reported = {key: value for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+                        if isinstance((value := usage.get(key)), int) and not isinstance(value, bool) and value >= 0}
+            if reported:
+                app.state.usage[lease.lease_id] = reported
         checkpoint = CognitiveCheckpoint(
             run_id=lease.run_id, world_id=lease.world_id, actor_id=lease.actor_id,
             session_id=lease.session_id, revision=lease.cognitive_revision + 1,
@@ -187,6 +223,7 @@ def create_app(*, actor_id: str, proxy_config: ProxyConfig, service_token: str |
                 "plan": decision.plan,
                 "plan_steps": [step.model_dump(mode="json") for step in decision.plan_steps],
             },
+            available_skills=lease.available_skills,
             last_result="completed",
         )
         return result
@@ -200,19 +237,24 @@ def create_app(*, actor_id: str, proxy_config: ProxyConfig, service_token: str |
             app.state.running.pop(lease.lease_id, None)
 
     @app.post("/leases/{lease_id}/execute", response_model=TurnLeaseResult)
-    async def execute_lease(lease_id: str, lease: TurnLease,
+    async def execute_lease(lease_id: str, lease: TurnLease, response: Response,
                             authorization: str | None = Header(default=None)):
         authorize(authorization)
         if lease.lease_id != lease_id:
             raise HTTPException(status_code=400, detail="Lease path and body IDs differ")
         existing = app.state.results.get(lease_id)
         if existing is not None:
+            if lease_id in app.state.usage:
+                response.headers["X-NPCSIM-Usage"] = json.dumps(app.state.usage[lease_id], separators=(",", ":"))
             return existing
         existing_task = app.state.running.get(lease_id)
         if existing_task is None:
             existing_task = asyncio.create_task(execute_cached(lease))
             app.state.running[lease_id] = existing_task
-        return await asyncio.shield(existing_task)
+        result = await asyncio.shield(existing_task)
+        if lease_id in app.state.usage:
+            response.headers["X-NPCSIM-Usage"] = json.dumps(app.state.usage[lease_id], separators=(",", ":"))
+        return result
 
     @app.get("/leases/{lease_id}", response_model=TurnLeaseResult)
     async def get_lease(lease_id: str, authorization: str | None = Header(default=None)):
@@ -314,7 +356,8 @@ h1 {{ margin:0; font-size:1.6rem; text-transform:capitalize }} h2 {{ margin:0 0 
 .value {{ font-size:1.15rem; font-weight:700; margin-top:2px }} table {{ width:100%; border-collapse:collapse; table-layout:fixed }}
 th,td {{ text-align:left; border-bottom:1px solid #303746; padding:6px 8px; vertical-align:top; overflow-wrap:anywhere }}
 th {{ color:#9aa4b2; font-size:.72rem; text-transform:uppercase }} code {{ color:#9fd7ff; font-size:.78rem }}
-p {{ margin:4px 0 }}
+p {{ margin:4px 0 }} pre {{ margin:6px 0 0; padding:8px; max-height:26rem; overflow:auto; white-space:pre-wrap; background:#11151d; border:1px solid #303746; border-radius:4px; font-size:.78rem; color:#c8d7e8 }}
+details summary {{ cursor:pointer; color:#9fd7ff }} .message {{ margin:6px 0; padding:8px; background:#141820; border-left:3px solid #4b76a8; border-radius:3px }}
 .error {{ color:#ff9b9b }} .ok {{ color:#9de2b0 }}
 @media (max-width:900px) {{ .grid {{ grid-template-columns:repeat(2,minmax(0,1fr)) }} .span-2 {{ grid-column:span 2 }} }}
 @media (max-width:520px) {{ .grid {{ grid-template-columns:1fr }} .span-2,.wide {{ grid-column:1 }} }}
@@ -331,12 +374,15 @@ p {{ margin:4px 0 }}
 <div class="card"><h2>Inventory</h2><div id="inventory">—</div></div>
 <div class="card span-2"><div class="muted">Current scene</div><div id="narrative">No turn received yet.</div></div>
 <div class="card span-2"><h2>Latest decision</h2><div id="decision">Waiting for a model decision…</div></div>
+<div class="card wide"><h2>Latest model request</h2><div id="model-request">Waiting for a model request…</div></div>
 <div class="card span-2"><h2>Available actions</h2><div id="actions">—</div></div>
 <div class="card span-2"><h2>Visible entities</h2><div id="entities">—</div></div>
 <div class="card wide"><h2>Scenario objectives</h2><div id="objectives">—</div></div>
 </div><div class="card"><h2>Activity log</h2><table><thead><tr><th>Time</th><th>Event</th><th>Details</th></tr></thead><tbody id="activity"><tr><td colspan="3">Waiting for activity…</td></tr></tbody></table></div>
 <script>
 const esc=v=>String(v ?? '').replace(/[&<>"']/g,c=>({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}}[c]));
+let renderedRequestKey=null;
+let openActivityRequests=new Set();
 async function refresh() {{
   try {{
     const r=await fetch('/api/status', {{cache:'no-store'}}); if(!r.ok) throw new Error(await r.text());
@@ -352,6 +398,16 @@ async function refresh() {{
     document.querySelector('#narrative').textContent=c.narrative || 'No observation narrative';
     const v=c.decision; document.querySelector('#decision').innerHTML=v ?
       `<strong>${{esc(v.action_id)}}</strong> <code>${{esc(JSON.stringify(v.arguments))}}</code><p>${{esc(v.justification)}}</p><p class="muted">Expected: ${{esc(v.expected_outcome)}}</p><p>Subgoal: ${{esc(v.subgoal || '—')}}</p><p>Plan: ${{esc((v.plan || []).join(' → ') || '—')}}</p>` : 'Waiting for a model decision…';
+    const request=c.model_request;
+    const requestKey=request ? request.lease_id || '' : '';
+    const previousRequest=document.querySelector('#model-request');
+    const openRequestMessages=new Set(requestKey === renderedRequestKey ?
+      [...previousRequest.querySelectorAll('details[open]')].map(item=>item.dataset.messageIndex) : []);
+    document.querySelector('#model-request').innerHTML=request ?
+      `<p class="muted">Model: ${{esc(request.model)}} · lease ${{esc(request.lease_id)}}${{request.decision_seed == null ? '' : ' · seed '+esc(request.decision_seed)}}</p>${{(request.messages || []).map((message,index)=>
+        `<details data-message-index="${{index}}"${{requestKey === renderedRequestKey ? (openRequestMessages.has(String(index)) ? ' open' : '') : (index === (request.messages.length - 1) ? ' open' : '')}}><summary>${{index+1}}. ${{esc(message.role)}}</summary><div class="message"><pre>${{esc(message.content)}}</pre></div></details>`).join('')}}` :
+      'Waiting for a model request…';
+    renderedRequestKey=requestKey;
     document.querySelector('#actions').innerHTML=(c.available_actions || []).map(a=>
       `<p><strong>${{esc(a.id)}}</strong> — ${{esc(a.description || '')}} <span class="muted">[${{esc(a.availability)}}]</span></p>`).join('') || '—';
     document.querySelector('#entities').innerHTML=(c.visible_entities || []).map(e=>`<p><strong>${{esc(e.id)}}</strong> — ${{esc(e.description || '')}}</p>`).join('') || '—';
@@ -360,8 +416,12 @@ async function refresh() {{
       `<p><strong>${{esc(o.target || o.id)}}</strong> — ${{esc(o.kind || 'objective')}} <span class="muted">[${{esc(o.status)}}]</span>${{o.location ? ' · '+esc(o.location) : ''}}</p>`).join('') || 'No scenario objectives';
     document.querySelector('#inventory').innerHTML=(c.inventory || []).map(i=>`<code>${{esc(typeof i==='string'?i:JSON.stringify(i))}}</code>`).join('<br>') || 'empty';
     if (c.last_result) {{ document.querySelector('#npc-state').textContent=(c.state || 'idle')+' · '+c.last_result; }}
+    openActivityRequests=new Set([...document.querySelectorAll('#activity details[open]')].map(item=>item.dataset.activityKey));
     document.querySelector('#activity').innerHTML=d.activity.map(x=>{{
-      const {{at,event,...detail}}=x; return `<tr><td>${{esc(new Date(at).toLocaleTimeString())}}</td><td class="${{event.endsWith('failed')?'error':'ok'}}">${{esc(event)}}</td><td><code>${{esc(JSON.stringify(detail))}}</code></td></tr>`;
+      const {{at,event,...detail}}=x;
+      const body=JSON.stringify(detail,null,2);
+      const activityKey=detail.lease_id ? event+':'+detail.lease_id : event+':'+at;
+      return `<tr><td>${{esc(new Date(at).toLocaleTimeString())}}</td><td class="${{event.endsWith('failed')?'error':'ok'}}">${{esc(event)}}</td><td>${{event === 'model_request_sent' ? `<details data-activity-key="${{esc(activityKey)}}"${{openActivityRequests.has(activityKey) ? ' open' : ''}}><summary>Show model request</summary><pre>${{esc(body)}}</pre></details>` : `<code>${{esc(JSON.stringify(detail))}}</code>`}}</td></tr>`;
     }}).join('') || '<tr><td colspan="3">No activity yet</td></tr>';
   }} catch(e) {{ document.querySelector('#status').textContent='unavailable'; document.querySelector('#updated').textContent=String(e); }}
 }}

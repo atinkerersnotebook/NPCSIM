@@ -71,6 +71,7 @@ class LocalInferenceManager:
 
     async def start(self, actor_id: str, config: LocalInferenceConfig, port: int) -> str:
         await self.stop(actor_id)
+        await asyncio.to_thread(self._stop_orphaned_port_processes, port)
         command = self.command(config, port)
         log_file = tempfile.TemporaryFile(mode="w+b")
         flags = (
@@ -97,6 +98,28 @@ class LocalInferenceManager:
             raise
         return url
 
+    @staticmethod
+    def _stop_orphaned_port_processes(port: int) -> None:
+        if os.name != "nt":
+            return
+        command = ("Get-CimInstance Win32_Process | Where-Object { "
+                   f"$_.CommandLine -match '(^|[\\\\/ ])(llama-server|llama)([.]exe)?([ ]|$)' "
+                   f"-and $_.CommandLine -match '--port {port}' "
+                   "} | Select-Object -ExpandProperty ProcessId -Unique")
+        result = subprocess.run(["powershell.exe", "-NoProfile", "-Command", command],
+                                capture_output=True, text=True, check=False)
+        if result.returncode != 0 and result.stderr.strip():
+            raise RuntimeError(result.stderr.strip() or f"Could not inspect inference port {port}")
+        for line in result.stdout.splitlines():
+            value = line.strip()
+            if not value.isdigit():
+                continue
+            stop = subprocess.run(["powershell.exe", "-NoProfile", "-Command",
+                                   f"Stop-Process -Id {int(value)} -ErrorAction Stop"],
+                                  capture_output=True, text=True, check=False)
+            if stop.returncode != 0 and "Cannot find a process" not in stop.stderr:
+                raise RuntimeError(stop.stderr.strip() or f"Could not stop inference PID {value}")
+
     async def _wait_ready(self, actor_id: str, process: subprocess.Popen[bytes],
                           config: LocalInferenceConfig, base_url: str) -> None:
         deadline = time.monotonic() + config.startup_timeout_seconds
@@ -113,8 +136,28 @@ class LocalInferenceManager:
                             entry.get("id") for entry in response.json().get("data", [])
                             if isinstance(entry, dict)
                         ]
-                        if config.model_alias in model_ids:
-                            return
+                        if config.model_alias not in model_ids:
+                            await asyncio.sleep(0.25)
+                            continue
+                        origin = base_url[:-3] if base_url.endswith("/v1") else base_url
+                        adapters = await client.get(origin + "/lora-adapters")
+                        if adapters.is_success:
+                            loaded = [
+                                str(Path(item["path"]).resolve())
+                                for item in adapters.json()
+                                if isinstance(item, dict) and isinstance(item.get("path"), str)
+                            ]
+                            expected = []
+                            values = os.environ
+                            if config.global_lora_path:
+                                expected.append(str(Path(config.global_lora_path).resolve()))
+                            if config.lora_path_environment or config.lora_path:
+                                value = (values.get(config.lora_path_environment)
+                                         if config.lora_path_environment else None) or config.lora_path
+                                if value:
+                                    expected.append(str(Path(value).resolve()))
+                            if sorted(loaded) == sorted(set(expected)):
+                                return
                 except (httpx.RequestError, ValueError):
                     pass
                 await asyncio.sleep(0.25)

@@ -1,3 +1,4 @@
+import os
 import shutil
 from pathlib import Path
 from unittest.mock import AsyncMock
@@ -8,10 +9,20 @@ from fastapi.testclient import TestClient
 import npc_sim.app as application
 from npc_sim.local_inference import LocalInferenceManager
 from npc_sim.models import AppConfig, LocalInferenceConfig
+from npc_sim.process_utils import service_python
 from npc_sim.storage import read_json, write_json
 
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.mark.skipif(os.name != "nt", reason="pythonw.exe is Windows-specific")
+def test_missing_venv_pythonw_does_not_switch_interpreters(tmp_path):
+    scripts = tmp_path / ".venv" / "Scripts"
+    scripts.mkdir(parents=True)
+    (scripts / "python.exe").touch()
+    with pytest.raises(RuntimeError, match="pythonw.exe"):
+        service_python(tmp_path)
 
 
 def test_escape_room_defaults_to_independent_llama4_inference():
@@ -181,7 +192,12 @@ def test_sync_routes_escape_room_agent_to_its_local_inference_server(
     with TestClient(application.app) as client:
         started = client.post("/api/control/start", json={"scenario_id": "escape-room"})
         assert started.status_code == 200
-        monkeypatch.setattr(application.subprocess, "Popen", lambda *_args, **_kwargs: Process())
+        def start_process(args, **_kwargs):
+            if os.name == "nt":
+                assert Path(args[0]).name.lower() == "pythonw.exe"
+            return Process()
+
+        monkeypatch.setattr(application.subprocess, "Popen", start_process)
 
         response = client.post("/api/agent-services/sync", json={})
 

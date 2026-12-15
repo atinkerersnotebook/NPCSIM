@@ -1,9 +1,9 @@
 import argparse
 import asyncio
+import json
 import logging
 import os
 import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
@@ -17,6 +17,7 @@ from pydantic import Field
 from npc_sim.assessment import StoryReview
 from npc_sim.dungeon_master import DungeonMasterConfig, DungeonMasterReview, validate_review
 from npc_sim.local_inference import LocalInferenceManager
+from npc_sim.process_utils import service_python
 from npc_sim.models import ActionContext, ExternalAgentConfig, ProxyConfig, StrictModel
 from npc_sim.proxy import Proxy
 
@@ -176,7 +177,28 @@ class DungeonMasterClient:
     async def assess(self, messages: list[dict[str, str]], request_id: str,
                      timeout: float, evidence_ids: list[str]) -> tuple[StoryReview, dict[str, Any]]:
         result = await self._request("assessment", messages, request_id, timeout, evidence_ids=evidence_ids)
-        return StoryReview.model_validate(result.result), result.metadata
+        review = StoryReview.model_validate(result.result)
+        metadata = dict(result.metadata)
+        try:
+            final_verification = json.loads(messages[-1]["content"]).get("final_verification", {}).get("result", {})
+        except (json.JSONDecodeError, AttributeError):
+            final_verification = {}
+        if review.verdict == "fail" and final_verification.get("status") == "achieved":
+            repair_messages = messages + [{
+                "role": "user",
+                "content": json.dumps({
+                    "validation_error": (
+                        "Your fail verdict contradicts authoritative final_verification.status=achieved. "
+                        "Reconcile the final evidence. Return fail only for a concrete, separately confirmed "
+                        "objective violation, or pass when the required goal conditions are complete."
+                    ),
+                }),
+            }]
+            repaired = await self._request(
+                "assessment", repair_messages, request_id + ":repair", timeout, evidence_ids=evidence_ids)
+            review = StoryReview.model_validate(repaired.result)
+            metadata = {**metadata, **repaired.metadata, "model_calls": 2}
+        return review, metadata
 
     async def describe(self, task: Literal["adjudication", "action_context", "world_context"],
                        messages: list[dict[str, str]], request_id: str,
@@ -203,13 +225,14 @@ class ManagedDungeonMaster:
         port = address.port
         if port is None or port == agent.local_inference.port_start:
             raise ValueError("Configure distinct explicit DM service and inference ports")
+        await asyncio.to_thread(self._stop_orphaned_service_processes, port)
         DungeonMasterClient(agent).headers()
         try:
             url = await self.inference.start(
                 "dungeon-master", agent.local_inference, agent.local_inference.port_start)
-            python = self.root / ".venv" / "Scripts" / "python.exe"
+            python = service_python(self.root)
             command = [
-                str(python) if python.exists() else sys.executable, "-m", "npc_sim.dungeon_master_service",
+                python, "-m", "npc_sim.dungeon_master_service",
                 "--port", str(port), "--llm-url", url, "--model", agent.local_inference.model_alias,
                 "--timeout", str(agent.llm.timeout_seconds),
             ]
@@ -218,9 +241,13 @@ class ManagedDungeonMaster:
             if agent.llm.token_environment:
                 command.extend(["--llm-token-environment", agent.llm.token_environment])
             self.log = tempfile.TemporaryFile(mode="w+b")
+            flags = (
+                subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "DETACHED_PROCESS", 0)
+                if os.name == "nt" else 0
+            )
             self.process = subprocess.Popen(
                 command, cwd=self.root, stdin=subprocess.DEVNULL,
-                stdout=self.log, stderr=subprocess.STDOUT)
+                stdout=self.log, stderr=subprocess.STDOUT, creationflags=flags)
             deadline = time.monotonic() + 30
             last_error = "No health response"
             while time.monotonic() < deadline:
@@ -237,6 +264,28 @@ class ManagedDungeonMaster:
         except BaseException:
             await self.stop()
             raise
+
+    @staticmethod
+    def _stop_orphaned_service_processes(port: int) -> None:
+        if os.name != "nt":
+            return
+        command = ("Get-CimInstance Win32_Process | Where-Object { "
+                   f"$_.CommandLine -match 'npc_sim[.]dungeon_master_service' "
+                   f"-and $_.CommandLine -match '--port {port}' "
+                   "} | Select-Object -ExpandProperty ProcessId -Unique")
+        result = subprocess.run(["powershell.exe", "-NoProfile", "-Command", command],
+                                capture_output=True, text=True, check=False)
+        if result.returncode != 0 and result.stderr.strip():
+            raise RuntimeError(result.stderr.strip() or f"Could not inspect DM service port {port}")
+        for line in result.stdout.splitlines():
+            value = line.strip()
+            if not value.isdigit():
+                continue
+            stop = subprocess.run(["powershell.exe", "-NoProfile", "-Command",
+                                   f"Stop-Process -Id {int(value)} -ErrorAction Stop"],
+                                  capture_output=True, text=True, check=False)
+            if stop.returncode != 0 and "Cannot find a process" not in stop.stderr:
+                raise RuntimeError(stop.stderr.strip() or f"Could not stop DM service PID {value}")
 
     async def stop(self) -> None:
         try:

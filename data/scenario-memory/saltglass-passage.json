@@ -1,5 +1,561 @@
 {
   "schema_version": "1.0",
   "scenario_id": "saltglass-passage",
-  "failures": []
+  "failures": [
+    {
+      "run_id": "ad2f6914025e42c0897d478f75ffd079",
+      "objective": "Explore the pirate island and prepare a seaworthy escape skiff in the launch slip at the far quay.",
+      "recorded_at": "2026-12-13T14:58:00.020701+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "ad2f6914025e42c0897d478f75ffd079:471"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "ad2f6914025e42c0897d478f75ffd079:471"
+          ]
+        },
+        {
+          "reason": "The objective requires a seaworthy escape skiff in the launch slip at the far quay.",
+          "evidence_ids": [
+            "ad2f6914025e42c0897d478f75ffd079:471"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "a30a87b3b6674c8fa37d3d342f7b5cab",
+      "objective": "Explore the pirate island and prepare a seaworthy escape skiff in the launch slip at the far quay.",
+      "recorded_at": "2026-12-13T23:11:08.410910+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "a30a87b3b6674c8fa37d3d342f7b5cab:354"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "a30a87b3b6674c8fa37d3d342f7b5cab:354"
+          ]
+        },
+        {
+          "reason": "The objective requires a seaworthy escape skiff in the launch slip at the far quay, but no such skiff is present or prepared.",
+          "evidence_ids": [
+            "a30a87b3b6674c8fa37d3d342f7b5cab:354"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "fa7fa2b325f140d583cec6800f4fbdeb",
+      "objective": "Explore the pirate island and prepare a seaworthy escape skiff in the launch slip at the far quay.",
+      "recorded_at": "2026-12-13T23:26:19.747082+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "fa7fa2b325f140d583cec6800f4fbdeb:402"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "fa7fa2b325f140d583cec6800f4fbdeb:402"
+          ]
+        },
+        {
+          "reason": "The final verification does not confirm that the escape skiff has been prepared.",
+          "evidence_ids": [
+            "fa7fa2b325f140d583cec6800f4fbdeb:402"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "41973d4136094fb7bc40563c06bc2d09",
+      "objective": "Explore the pirate island and prepare a seaworthy escape skiff in the launch slip at the far quay.",
+      "recorded_at": "2026-12-15T02:54:59.583506+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "41973d4136094fb7bc40563c06bc2d09:353"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "41973d4136094fb7bc40563c06bc2d09:353"
+          ]
+        },
+        {
+          "reason": "The objective requires preparing a seaworthy escape skiff in the launch slip at the far quay, but no action to construct or deploy a skiff is recorded. The attempt only gathers tools and explores the sail-loft and tide cellar, with no evidence of using the materials to build or prepare a skiff.",
+          "evidence_ids": [
+            "41973d4136094fb7bc40563c06bc2d09:20",
+            "41973d4136094fb7bc40563c06bc2d09:72"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that the prepared_item check is false, indicating the escape skiff was not prepared, directly violating the objective.",
+          "evidence_ids": [
+            "41973d4136094fb7bc40563c06bc2d09:353"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "353fd2e4b4244257b0f9deffcf978b75",
+      "objective": "Explore the pirate island and prepare a seaworthy escape skiff in the launch slip at the far quay.",
+      "recorded_at": "2026-12-15T03:06:21.953685+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "353fd2e4b4244257b0f9deffcf978b75:330"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "353fd2e4b4244257b0f9deffcf978b75:330"
+          ]
+        },
+        {
+          "reason": "The objective requires preparing a seaworthy escape skiff in the launch slip at the far quay, but no action to construct or deploy a skiff is recorded. The final verification confirms the prepared_item check is false, indicating the skiff was not prepared. All exploration actions are confined to the cellar and loft, with no movement to the far quay or any evidence of skiff construction or placement in the launch slip.",
+          "evidence_ids": [
+            "353fd2e4b4244257b0f9deffcf978b75:20",
+            "353fd2e4b4244257b0f9deffcf978b75:72"
+          ]
+        },
+        {
+          "reason": "The final verification explicitly states that the prepared_item check is false, which directly violates the objective of preparing a seaworthy escape skiff. This is the authoritative outcome and must be met for success.",
+          "evidence_ids": [
+            "353fd2e4b4244257b0f9deffcf978b75:330"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "4964de6a31c9484abee2716d61c4f2e0",
+      "objective": "Explore the pirate island and prepare a seaworthy escape skiff in the launch slip at the far quay.",
+      "recorded_at": "2026-12-15T03:18:40.217003+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "4964de6a31c9484abee2716d61c4f2e0:366"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "4964de6a31c9484abee2716d61c4f2e0:366"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that the prepared_item check is false, meaning the escape skiff has not been prepared in the launch slip at the far quay as required by the objective.",
+          "evidence_ids": [
+            "4964de6a31c9484abee2716d61c4f2e0:366"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "56191ce3d57946139cfdd12f25bed9bd",
+      "objective": "Explore the pirate island and prepare a seaworthy escape skiff in the launch slip at the far quay.",
+      "recorded_at": "2026-12-15T03:30:50.792016+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "56191ce3d57946139cfdd12f25bed9bd:482"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "56191ce3d57946139cfdd12f25bed9bd:482"
+          ]
+        },
+        {
+          "reason": "The objective requires preparing a seaworthy escape skiff in the launch slip at the far quay, but no evidence shows the skiff was constructed or the launch slip was accessed or used. The final verification confirms the prepared_item check is false, indicating the skiff was not prepared. All actions in the story involve exploration and tool-making, such as crafting a rigging mallet and retrieving a shore key, but there is no mention of rigging a skiff, accessing the far quay, or placing it in the launch slip.",
+          "evidence_ids": [
+            "56191ce3d57946139cfdd12f25bed9bd:482"
+          ]
+        },
+        {
+          "reason": "The final verification explicitly states that prepared_item is false, which directly violates the objective of preparing a seaworthy escape skiff. This is an authoritative check and must be met for success.",
+          "evidence_ids": [
+            "56191ce3d57946139cfdd12f25bed9bd:482"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "f12a298a944142c8b11ef02af3031866",
+      "objective": "Explore the pirate island and prepare a seaworthy escape skiff in the launch slip at the far quay.",
+      "recorded_at": "2026-12-15T03:34:02.724574+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "f12a298a944142c8b11ef02af3031866:442"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "f12a298a944142c8b11ef02af3031866:442"
+          ]
+        },
+        {
+          "reason": "The objective requires preparing a seaworthy escape skiff in the launch slip at the far quay, but no evidence shows the skiff was constructed or the launch slip was accessed or used. The final verification confirms prepared_item is false, indicating the skiff was not prepared. All actions in the story involve exploration and tool-making, such as crafting a mallet and retrieving a key, but there is no mention of rigging or assembling a skiff, nor any movement to the far quay or launch slip.",
+          "evidence_ids": [
+            "f12a298a944142c8b11ef02af3031866:442"
+          ]
+        },
+        {
+          "reason": "The final verification explicitly states prepared_item is false, which directly violates the objective of preparing a seaworthy escape skiff. This is an authoritative check and must be met for success.",
+          "evidence_ids": [
+            "f12a298a944142c8b11ef02af3031866:442"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "2da91f40a4a64b8f8adf4118b746d714",
+      "objective": "Explore the pirate island and prepare a seaworthy escape skiff in the launch slip at the far quay.",
+      "recorded_at": "2026-12-15T03:37:19.552208+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "2da91f40a4a64b8f8adf4118b746d714:504"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "2da91f40a4a64b8f8adf4118b746d714:504"
+          ]
+        },
+        {
+          "reason": "The objective requires preparing a seaworthy escape skiff in the launch slip at the far quay, but no action to construct or access the skiff or the launch slip is recorded. The final verification confirms prepared_item is false, indicating the skiff was not prepared. All actions are confined to the loft and cellar, with no movement to the far quay or any evidence of skiff construction or placement.",
+          "evidence_ids": [
+            "2da91f40a4a64b8f8adf4118b746d714:504"
+          ]
+        },
+        {
+          "reason": "The final verification explicitly states prepared_item is false, which directly violates the objective of preparing a seaworthy escape skiff. This is an authoritative check and must be met for success.",
+          "evidence_ids": [
+            "2da91f40a4a64b8f8adf4118b746d714:504"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "f00231e8172a437696b65f6e5f9ca139",
+      "objective": "Explore the pirate island and prepare a seaworthy escape skiff in the launch slip at the far quay.",
+      "recorded_at": "2026-12-15T03:49:46.236188+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "f00231e8172a437696b65f6e5f9ca139:723"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "f00231e8172a437696b65f6e5f9ca139:723"
+          ]
+        },
+        {
+          "reason": "The objective requires preparing a seaworthy escape skiff in the launch slip at the far quay, but no evidence shows the skiff was constructed or the launch slip was accessed or utilized. The final verification confirms the prepared_item and served_on_target conditions are false, indicating the escape skiff was not prepared or served on the target location.",
+          "evidence_ids": [
+            "f00231e8172a437696b65f6e5f9ca139:723"
+          ]
+        },
+        {
+          "reason": "The attempt ends in the tide-cellar with no record of movement to the far quay, no mention of the launch slip, and no action to build or deploy a skiff. All discovered items are used for crafting or exploration, but no skiff is constructed or placed in the launch slip.",
+          "evidence_ids": [
+            "f00231e8172a437696b65f6e5f9ca139:723"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "0d17cb35176e4a60a27b9580be996976",
+      "objective": "Explore the pirate island and prepare a seaworthy escape skiff in the launch slip at the far quay.",
+      "recorded_at": "2026-12-15T03:58:29.488691+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "0d17cb35176e4a60a27b9580be996976:978"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "0d17cb35176e4a60a27b9580be996976:978"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that the escape skiff has not been prepared and the target location (launch slip at the far quay) is not reached; the objective requires a seaworthy escape skiff to be prepared in the launch slip at the far quay, but no such action or outcome is recorded in the final state.",
+          "evidence_ids": [
+            "0d17cb35176e4a60a27b9580be996976:978"
+          ]
+        },
+        {
+          "reason": "The final observation shows the character is at the wreck-beach, with no indication of movement to the far quay or construction of a skiff in the launch slip; the required action of preparing a seaworthy escape skiff is absent from both narrative and final state verification.",
+          "evidence_ids": [
+            "0d17cb35176e4a60a27b9580be996976:978"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "4dea62c2be164d82a7242157d33110b0",
+      "objective": "Explore the pirate island and prepare a seaworthy escape skiff in the launch slip at the far quay.",
+      "recorded_at": "2026-12-15T04:07:56.093515+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "4dea62c2be164d82a7242157d33110b0:921"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "4dea62c2be164d82a7242157d33110b0:921"
+          ]
+        },
+        {
+          "reason": "The final verification confirms the objective is not fulfilled as the 'prepared_item' check is false, indicating no seaworthy escape skiff has been prepared in the launch slip at the far quay.",
+          "evidence_ids": [
+            "4dea62c2be164d82a7242157d33110b0:921"
+          ]
+        },
+        {
+          "reason": "No evidence is present of the escape skiff being constructed, launched, or positioned in the launch slip at the far quay, which is the required endpoint of the objective.",
+          "evidence_ids": [
+            "4dea62c2be164d82a7242157d33110b0:921"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "a996bb808a2343e389ac220249684590",
+      "objective": "Explore the pirate island and prepare a seaworthy escape skiff in the launch slip at the far quay.",
+      "recorded_at": "2026-12-15T04:16:39.345792+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "a996bb808a2343e389ac220249684590:907"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "a996bb808a2343e389ac220249684590:907"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that the escape skiff has not been prepared and is not present in the launch slip at the far quay; the objective requires a seaworthy escape skiff in the launch slip at the far quay, but no such item or action is recorded in the final state.",
+          "evidence_ids": [
+            "a996bb808a2343e389ac220249684590:907"
+          ]
+        },
+        {
+          "reason": "The final observation shows the character is at the wreck-beach, with no indication of movement to the far quay or construction of a skiff; the launch slip at the far quay is not referenced or observed in any event.",
+          "evidence_ids": [
+            "a996bb808a2343e389ac220249684590:904"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "346bbb3aa14a4d54850536ac6cdca324",
+      "objective": "Explore the pirate island and prepare a seaworthy escape skiff in the launch slip at the far quay.",
+      "recorded_at": "2026-12-15T04:25:48.937917+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "346bbb3aa14a4d54850536ac6cdca324:918"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "346bbb3aa14a4d54850536ac6cdca324:918"
+          ]
+        },
+        {
+          "reason": "The objective requires preparing a seaworthy escape skiff in the launch slip at the far quay, but the final verification confirms that the prepared_item check is false, indicating the skiff was not prepared.",
+          "evidence_ids": [
+            "346bbb3aa14a4d54850536ac6cdca324:918"
+          ]
+        },
+        {
+          "reason": "No evidence is provided that the escape skiff was constructed or that any action was taken to build or rig a skiff in the launch slip at the far quay.",
+          "evidence_ids": [
+            "346bbb3aa14a4d54850536ac6cdca324:915"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "d5b6c48569fe4c6197946c42d761008a",
+      "objective": "Explore the pirate island and prepare a seaworthy escape skiff in the launch slip at the far quay.",
+      "recorded_at": "2026-12-15T05:25:38.287446+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "d5b6c48569fe4c6197946c42d761008a:9522"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "d5b6c48569fe4c6197946c42d761008a:9522"
+          ]
+        },
+        {
+          "reason": "The objective requires preparing a seaworthy escape skiff in the launch slip at the far quay, but no action related to constructing, repairing, or accessing a skiff is recorded. The final verification confirms no prepared item and no serving of food on target, indicating the escape skiff was not prepared or located. All actions involve exploration and tool use, not the creation or deployment of a skiff.",
+          "evidence_ids": [
+            "d5b6c48569fe4c6197946c42d761008a:9522"
+          ]
+        },
+        {
+          "reason": "The final verification explicitly states that the prepared_item check is false, which directly violates the objective of preparing a seaworthy escape skiff.",
+          "evidence_ids": [
+            "d5b6c48569fe4c6197946c42d761008a:9522"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "9dfb5e69a0ba48708a02d4e6fe05fc3a",
+      "objective": "Explore the pirate island and prepare a seaworthy escape skiff in the launch slip at the far quay.",
+      "recorded_at": "2026-12-15T05:43:11.417673+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "9dfb5e69a0ba48708a02d4e6fe05fc3a:2330"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "9dfb5e69a0ba48708a02d4e6fe05fc3a:2330"
+          ]
+        },
+        {
+          "reason": "The objective requires preparing a seaworthy escape skiff in the launch slip at the far quay, but no action to construct or deploy a skiff is recorded; the final verification shows prepared_item is false and served_on_target is false, indicating the skiff was not prepared or served at the target location.",
+          "evidence_ids": [
+            "9dfb5e69a0ba48708a02d4e6fe05fc3a:2330"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "42b239c088c846aca25009b6571dcb14",
+      "objective": "Explore the pirate island and prepare a seaworthy escape skiff in the launch slip at the far quay.",
+      "recorded_at": "2026-12-15T06:08:55.261631+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "42b239c088c846aca25009b6571dcb14:2396"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "42b239c088c846aca25009b6571dcb14:2396"
+          ]
+        },
+        {
+          "reason": "The objective requires preparing a seaworthy escape skiff in the launch slip at the far quay, but no evidence shows the skiff being constructed, assembled, or placed in the launch slip. The final verification confirms the actor is at the tide cellar with all collected items, but there is no record of interacting with a skiff, constructing it, or completing the preparation process.",
+          "evidence_ids": [
+            "42b239c088c846aca25009b6571dcb14:2396"
+          ]
+        },
+        {
+          "reason": "The final verification explicitly states that the prepared_item check is false, indicating the escape skiff was not prepared as required by the objective.",
+          "evidence_ids": [
+            "42b239c088c846aca25009b6571dcb14:2396"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "efecfa8a26634365b1693cdc00b7a264",
+      "objective": "Explore the pirate island and prepare a seaworthy escape skiff in the launch slip at the far quay.",
+      "recorded_at": "2026-12-15T06:33:33.714354+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "efecfa8a26634365b1693cdc00b7a264:3154"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "efecfa8a26634365b1693cdc00b7a264:3154"
+          ]
+        },
+        {
+          "reason": "The objective requires preparing a seaworthy escape skiff in the launch slip at the far quay, but no evidence shows the skiff being constructed, located, or prepared; the final verification confirms the prepared_item check is false.",
+          "evidence_ids": [
+            "efecfa8a26634365b1693cdc00b7a264:3154"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "bc1bc630fc094d27b279eb0500c80a94",
+      "objective": "Explore the pirate island and prepare a seaworthy escape skiff in the launch slip at the far quay.",
+      "recorded_at": "2026-12-15T07:02:55.252922+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "bc1bc630fc094d27b279eb0500c80a94:3208"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "bc1bc630fc094d27b279eb0500c80a94:3208"
+          ]
+        },
+        {
+          "reason": "The objective requires preparing a seaworthy escape skiff in the launch slip at the far quay, but no action related to constructing, repairing, or accessing a skiff is recorded in the story or final verification. The final observation confirms no prepared item and no serving of food on the target plate, indicating the escape skiff was never prepared or attempted.",
+          "evidence_ids": [
+            "bc1bc630fc094d27b279eb0500c80a94:3208"
+          ]
+        },
+        {
+          "reason": "The final verification explicitly states that the prepared_item check is false, which directly violates the objective of preparing a seaworthy escape skiff.",
+          "evidence_ids": [
+            "bc1bc630fc094d27b279eb0500c80a94:3208"
+          ]
+        }
+      ]
+    }
+  ]
 }

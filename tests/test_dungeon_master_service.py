@@ -1,5 +1,11 @@
 import json
+import os
+import socket
+import subprocess
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import httpx
@@ -84,6 +90,33 @@ async def test_dm_client_checks_response_identity_and_never_uses_shared_proxy(mo
 
 
 @pytest.mark.asyncio
+async def test_dm_client_repairs_a_fail_that_contradicts_achieved_world_verification(monkeypatch):
+    client = DungeonMasterClient(ExternalAgentConfig(
+        service_url="http://127.0.0.1:9104", llm=ProxyConfig(model="dm")))
+    fail = StoryReview(verdict="fail", findings=[
+        Finding(reason="The match was not completed.", evidence_ids=["final"])])
+    passed = StoryReview(verdict="pass", findings=[
+        Finding(reason="The final verification completed five rounds.", evidence_ids=["final"])])
+    requests = AsyncMock(side_effect=[
+        SimpleNamespace(result=fail.model_dump(mode="json"), metadata={}),
+        SimpleNamespace(result=passed.model_dump(mode="json"), metadata={}),
+    ])
+    monkeypatch.setattr(client, "_request", requests)
+    messages = [{"role": "user", "content": json.dumps({
+        "final_verification": {
+            "event_id": "final", "result": {"status": "achieved", "evidence": {"complete": True}},
+        },
+    })}]
+
+    review, metadata = await client.assess(messages, "assessment:repair", 5, ["final"])
+
+    assert review.verdict == "pass"
+    assert metadata["model_calls"] == 2
+    assert requests.await_count == 2
+    assert "contradicts authoritative" in requests.await_args_list[1].args[1][-1]["content"]
+
+
+@pytest.mark.asyncio
 async def test_managed_dm_does_not_launch_a_remote_service(tmp_path):
     manager = ManagedDungeonMaster(tmp_path)
     config = DungeonMasterConfig(agent=ExternalAgentConfig(
@@ -92,6 +125,118 @@ async def test_managed_dm_does_not_launch_a_remote_service(tmp_path):
     with pytest.raises(ValueError, match="loopback"):
         await manager.start(config)
     assert manager.process is None
+
+
+@pytest.mark.asyncio
+async def test_managed_dm_starts_without_a_console_and_closes_its_log(tmp_path, monkeypatch):
+    manager = ManagedDungeonMaster(tmp_path)
+    manager.inference.start = AsyncMock(return_value="http://127.0.0.1:9204/v1")
+    manager.inference.stop_all = AsyncMock()
+    monkeypatch.setattr(DungeonMasterClient, "health", AsyncMock(return_value={"status": "ready"}))
+    calls = []
+
+    class Process:
+        running = True
+
+        def poll(self):
+            return None if self.running else 0
+
+        def terminate(self):
+            self.running = False
+
+        def wait(self):
+            return 0
+
+    monkeypatch.setattr(
+        "npc_sim.dungeon_master_service.subprocess.Popen",
+        lambda *args, **kwargs: calls.append((args, kwargs)) or Process())
+    config = DungeonMasterConfig(agent=ExternalAgentConfig(
+        service_url="http://127.0.0.1:9104",
+        local_inference=LocalInferenceConfig(enabled=True, port_start=9204)))
+
+    await manager.start(config)
+
+    flags = (subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS) if os.name == "nt" else 0
+    assert calls[0][1]["creationflags"] == flags
+    log = manager.log
+    assert log is not None and not log.closed
+    await manager.stop()
+    assert log.closed
+    manager.inference.stop_all.assert_awaited_once()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Verifies Windows process cleanup")
+@pytest.mark.asyncio
+async def test_real_managed_dm_stops_its_service_process(monkeypatch):
+    class ModelHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            payload = b'{"data":[{"id":"test-dm"}]}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, *_args):
+            pass
+
+    model = ThreadingHTTPServer(("127.0.0.1", 0), ModelHandler)
+    thread = Thread(target=model.serve_forever, daemon=True)
+    thread.start()
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    manager = ManagedDungeonMaster(ROOT)
+    manager.inference.start = AsyncMock(return_value=f"http://127.0.0.1:{model.server_port}/v1")
+    manager.inference.stop_all = AsyncMock()
+    config = DungeonMasterConfig(agent=ExternalAgentConfig(
+        service_url=f"http://127.0.0.1:{port}", llm=ProxyConfig(model="test-dm"),
+        local_inference=LocalInferenceConfig(enabled=True, port_start=model.server_port, model_alias="test-dm")))
+    child_pids = []
+    try:
+        await manager.start(config)
+        parent_pid = manager.process.pid
+        query = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+             f"Get-CimInstance Win32_Process -Filter 'ParentProcessId={parent_pid}' | "
+             "Select-Object -ExpandProperty ProcessId"],
+            capture_output=True, text=True, timeout=15, check=True)
+        child_pids = [int(value) for value in query.stdout.split()]
+        check_console = """
+import ctypes, sys
+k = ctypes.WinDLL('kernel32', use_last_error=True)
+k.FreeConsole()
+if not k.AttachConsole(int(sys.argv[1])):
+    if ctypes.get_last_error() != 6:
+        raise ctypes.WinError(ctypes.get_last_error())
+    print(0)
+else:
+    k.GetConsoleWindow.restype = ctypes.c_void_p
+    ctypes.windll.user32.IsWindowVisible.argtypes = [ctypes.c_void_p]
+    print(ctypes.windll.user32.IsWindowVisible(k.GetConsoleWindow()))
+    k.FreeConsole()
+"""
+        for pid in [parent_pid, *child_pids]:
+            result = subprocess.run(
+                [os.sys.executable, "-c", check_console, str(pid)],
+                capture_output=True, text=True, timeout=10)
+            assert result.returncode == 0, result.stderr
+            assert result.stdout.strip() == "0"
+        await manager.stop()
+        with pytest.raises(httpx.ConnectError):
+            httpx.get(f"http://127.0.0.1:{port}/health", trust_env=False)
+    finally:
+        await manager.stop()
+        for pid in child_pids:
+            subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                 f"$p=Get-CimInstance Win32_Process -Filter 'ProcessId={pid}'; "
+                 f"if ($p -and $p.CommandLine -match 'npc_sim.dungeon_master_service' "
+                 f"-and $p.CommandLine -match '--port {port}') {{ Stop-Process -Id {pid} }}"],
+                capture_output=True, text=True, timeout=15)
+        model.shutdown()
+        model.server_close()
+        thread.join(timeout=5)
 
 
 @pytest.mark.asyncio

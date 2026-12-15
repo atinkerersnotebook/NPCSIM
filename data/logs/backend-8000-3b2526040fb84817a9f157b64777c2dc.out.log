@@ -1,0 +1,8 @@
+INFO:     127.0.0.1:57763 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50627 - "GET /api/stream?compact=true&run_id=fbb66e76c7fc46c68765ca3afc1c9c09&after=1331 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:56365 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64577 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64582 - "GET /api/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64583 - "POST /api/agent-services/sync HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55446 - "POST /api/control/resume HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:62183 - "GET /api/town-supply/playback HTTP/1.1" 200 OK

@@ -1,0 +1,1097 @@
+INFO:     Started server process [27136]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+Processing request of type ListToolsRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Completion assessment failed
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4700, in assess_completion
+    review, metadata = await self._instrument_model_request(operation, "completion_assessment", request_id)
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 179, in assess
+    result = await self._request("assessment", messages, request_id, timeout, evidence_ids=evidence_ids)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+Processing request of type ListToolsRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1993, in _call_proxy
+    return await self._instrument_model_request(request, purpose, request_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1838, in cycle
+    await self._cycle()
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2356, in _cycle
+    await self.review_team_progress()
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4468, in review_team_progress
+    review, metadata = await self._call_proxy(
+                       ^^^^^^^^^^^^^^^^^^^^^^^
+        operation, "dungeon_master", purpose="dm_review" if not attempt else "dm_review_repair",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        request_id=request_id)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2000, in _call_proxy
+    raise LLMUnavailable(self.safe_error(error), phase) from error
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1993, in _call_proxy
+    return await self._instrument_model_request(request, purpose, request_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1801, in cycle
+    await self.review_team_progress(force=True)
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4468, in review_team_progress
+    review, metadata = await self._call_proxy(
+                       ^^^^^^^^^^^^^^^^^^^^^^^
+        operation, "dungeon_master", purpose="dm_review" if not attempt else "dm_review_repair",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        request_id=request_id)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2000, in _call_proxy
+    raise LLMUnavailable(self.safe_error(error), phase) from error
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1993, in _call_proxy
+    return await self._instrument_model_request(request, purpose, request_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1801, in cycle
+    await self.review_team_progress(force=True)
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4468, in review_team_progress
+    review, metadata = await self._call_proxy(
+                       ^^^^^^^^^^^^^^^^^^^^^^^
+        operation, "dungeon_master", purpose="dm_review" if not attempt else "dm_review_repair",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        request_id=request_id)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2000, in _call_proxy
+    raise LLMUnavailable(self.safe_error(error), phase) from error
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1993, in _call_proxy
+    return await self._instrument_model_request(request, purpose, request_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1801, in cycle
+    await self.review_team_progress(force=True)
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4468, in review_team_progress
+    review, metadata = await self._call_proxy(
+                       ^^^^^^^^^^^^^^^^^^^^^^^
+        operation, "dungeon_master", purpose="dm_review" if not attempt else "dm_review_repair",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        request_id=request_id)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2000, in _call_proxy
+    raise LLMUnavailable(self.safe_error(error), phase) from error
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1993, in _call_proxy
+    return await self._instrument_model_request(request, purpose, request_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1801, in cycle
+    await self.review_team_progress(force=True)
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4468, in review_team_progress
+    review, metadata = await self._call_proxy(
+                       ^^^^^^^^^^^^^^^^^^^^^^^
+        operation, "dungeon_master", purpose="dm_review" if not attempt else "dm_review_repair",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        request_id=request_id)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2000, in _call_proxy
+    raise LLMUnavailable(self.safe_error(error), phase) from error
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1993, in _call_proxy
+    return await self._instrument_model_request(request, purpose, request_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1801, in cycle
+    await self.review_team_progress(force=True)
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4468, in review_team_progress
+    review, metadata = await self._call_proxy(
+                       ^^^^^^^^^^^^^^^^^^^^^^^
+        operation, "dungeon_master", purpose="dm_review" if not attempt else "dm_review_repair",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        request_id=request_id)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2000, in _call_proxy
+    raise LLMUnavailable(self.safe_error(error), phase) from error
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1993, in _call_proxy
+    return await self._instrument_model_request(request, purpose, request_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1801, in cycle
+    await self.review_team_progress(force=True)
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4468, in review_team_progress
+    review, metadata = await self._call_proxy(
+                       ^^^^^^^^^^^^^^^^^^^^^^^
+        operation, "dungeon_master", purpose="dm_review" if not attempt else "dm_review_repair",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        request_id=request_id)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2000, in _call_proxy
+    raise LLMUnavailable(self.safe_error(error), phase) from error
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1993, in _call_proxy
+    return await self._instrument_model_request(request, purpose, request_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1801, in cycle
+    await self.review_team_progress(force=True)
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4468, in review_team_progress
+    review, metadata = await self._call_proxy(
+                       ^^^^^^^^^^^^^^^^^^^^^^^
+        operation, "dungeon_master", purpose="dm_review" if not attempt else "dm_review_repair",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        request_id=request_id)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2000, in _call_proxy
+    raise LLMUnavailable(self.safe_error(error), phase) from error
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1993, in _call_proxy
+    return await self._instrument_model_request(request, purpose, request_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1801, in cycle
+    await self.review_team_progress(force=True)
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4468, in review_team_progress
+    review, metadata = await self._call_proxy(
+                       ^^^^^^^^^^^^^^^^^^^^^^^
+        operation, "dungeon_master", purpose="dm_review" if not attempt else "dm_review_repair",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        request_id=request_id)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2000, in _call_proxy
+    raise LLMUnavailable(self.safe_error(error), phase) from error
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1993, in _call_proxy
+    return await self._instrument_model_request(request, purpose, request_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1801, in cycle
+    await self.review_team_progress(force=True)
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4468, in review_team_progress
+    review, metadata = await self._call_proxy(
+                       ^^^^^^^^^^^^^^^^^^^^^^^
+        operation, "dungeon_master", purpose="dm_review" if not attempt else "dm_review_repair",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        request_id=request_id)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2000, in _call_proxy
+    raise LLMUnavailable(self.safe_error(error), phase) from error
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1993, in _call_proxy
+    return await self._instrument_model_request(request, purpose, request_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1801, in cycle
+    await self.review_team_progress(force=True)
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4468, in review_team_progress
+    review, metadata = await self._call_proxy(
+                       ^^^^^^^^^^^^^^^^^^^^^^^
+        operation, "dungeon_master", purpose="dm_review" if not attempt else "dm_review_repair",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        request_id=request_id)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2000, in _call_proxy
+    raise LLMUnavailable(self.safe_error(error), phase) from error
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1993, in _call_proxy
+    return await self._instrument_model_request(request, purpose, request_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1801, in cycle
+    await self.review_team_progress(force=True)
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4468, in review_team_progress
+    review, metadata = await self._call_proxy(
+                       ^^^^^^^^^^^^^^^^^^^^^^^
+        operation, "dungeon_master", purpose="dm_review" if not attempt else "dm_review_repair",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        request_id=request_id)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2000, in _call_proxy
+    raise LLMUnavailable(self.safe_error(error), phase) from error
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1993, in _call_proxy
+    return await self._instrument_model_request(request, purpose, request_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1801, in cycle
+    await self.review_team_progress(force=True)
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4468, in review_team_progress
+    review, metadata = await self._call_proxy(
+                       ^^^^^^^^^^^^^^^^^^^^^^^
+        operation, "dungeon_master", purpose="dm_review" if not attempt else "dm_review_repair",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        request_id=request_id)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2000, in _call_proxy
+    raise LLMUnavailable(self.safe_error(error), phase) from error
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1993, in _call_proxy
+    return await self._instrument_model_request(request, purpose, request_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1801, in cycle
+    await self.review_team_progress(force=True)
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4468, in review_team_progress
+    review, metadata = await self._call_proxy(
+                       ^^^^^^^^^^^^^^^^^^^^^^^
+        operation, "dungeon_master", purpose="dm_review" if not attempt else "dm_review_repair",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        request_id=request_id)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2000, in _call_proxy
+    raise LLMUnavailable(self.safe_error(error), phase) from error
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1993, in _call_proxy
+    return await self._instrument_model_request(request, purpose, request_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1801, in cycle
+    await self.review_team_progress(force=True)
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4468, in review_team_progress
+    review, metadata = await self._call_proxy(
+                       ^^^^^^^^^^^^^^^^^^^^^^^
+        operation, "dungeon_master", purpose="dm_review" if not attempt else "dm_review_repair",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        request_id=request_id)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2000, in _call_proxy
+    raise LLMUnavailable(self.safe_error(error), phase) from error
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1993, in _call_proxy
+    return await self._instrument_model_request(request, purpose, request_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1801, in cycle
+    await self.review_team_progress(force=True)
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4468, in review_team_progress
+    review, metadata = await self._call_proxy(
+                       ^^^^^^^^^^^^^^^^^^^^^^^
+        operation, "dungeon_master", purpose="dm_review" if not attempt else "dm_review_repair",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        request_id=request_id)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2000, in _call_proxy
+    raise LLMUnavailable(self.safe_error(error), phase) from error
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1993, in _call_proxy
+    return await self._instrument_model_request(request, purpose, request_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1801, in cycle
+    await self.review_team_progress(force=True)
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4468, in review_team_progress
+    review, metadata = await self._call_proxy(
+                       ^^^^^^^^^^^^^^^^^^^^^^^
+        operation, "dungeon_master", purpose="dm_review" if not attempt else "dm_review_repair",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        request_id=request_id)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2000, in _call_proxy
+    raise LLMUnavailable(self.safe_error(error), phase) from error
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1993, in _call_proxy
+    return await self._instrument_model_request(request, purpose, request_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1801, in cycle
+    await self.review_team_progress(force=True)
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4468, in review_team_progress
+    review, metadata = await self._call_proxy(
+                       ^^^^^^^^^^^^^^^^^^^^^^^
+        operation, "dungeon_master", purpose="dm_review" if not attempt else "dm_review_repair",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        request_id=request_id)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2000, in _call_proxy
+    raise LLMUnavailable(self.safe_error(error), phase) from error
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.

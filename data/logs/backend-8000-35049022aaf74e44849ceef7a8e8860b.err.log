@@ -1,0 +1,153 @@
+INFO:     Started server process [20796]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+Processing request of type ListToolsRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Pausing adventure: NPC model unavailable: ReadTimeout while contacting the NPC model
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1838, in cycle
+    await self._cycle()
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2128, in _cycle
+    raise LLMUnavailable(f"NPC model unavailable: {detail}", "decision")
+npc_sim.controller.LLMUnavailable: NPC model unavailable: ReadTimeout while contacting the NPC model
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Pausing adventure: NPC model unavailable: ReadTimeout while contacting the NPC model
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1838, in cycle
+    await self._cycle()
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2128, in _cycle
+    raise LLMUnavailable(f"NPC model unavailable: {detail}", "decision")
+npc_sim.controller.LLMUnavailable: NPC model unavailable: ReadTimeout while contacting the NPC model
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Pausing adventure: NPC model unavailable: ReadTimeout while contacting the NPC model
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1838, in cycle
+    await self._cycle()
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2128, in _cycle
+    raise LLMUnavailable(f"NPC model unavailable: {detail}", "decision")
+npc_sim.controller.LLMUnavailable: NPC model unavailable: ReadTimeout while contacting the NPC model
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest

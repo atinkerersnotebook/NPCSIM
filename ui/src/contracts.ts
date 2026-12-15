@@ -72,6 +72,9 @@ export const dungeonMasterConfigSchema = z.strictObject({
   schema_version: z.literal("1.0"), enabled: z.boolean(), name: z.string().min(1),
   agent: externalAgentSchema.nullable().default(null),
   identity: z.string(), personality: z.string(),
+  review_cadence: z.enum(["rounds", "events"]).default("rounds"),
+  review_interval_rounds: z.number().int().min(1).max(100).default(1),
+  highlight_current_evidence: z.boolean().default(false),
   capabilities: z.array(z.enum(["observe_team", "adjudicate_actions", "review_progress", "declare_defeat", "configure_village"])),
   operating_rules: z.array(z.string()).min(1), constraints: z.array(z.string()).min(1)
 }).refine(value => !value.capabilities.includes("review_progress") || value.capabilities.includes("observe_team"),
@@ -542,6 +545,7 @@ export const observationSchema = z.object({
     id: z.string(), description: z.string(), target: z.string(), capability: z.string(),
     completed_by: z.string().nullable(), reason: z.string().nullable()
   })).optional(),
+  scenario_milestones: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
   messages: z.array(z.object({ actor_id: z.string(), text: z.string() })).optional(),
   opening: z.boolean().optional(),
   discovered_goal: z.object({ objective: z.string().min(1), type: z.string().min(1), source_id: z.string().min(1) }).optional(),
@@ -564,9 +568,7 @@ export const observationSchema = z.object({
     target_requirements: z.record(z.string(), z.string().nullable()).optional()
   }).passthrough())
 });
-export const configSchema = z.object({
-  schema_version: z.literal("1.0"),
-  proxy: z.object({
+const proxyConfigSchema = z.object({
     base_url: z.string(), model: z.string().nullable(), token_environment: z.string().nullable(),
     text_generation_model: z.string().nullable().default(null),
     decision_model: z.string().nullable().default(null),
@@ -600,7 +602,18 @@ export const configSchema = z.object({
     message_perception_delta: z.boolean().default(false),
     action_context_mode: z.enum(["structured", "both", "narrative"]).default("structured"),
     use_memory_tiers: z.boolean().default(false)
-  }),
+});
+export const configSchema = z.object({
+  schema_version: z.literal("1.0"),
+  proxy: proxyConfigSchema,
+  stall_planner: z.object({
+    llm: proxyConfigSchema,
+    scenario_ids: z.array(z.string()).default([]),
+    stall_window: z.number().int().min(2).max(12).default(3),
+    max_calls: z.number().int().min(1).max(60).default(6),
+    max_tokens: z.number().int().min(256).max(8192).default(2048),
+    continue_after_progress: z.boolean().default(true)
+  }).nullable().default(null),
   world: z.object({
     transport: z.enum(["stdio", "streamable_http"]), scenario: z.string(),
     command: z.string().nullable(), args: z.array(z.string()), url: z.string().nullable()
@@ -735,6 +748,39 @@ export const scenariosSchema = z.object({ scenarios: z.array(z.object({
 })) });
 export const historySchema = z.object({ runs: z.array(runSchema) });
 export const historyDetailSchema = z.object({ run: runSchema, events: z.array(eventSchema) });
+const benchmarkAttemptSchema = z.object({
+  run_id: z.string(), scenario_id: z.string(), status: z.string(),
+  outcome: z.enum(["pass", "fail", "incomplete", "review", "unknown"]),
+  actions: z.number().nonnegative(), model_calls: z.number().nonnegative(),
+  general_llm_calls: z.number().nonnegative().default(0),
+  general_llm_avg_seconds: z.number().nonnegative().nullable().default(null),
+  reasoning_llm_calls: z.number().nonnegative().default(0),
+  reasoning_llm_avg_seconds: z.number().nonnegative().nullable().default(null),
+  elapsed_seconds: z.number().nonnegative(), created_at: z.string().nullable().optional(),
+  verdict: z.string().nullable().optional(), verification_status: z.string().nullable().optional(),
+  successful: z.boolean().nullable().optional(), reason: z.string(), source: z.string()
+});
+export const benchmarkOverviewSchema = z.object({
+  scenarios: z.array(z.object({
+    number: z.number().int().positive(), scenario_id: z.string(), grade: z.string(),
+    gate: z.string(), description: z.string(), builds_on: z.array(z.number()), attempt_count: z.number().nonnegative(),
+    stats: z.object({
+      npcs: z.number().nonnegative(), playable: z.number().nonnegative(),
+      locations: z.number().nonnegative(), items: z.number().nonnegative(),
+      doors: z.number().nonnegative(), containers: z.number().nonnegative(),
+      recipes: z.number().nonnegative(), entities: z.number().nonnegative()
+    }),
+    status: z.enum(["pass", "fail", "incomplete", "review", "unknown", "not_run"]),
+    latest: benchmarkAttemptSchema.nullable()
+  })),
+  warnings: z.array(z.string()),
+  kpis: z.object({
+    total: z.number().nonnegative(), passed: z.number().nonnegative(),
+    failed: z.number().nonnegative(), incomplete: z.number().nonnegative(),
+    not_run: z.number().nonnegative()
+  })
+});
+export type BenchmarkOverview = z.infer<typeof benchmarkOverviewSchema>;
 export const episodeSaveRequestSchema = z.strictObject({
   run_id: z.string().regex(/^[0-9a-f]{32}$/), name: z.string().trim().min(1).max(120)
 });

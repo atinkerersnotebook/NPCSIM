@@ -1,0 +1,8 @@
+INFO:     127.0.0.1:53672 - "GET /api/stream?compact=true&run_id=5dea37112f2444a7af849ef09d30b5d6&after=62 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57186 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60914 - "GET /?view=benchmarks HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57187 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60914 - "GET /api/benchmarks/overview HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57186 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53623 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57197 - "GET /api/benchmarks/overview HTTP/1.1" 200 OK

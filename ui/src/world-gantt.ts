@@ -234,7 +234,8 @@ function linkColour(id: string): string {
 
 function actionLabel(action: string, args: Record<string, unknown>, state: State, actor: string): string {
   const labels: Record<string, string> = {
-    go: "Walk", look: "Look", read: "Read", take: "Pick up", drop: "Put down", say: "Talk",
+    go: "Walk", look: "Look", read: "Read", search: "Search",
+    take: "Pick up", drop: "Put down", say: "Talk",
     village_eat: "Eat",
     village_work: "Work", village_wait: "Wait", village_sleep: "Sleep",
     village_fit_wagon: "Fit wagon parts", village_start_route: "Start wagon route",
@@ -252,8 +253,58 @@ function actionLabel(action: string, args: Record<string, unknown>, state: State
     return jobs[state.world?.village?.roster[actor]?.occupation ?? ""] ?? label;
   }
 
-  const target = typeof args.target === "string" ? state.world?.entities[args.target]?.name : undefined;
-  return target && ["go", "look", "read", "take", "drop"].includes(action) ? `${label}: ${target}` : label;
+  const targetId = typeof args.target === "string" ? args.target : undefined;
+  const target = targetId ? state.world?.entities[targetId]?.name ?? targetId.replaceAll("-", " ") : undefined;
+  if (action === "go") return target ? `${label} via ${target}` : label;
+  if (target) return `${label}: ${target}`;
+  const destinationId = typeof args.destination === "string" ? args.destination : undefined;
+  const destination = destinationId
+    ? state.world?.entities[destinationId]?.name ?? destinationId.replaceAll("-", " ")
+    : undefined;
+  return destination ? `${label}: ${destination}` : label;
+}
+
+function milestoneProgressMarkup(state: State, events: readonly RunEvent[]): string {
+  const milestones = state.observation?.scenario_milestones ?? [];
+  if (!milestones.length) return "";
+  const requests = new Map<string, string>();
+  for (const event of events) {
+    if (event.kind === "action_request") {
+      const request = requestSchema.safeParse(event.payload);
+      if (request.success) requests.set(request.data.request_id, request.data.action_id);
+    }
+  }
+  const completed = new Set<string>();
+  for (const event of events) {
+    if (event.kind !== "action_result") continue;
+    const result = resultSchema.safeParse(event.payload);
+    if (result.success && result.data.outcome === "APPLIED") {
+      const action = requests.get(result.data.request_id);
+      if (action) completed.add(action);
+    }
+  }
+  const current = milestones.find(item => !completed.has(item.id))?.id;
+  return `<div class="timeline-milestone-progress" aria-label="Scenario milestone progress">
+    ${milestones.map((item, index) => `<div class="timeline-milestone-progress-item ${completed.has(item.id)
+      ? "complete" : item.id === current ? "current" : "upcoming"}">
+      <span class="timeline-milestone-dot" aria-hidden="true">${completed.has(item.id) ? "✓" : index + 1}</span>
+      <span>${escape(item.label)}</span>
+    </div>`).join("")}
+  </div>`;
+}
+
+function persistedWalkingPlan(value: unknown): {
+  origin: string; destination: string; locations: string[]; doors: string[];
+} | null {
+  if (!value || typeof value !== "object") return null;
+  const plan = value as Record<string, unknown>;
+  if (typeof plan.origin !== "string" || typeof plan.destination !== "string"
+      || !Array.isArray(plan.locations) || !plan.locations.every(item => typeof item === "string")
+      || !Array.isArray(plan.doors) || !plan.doors.every(item => typeof item === "string")) return null;
+  return {
+    origin: plan.origin, destination: plan.destination,
+    locations: plan.locations as string[], doors: plan.doors as string[],
+  };
 }
 
 export function recordedActionRequest(title: string, details: string): string {
@@ -462,10 +513,13 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
     if (objective) currentObjectives.set(actorId, objective);
   }
   const heardMessages = new Map<string, Set<string>>();
-  const walkingPlans = new Map<string, { destination: string; purpose: string }>();
+  const walkingPlans = new Map<string, {
+    destination: string; purpose: string; origin?: string; locations?: string[]; doors?: string[];
+  }>();
   const milestones: Milestone[] = [];
   const routeChanges: { at: number; actor: string; active: boolean }[] = [];
   const links: GanttLink[] = [];
+  let lastReviewSignature = "";
   const recordObservation = (raw: z.infer<typeof observedSchema>, order: number) => {
     const at = turns ? now : timeOf(raw);
     const row = byId.get(raw.self.actor_id);
@@ -511,11 +565,23 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
       const at = event.village_minute ?? round - 1;
       const detail = review.findings.map(finding => finding.reason).join(" ");
       const start = turns ? Math.max(0, round - 1) : Math.floor(at / 5) * 5;
+      const signature = JSON.stringify({
+        verdict: review.verdict,
+        findings: review.findings.map(finding => ({
+          reason: finding.reason, evidence_ids: finding.evidence_ids ?? []
+        })),
+      });
+      const unchanged = signature === lastReviewSignature;
+      lastReviewSignature = signature;
       roundReview.spans = roundReview.spans.filter(span => span.start !== start);
       roundReview.spans.push({
         start, end: turns ? round : start + 5, location: "", kind: "event",
-        label: `Round ${round} / DM ${review.verdict}`,
-        detail, status: review.verdict,
+        label: unchanged
+          ? `Round ${round} / No material DM change`
+          : `Round ${round} / DM ${review.verdict}`,
+        detail: unchanged
+          ? `No material supervisor change. Latest assessment: ${review.verdict}. ${detail}`
+          : detail, status: review.verdict,
         dmVerdict: review.verdict,
         dmFindings: review.findings.map(finding => ({
           reason: finding.reason, evidence_ids: finding.evidence_ids ?? []
@@ -654,7 +720,11 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
           ? projects.find(project => project.id === args.project) : undefined;
       if (action === "village_plan_walk" && result.outcome === "APPLIED"
         && typeof args.destination === "string" && typeof args.purpose === "string") {
-        walkingPlans.set(event.actor_id, { destination: args.destination, purpose: args.purpose });
+        const persisted = persistedWalkingPlan(result.observation.village?.personal?.walking_plan);
+        walkingPlans.set(event.actor_id, {
+          destination: args.destination, purpose: args.purpose,
+          ...(persisted ? persisted : {}),
+        });
       }
       const walkingPlan = action === "go" && result.outcome === "APPLIED"
         ? walkingPlans.get(event.actor_id) : undefined;
@@ -704,21 +774,45 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
           && item.cycle === event.cycle)?.id ?? "") : undefined;
       const adjudicationDiagnostics = adjudicationContext
         ? decisionDiagnostics(state, adjudicationContext) : undefined;
+      const movementDestination = action === "go" && result.outcome === "APPLIED"
+        ? result.observation.self.location_id : undefined;
+      const movementRoute = action === "go" && typeof args.target === "string"
+        ? state.world?.entities[args.target]?.name ?? args.target.replaceAll("-", " ") : undefined;
+      const locationName = (id: string) => state.world?.entities[id]?.name ?? id.replaceAll("-", " ");
+      const plannedWalkDetail = planForTile
+        ? `${planForTile.origin
+          ? `Planned walk from ${locationName(planForTile.origin)} to ${locationName(planForTile.destination)}.`
+          : `Planned walk to ${locationName(planForTile.destination)}.`}`
+          + `${planForTile.locations?.length
+            ? ` Full route: ${[planForTile.origin ?? prior?.location, ...planForTile.locations]
+              .filter((id): id is string => Boolean(id)).map(locationName).join(" → ")}.` : ""}`
+          + `${planForTile.doors?.length
+            ? ` Routes taken: ${planForTile.doors.map(locationName).join(" → ")}.` : ""}`
+          + ` Purpose: ${planForTile.purpose}${/[.!?]$/.test(planForTile.purpose) ? "" : "."}`
+          + ` ${villageClockText(result.explanation)}`
+        : undefined;
+      const movementDetail = movementDestination
+        ? `${plannedWalkDetail ? `${plannedWalkDetail} ` : ""}Current leg: ${prior?.location
+          ? `${locationName(prior.location)} → ${locationName(movementDestination)}`
+          : locationName(movementDestination)}${movementRoute ? ` via ${movementRoute}` : ""}.`
+          + ` ${villageClockText(result.explanation)}`
+        : undefined;
       if (kind !== "sleep") row.spans.push({
         start, end: Math.max(start, Math.min(now, end)), location: result.observation.self.location_id,
         label: waitLabel ? waitLabel
           : action === "say" && recipientName(args, state, cast) ? `${speakerName(row)} → ${recipientName(args, state, cast)}`
           : research ? `Research: ${research.title}`
           : walkingPlan ? `Walk to ${state.world?.entities[walkingPlan.destination]?.name ?? walkingPlan.destination}`
+          : movementDestination ? `Walk to ${state.world?.entities[movementDestination]?.name
+            ?? movementDestination.replaceAll("-", " ")}${movementRoute ? ` via ${movementRoute}` : ""}`
           : actionLabel(action, args, state, event.actor_id),
         detail: waitReason ? `Reason: ${waitReason}`
           : diaryNote ? `${diaryNote}\n${villageClockText(result.explanation)}`
           : readNote ? readNote
           : research ? `${researchDetail(research)} ${villageClockText(result.explanation)}`
           : villagePlan ? dailyPlanDetail(villagePlan)
-          : planForTile
-          ? `Purpose: ${planForTile.purpose}${/[.!?]$/.test(planForTile.purpose) ? "" : "."} ${villageClockText(result.explanation)}`
-          : recordedDetail, status: result.outcome, kind,
+          : movementDetail ?? plannedWalkDetail ?? recordedDetail,
+        status: result.outcome, kind,
         activity: action === "village_daily_plan" ? "planning"
           : action === "village_write_diary" ? "diary"
           : action === "village_eat" ? "meals"
@@ -1145,6 +1239,7 @@ export function worldGanttMarkup(state: State, events: readonly RunEvent[], agen
     }
     const turns = [...cells.keys()].sort((a, b) => a - b);
     return `<section class="world-gantt timeline-grid" aria-label="Recorded agent activity timeline">
+      ${milestoneProgressMarkup(state, events)}
       <div class="gantt-heading"><div><span class="eyebrow">RECORDED ACTIVITY</span><h2>World timeline grid</h2></div>
         <div class="gantt-tools"><p>${escape(format(chart.start))} - ${escape(format(chart.now))} / ${escape(state.run?.status ?? "")}</p>
           ${orientationButton("horizontal", "Timeline across")}</div></div>
@@ -1188,6 +1283,7 @@ export function worldGanttMarkup(state: State, events: readonly RunEvent[], agen
     const milestones = activity === "all" || activity === "milestones" ? chart.milestones
       .filter(mark => mark.at >= cutoff) : [];
     return `<section class="world-gantt timeline-vertical" aria-label="Recorded agent activity timeline">
+      ${milestoneProgressMarkup(state, events)}
       <div class="gantt-heading"><div><span class="eyebrow">RECORDED ACTIVITY</span><h2>World timeline</h2></div>
         <div class="gantt-tools"><p>${escape(format(chart.start))} - ${escape(format(chart.now))} / ${escape(state.run?.status ?? "")}</p>
           ${orientationButton("grid", "Timeline grid")}
@@ -1440,6 +1536,7 @@ export function worldGanttMarkup(state: State, events: readonly RunEvent[], agen
     <line x1="${x(at)}" x2="${x(at)}" y1="8" y2="${height - 20}"/>
     <text x="${x(at)}" y="${13 + index % 3 * 13}" text-anchor="middle">${escape(marks.length > 1 ? `${marks.length} events` : marks[0].label)}</text></g>`).join("");
   return `<section class="world-gantt" aria-label="Recorded agent activity timeline">
+    ${milestoneProgressMarkup(state, events)}
     <div class="gantt-heading"><div><span class="eyebrow">RECORDED ACTIVITY</span><h2>World timeline</h2></div>
       <div class="gantt-tools"><p>${escape(format(chart.start))} - ${escape(format(chart.now))} / ${escape(state.run?.status ?? "")}</p>
         <div class="gantt-zoom" role="group" aria-label="Timeline timescale">

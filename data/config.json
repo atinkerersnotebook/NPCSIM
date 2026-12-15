@@ -124,5 +124,6 @@
     "model_alias": "llama4:8b",
     "port_start": 9201,
     "startup_timeout_seconds": 300.0
-  }
+  },
+  "stall_planner": null
 }

@@ -34,14 +34,15 @@ export function simulationClock(snapshot: {
   return seconds === undefined ? null : { time: clockTime(seconds), description: "Simulated elapsed time" };
 }
 
-export type ViewMode = "player" | "play" | "admin" | "world" | "supply";
-export type DashboardTab = "live" | "cast" | "story" | "technical" | "village-policy" | "settings";
+export type ViewMode = "player" | "play" | "admin" | "world" | "supply" | "benchmarks";
+export type DashboardTab = "live" | "cast" | "story" | "technical" | "npc-agent" | "village-policy" | "settings";
 
 export function dashboardTab(hash: string, admin: boolean, hasEpisode: boolean): DashboardTab {
   const requested = hash.replace(/^#/, "").toLowerCase();
   if (requested === "cast" || requested === "story" ||
     requested === "live" || (!admin && requested === "play") ||
-    (admin && (requested === "technical" || requested === "village-policy" || requested === "settings"))) {
+    (admin && (requested === "technical" || requested === "npc-agent" ||
+      requested === "village-policy" || requested === "settings"))) {
     return requested === "play" ? "live" : requested as DashboardTab;
   }
   return hasEpisode ? "live" : "cast";
@@ -49,7 +50,7 @@ export function dashboardTab(hash: string, admin: boolean, hasEpisode: boolean):
 
 export function viewMode(search: string): ViewMode {
   const view = new URLSearchParams(search).get("view");
-  return view === "admin" || view === "world" || view === "supply" || view === "play" ? view : "player";
+  return view === "admin" || view === "world" || view === "supply" || view === "play" || view === "benchmarks" ? view : "player";
 }
 
 export function isAdminView(search: string): boolean {
@@ -58,8 +59,8 @@ export function isAdminView(search: string): boolean {
 
 export function viewNavigation(current: ViewMode): string {
   return `<nav class="view-navigation" aria-label="View">
-    ${(["player", "play", "world", "supply", "admin"] as const).map(view =>
-      `<a class="button subtle" href="${view === "player" ? "/" : `/?view=${view}`}"${view === current ? ' aria-current="page"' : ""}>${view === "supply" ? "Town supply" : view === "play" ? "Play adventure" : `${view[0].toUpperCase() + view.slice(1)} view`}</a>`).join("")}
+    ${(["player", "play", "world", "supply", "benchmarks", "admin"] as const).map(view =>
+      `<a class="button subtle" href="${view === "player" ? "/" : `/?view=${view}`}"${view === current ? ' aria-current="page"' : ""}>${view === "supply" ? "Town supply" : view === "benchmarks" ? "Benchmarks" : view === "play" ? "Play adventure" : `${view[0].toUpperCase() + view.slice(1)} view`}</a>`).join("")}
   </nav>`;
 }
 

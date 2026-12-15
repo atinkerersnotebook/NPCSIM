@@ -266,6 +266,50 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "aadf0cefb92442c18e651bde0ca1673f",
+      "objective": "Explore the hill house and discover the assignment left for the first visitor.",
+      "recorded_at": "2026-12-12T14:06:16.058467+00:00",
+      "findings": [
+        {
+          "reason": "The assigned task was not discovered by reading its note.",
+          "evidence_ids": [
+            "aadf0cefb92442c18e651bde0ca1673f:664"
+          ]
+        },
+        {
+          "reason": "The assignment has not been discovered by reading its note.",
+          "evidence_ids": [
+            "aadf0cefb92442c18e651bde0ca1673f:664"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "acea517d91bc42c888cc298a89197325",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-12T14:18:06.275044+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "acea517d91bc42c888cc298a89197325:1171"
+          ]
+        },
+        {
+          "reason": "The sun medallion is not found.",
+          "evidence_ids": [
+            "acea517d91bc42c888cc298a89197325:1171"
+          ]
+        },
+        {
+          "reason": "The sun medallion is not returned to the entry hall.",
+          "evidence_ids": [
+            "acea517d91bc42c888cc298a89197325:1171"
+          ]
+        }
+      ]
     }
   ]
 }

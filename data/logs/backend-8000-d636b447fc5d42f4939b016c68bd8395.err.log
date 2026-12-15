@@ -1,0 +1,83 @@
+INFO:     Started server process [8708]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+Processing request of type ListToolsRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+NPC decision/action cycle failed
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 308, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1840, in cycle
+    await self._cycle()
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2034, in _cycle
+    } if dependency_decision is not None else self._objective_planning_brief())
+                                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 3793, in _objective_planning_brief
+    or self._voyage_objective_decision() \
+       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4866, in _voyage_objective_decision
+    max_units = max((
+        scenario.entities[item_id].inventory_units for item_id in inventory
+        if item_id in build_materials | {"spade"}
+    ), default=0)
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4867, in <genexpr>
+    scenario.entities[item_id].inventory_units for item_id in inventory
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^
+KeyError: 'recovered-nails'
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest

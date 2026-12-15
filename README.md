@@ -2,6 +2,14 @@
 
 A local goal-driven NPC laboratory: a Python world and agent controller, real MCP actions, TypeScript player, world-monitor and admin views, and readable JSON persistence.
 
+## Engine scenario testing
+
+Use [ENGINE-TEST-STANDARD.md](ENGINE-TEST-STANDARD.md) as the repository-wide
+standard for engine regression testing. It defines the ordered 18-scenario
+progression, required test gates, pass criteria, and failure classification.
+The bakery, BBQ, and ERP specialist modes remain explicitly deferred from that
+standard.
+
 ## Start
 
 From PowerShell in this directory:
@@ -15,6 +23,16 @@ npm run build
 Set-Location ..
 .\start.ps1
 ```
+
+For a hidden Windows background backend, use `.\start.ps1 -Background`
+instead. It prints the backend PID after starting and checks readiness; use
+`.\stop.ps1 -ProcessId <PID>` to request a graceful shutdown of that
+background instance and its managed services. The launcher retains separate
+backend output and error logs in `data\logs` (or `logs` under `NPCSIM_DATA`).
+Use the same `NPCSIM_DATA` value when stopping. A background launch does not
+replace a server already listening on the requested port. The normal
+`.\start.ps1` remains available for foreground debugging and Ctrl+C shutdown.
+This is a temporary process, not an installed Windows service.
 
 To also serve the built UI and admin API on a trusted LAN, start with your computer's LAN IPv4 address (for example `192.168.1.143`):
 
@@ -1911,16 +1929,41 @@ for selecting citations. Supervisory
 context excludes NPC identity documents, duplicated observations and previous-attempt
 failure feedback; it retains current plans, recent actions and authoritative evidence.
 The UI labels it **INDEPENDENT AGENT / AI + WORLD**. Its process and inference
-process are stopped when the engine shuts down. Review frequency and all existing
-world/evidence/permission checks remain unchanged; an adapter cannot grant skills,
+process are stopped when the engine shuts down. Default review scheduling and all
+existing world/evidence/permission checks remain unchanged; an adapter cannot grant skills,
 mutate world state, or override authoritative completion checks.
 
-After a repeated no-change action, recovery tries advertised local opening,
-reading and searching before backtracking, excluding exhausted interactions and
-observably locked containers. Travel recovery uses the NPC's own visited-location
+Optional DM settings are `review_cadence` (`rounds`, the default, or `events`),
+`review_interval_rounds` (default 1), and `highlight_current_evidence` (default
+false). Event reviews are triggered by a rejected action or three recent actions
+without observed progress; world verification still handles terminal outcomes.
+These settings are experimental, and neither a less frequent review nor evidence
+highlighting has yet been established as equally safe or accurate.
+
+After a repeated no-change action, recovery first considers a current, valid
+objective step, including travel, then advertised local opening, reading and
+searching before backtracking. It excludes exhausted interactions, delivered
+treasures and observably locked containers; non-objective items are not globally
+excluded because they may hide clues. A newly opened accessible frontier is
+preferred to speculative inspection when stronger prerequisites do not apply.
+At a visible delivery site for a revealed treasure-return goal, a personally
+observed route to an unexplored frontier also takes priority over speculative
+local searches. Elsewhere, local searches remain available before older
+frontiers so an unsearched prerequisite is not abandoned.
+Travel recovery uses the NPC's own visited-location
 memory and recent destinations. Prerequisite routing must reduce distance to its
 target rather than send an NPC away from a blocked local route. These engine
 guards also apply to real-LLM decisions; they are not learned LoRA behavior.
+
+For controlled local experiments, `/api/control/start` accepts an optional
+`decision_seed` integer from 0 to 4294967294. The seed is recorded with the
+run and NPC decision events, retained in saves and resets, and sent on each
+NPC decision and repair. Seeded decisions require a local llama.cpp server
+that exposes seed settings through `/props`; an older independent NPC service
+that does not accept the seed must be upgraded before use. This only requests
+the NPC sampling seed; seeded decision responses are bounded to 512 tokens and
+truncated invalid responses require repair. It does not seed the DM or world, and does not guarantee
+bit-for-bit repeatability across servers, model versions, or hardware.
 Local prerequisites are included in planning briefs, and an AI defeat ruling is
 deferred while such an untried, advertised interaction remains available.
 Treasure-return guards apply in real-LLM mode too: collect exposed objectives,
@@ -1929,6 +1972,48 @@ Exploration can backtrack toward unvisited rooms through personally observed
 doors recorded in NPC memory, but it never uses undiscovered scenario routes
 and still checks the current exit's advertised requirements. An observed open
 door with an undisclosed destination is an exploration opportunity, not a dead end.
+
+#### Adventure trace and call accounting
+
+Reconstruct a saved run and summarize outcomes without treating `APPLIED` as proof
+of useful progress:
+
+```powershell
+python -m npc_sim.adventure_trace path\to\report.json --output path\to\trace.json
+```
+
+The trace flags ambiguous or missing joins and records unknown progress when
+observations do not prove it. New runs emit correlated `model_call_started` and
+`model_call_finished` events and `run.model_call_breakdown` by purpose. These count
+controller-level requests: `started = completed + failed` once calls settle.
+Decision and DM repair attempts appear as separate requests; correlated
+`agent_lease_transport` events record NPC-service transport attempts and retries.
+The bundled NPC service can return provider-reported token counts in an optional
+response header without changing the lease body; older services remain compatible
+and report unknown usage. Actual provider-call counts remain unknown. A completed request
+is not necessarily an accepted action or validated ruling. `reported_usage`
+totals include only requests with reported token counts; `usage_reported_requests`
+shows how many contributed. The legacy budget
+counter `run.model_calls` still counts NPC decision and repair attempts plus
+adjudication, action-context and world-context description requests when those
+are enabled. In a settled, fully instrumented new run, it is the sum of those
+five purposes' `started` counts; in-flight calls and older runs require care.
+DM review attempts are counted separately in
+`run.dungeon_master.model_calls`, and completion assessment is separate.
+
+For managed loopback inference, `model_identities` reports the serving alias,
+model filename, quantization and adapter filenames/scales returned by the local
+server. Snapshots are checked on use and changes emit another `model_identity`
+event. These are server-reported identities, not cryptographic verification.
+Private model paths are not included in the identity events.
+
+The local-only `npc_sim.adventure_order_experiment` and
+`npc_sim.adventure_dm_experiment` modules replay recorded prompts without taking
+world actions. They write each result incrementally and record adapter scales;
+do not use a shared inference server while someone else is using it. Their
+results are experiments, not automatic evidence for changing defaults or LoRAs.
+The action-order replay uses a recorded 512-token response limit; truncated
+responses are reported as validation errors.
 
 Every decision includes `memory.goal_progress`: a fresh world-verified checklist
 of completed and pending goal conditions, its verification revision, and completed
@@ -2023,7 +2108,13 @@ proxy pauses the adventure instead; resuming retries the pending supervisor
 review before another NPC acts, without repeating an already committed action.
 Requests use compact short-term context, not repeated full observation histories:
 the supervisor receives every teammate's latest observed state and summaries of
-the latest 40 evidence events, with original citation IDs. Repeated action schemas,
+at most 40 evidence events, with original citation IDs. Oversized reviews remove
+older evidence toward a 32,000-character target while retaining the latest action,
+latest verification and current team state. Citation lists and omission counts
+reflect the retained evidence. Current state is not discarded if it alone exceeds
+the target. The NPC's detailed dependency-change ledger remains in its saved
+memory, but is not duplicated into supervisor requests.
+Repeated action schemas,
 static descriptions, old route descriptions and personal beliefs are omitted from
 supervisor requests; world policies and recent public notices are shared once.
 Long result explanations are explicitly marked when shortened. Missing history
@@ -2120,7 +2211,7 @@ players won. Match history persists with the episode.
 
 - After the loop ends, observe the final world again and rerun its authoritative goal check. Review the resulting first-person story through the **same local LLM proxy**, with concise reasons citing supplied story/final-check evidence.
 - A failed world check always vetoes a story's success claim. A sandwich made but not served on the designated intact plate **fails**. The review cannot invent extra requirements or treat intentions as completed actions.
-- The dashboard's **Completion review** panel and episode archive show the grade and reasons. Completed prose uses the exact story snapshot submitted for review. **Reassess story** or `python -m npc_sim.cli assess` repeats the final check/review without replaying actions.
+- The dashboard's **Completion review** panel and episode archive show the grade, reasons and full story snapshot. Long stories are sampled for review (up to 16 earlier and 64 recent paragraphs, truncated to 400 characters each); only supplied paragraph IDs and the final check may be cited. **Reassess story** or `python -m npc_sim.cli assess` repeats the final check/review without replaying actions.
 - `run.status` retains the execution outcome. `run.successful` is `true` only for a passing assessment, `false` for failure, and `null` when not yet graded or review failed. `completion_analysis` persists the reviewed story, fresh verification, reasons, provenance and review model/call/time metadata.
 - Review/network/malformed-evidence errors are explicitly **NOT GRADED**, never success or fabricated scenario lessons; resolve the issue and reassess.
 - Failure reasons are persisted in `data\scenario-memory\<scenario-id>.json`. Future attempts load the latest 12 failure reports for **that scenario**, labelled as previous experience rather than current-world discoveries. Known tasks load these at the start; undiscovered tasks defer them until the assignment is read, so previous failures cannot spoil the goal. Current observed facts/action schemas still take precedence; no objects are pre-added to discovery memory.
@@ -2137,7 +2228,7 @@ The confirmed proxy API is OpenAI-compatible:
 - Response: `choices[0].message.content` containing the requested JSON decision.
 - No authentication by default. Optional authentication uses the environment-variable name in `proxy.token_environment`; do not store a token in configuration.
 
-The model is selected explicitly if discovery returns multiple models. The first version requests text JSON rather than assuming optional tool-calling/structured-output features. Invalid decisions get one repair attempt and are never dispatched unchecked.
+The model is selected explicitly if discovery returns multiple models. The first version requests text JSON rather than assuming optional tool-calling/structured-output features. Invalid decisions get one repair attempt and are never dispatched unchecked. If repair fails, the controller can use a validated current objective or recovery step instead; it records the rejected choice and replacement as a loop-recovery event. If no valid step exists, the error remains explicit. Blocking needs use their advertised recovery arguments, including bounded nap durations. Exit planning can retrieve a personally observed key for an observed locked door and free carrying capacity rather than oscillating between rooms; it does not disclose an unobserved key.
 
 ## Controls and needs
 
@@ -2535,6 +2626,11 @@ episode and select **Start independent agents** to launch one NPC service and a
 dedicated `llama-server` process per selected independent agent. Each inference
 server binds to loopback on its own port; the initial model API alias is
 `llama4:8b`. These processes are stopped when the NPCSIM backend shuts down.
+On Windows, managed NPC and DM Python services use the virtual environment's
+`pythonw.exe` so their child processes do not open console windows. The
+llama.cpp processes also start without a console. Restart the backend and
+resynchronize NPC services for this to affect existing processes; startup
+fails explicitly if the required `pythonw.exe` is missing.
 Each dedicated server uses a 16,384-token context and one parallel slot
 (`--ctx-size 16384 --parallel 1`) to avoid reserving memory for unused context
 and concurrent requests. This does not change the shared LLM server settings.
@@ -2605,6 +2701,95 @@ current goals, memory and world validation still come from the runtime.
 Stacked adapters must share a compatible base and be evaluated together; combining
 independently trained adapters is not automatically better. Candidate weights
 must not replace the previous adapter merely because training completed.
+
+#### Selective dependency planner (opt-in)
+
+Keep the normal NPC endpoint on its small model and configure a separate
+OpenAI-compatible planning endpoint for difficult adventure stalls:
+
+```json
+{
+  "stall_planner": {
+    "llm": {
+      "base_url": "http://127.0.0.1:9212/v1",
+      "reasoning_model": "qwen3.5-9b",
+      "timeout_seconds": 120
+    },
+    "scenario_ids": ["saltglass-passage", "moonwake-treasures"],
+    "stall_window": 3,
+    "max_calls": 6,
+    "max_tokens": 2048,
+    "continue_after_progress": false
+  }
+}
+```
+
+The planner endpoint must already be running. For local llama.cpp, serve the
+compatible 9B GGUF separately, with reasoning enabled and a bounded thinking
+budget; do not attach the 4B model's LoRAs. The controller does not start,
+stop, or reconfigure this endpoint. `stall_planner: null` (the default)
+disables the feature, and an empty scenario list allows all non-village
+adventures. Deterministic-only and player-controlled runs do not consult it.
+For slower local reasoning models, the proxy timeout supports up to 600
+seconds; the default remains 15 seconds, and the episode's remaining wall
+budget still caps every request. Avoid concurrent heavyweight trials sharing
+the same GPU and DM endpoint when measuring latency or reasoning reliability.
+
+After consecutive non-progress actions, the planner receives only that NPC's
+observations and remembered facts, not hidden world state or the DM's global
+view. It returns at most six dependency steps. The controller executes these
+without another per-action model call, revalidating each against the current
+advertised schema, target requirements, and confirmed no-change history.
+Its response schema constrains the first step to currently available verbs
+and argument values without prematurely restricting future, newly unlocked
+steps. Remembered sightings are not current inventory: observed production
+changes and missing materials are retained so later planning does not assume
+already-used inputs are still obtainable.
+Blocking needs and treasure delivery retain priority. Ordinary decisions
+outside the plan still use the existing NPC model.
+
+Every step records the authoritative result and whether the observed state
+changed. A rejected, no-change, or unavailable step invalidates the plan;
+predicted outcomes are not treated as verified facts. By default, completing
+a plan, including travel, requests a bounded continuation before ordinary
+navigation can undo the milestone. Set `continue_after_progress` to `false`
+as above to hand successful plan completions and crafting results back to the
+routine NPC model instead. The planner still repairs failed plans and is
+called again after a stall. This can reduce expensive planning calls but may
+allow routine decisions to undo a milestone; benchmark it before promotion.
+If a planned action needs an uncarried, personally
+observed item, the controller can follow remembered open routes to collect
+it, then resume the still-pending action. It can put aside items not referenced
+by the pending plan or treasure-delivery requirements when capacity is full.
+Unknown items and routes are never supplied by this recovery.
+Confirmed movement along these shortest observed retrieval routes does not
+consume the aimless-navigation allowance. This also applies to a matching
+planned movement toward a personally observed, still-uncollected item in a
+later take step. Unrelated or unsuccessful movement still uses the existing
+stagnation limits; episode budgets remain in force.
+Crafting interrupts any remaining speculative steps so the next decision
+can check the output's actual location and collection requirements.
+Future actions may become advertised
+after an earlier step; only the current step is authorized for dispatch.
+If an observed passage would immediately undo the previous movement without
+any observed progress, that planned step is rejected for replanning rather
+than blindly retracing it.
+Failed plans and actual step results are retained for the next planner call.
+Only world goal verification
+can establish completion.
+
+Planner calls count toward the episode's model budget and the per-actor
+`max_calls` limit (default 6; configurable from 1 to 60). Long adventures may
+need a larger explicit limit; raising it increases potential inference cost,
+not the model's authority. Invalid future steps retain their failure evidence
+and request replanning immediately. A malformed or invalid new plan permits
+at most one immediate repair, within the same call limit, before returning to
+the ordinary decision policy with a cooldown. Rejection events remain visible.
+Transport failures
+use the existing visible LLM-unavailable pause path; there is no silent
+provider fallback. Plans and call counters persist in episode memory across
+save/resume. Events beginning `dependency_`, plus `model_call_finished` with
+purpose `dependency_planning`, expose planner cost, steps, and outcomes.
 
 #### Experimental local decision LoRA
 

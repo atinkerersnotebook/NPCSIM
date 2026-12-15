@@ -2,10 +2,11 @@ import json
 
 import httpx
 import pytest
+from jsonschema import Draft7Validator, ValidationError as SchemaValidationError
 from pydantic import ValidationError
 
 from npc_sim.models import ProxyConfig
-from npc_sim.prompt_context import authoritative_world_state_summary
+from npc_sim.prompt_context import authoritative_world_state_summary, public_proxy_messages
 from npc_sim.proxy import EmptyModelResponse, Proxy
 
 
@@ -22,6 +23,73 @@ def test_proxy_defaults_to_current_memory_without_historical_tiers():
     assert "known_entities" not in payload["memory"]
     assert "enduring_facts" not in payload["memory"]
     assert proxy.context_diagnostics["memory_tier"] is None
+
+
+@pytest.mark.asyncio
+async def test_dependency_planner_uses_private_observed_memory_and_bounded_structured_response(monkeypatch):
+    seen = []
+
+    def handler(request):
+        body = json.loads(request.content)
+        seen.append(body)
+        assert body["model"] == "planner-9b"
+        assert body["max_tokens"] == 2048
+        assert request.extensions["timeout"]["read"] == 10
+        assert body["response_format"]["json_schema"]["name"] == "npcsim_dependency_plan"
+        schema = body["response_format"]["json_schema"]["schema"]
+        validator = Draft7Validator(schema)
+        validator.check_schema(schema)
+        future = {"action_id": "newly_unlocked_action", "arguments": {"target": "future-output"},
+                  "expected_outcome": "Use the output after discovery."}
+        valid = {"milestone": "Make the tool", "steps": [{
+            "action_id": "lash", "arguments": {"target": "billet"}, "expected_outcome": "Tool made."}]}
+        validator.validate(valid)
+        validator.validate({**valid, "steps": [*valid["steps"], future]})
+        with pytest.raises(SchemaValidationError):
+            validator.validate({**valid, "steps": [future]})
+        with pytest.raises(SchemaValidationError):
+            validator.validate({**valid, "steps": [{
+                **valid["steps"][0], "arguments": {"target": "unseen-billet"}}]})
+        validator.validate({**valid, "steps": [{
+            "action_id": "go", "arguments": {"target": "open-door"}, "expected_outcome": "Cross the door."}]})
+        with pytest.raises(SchemaValidationError):
+            validator.validate({**valid, "steps": [{
+                "action_id": "go", "arguments": {"target": "closed-door"}, "expected_outcome": "Cross the door."}]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({
+            "milestone": "Make the tool", "steps": [{
+                "action_id": "lash", "arguments": {"target": "billet"},
+                "expected_outcome": "The mallet becomes visible.",
+            }],
+        })}}]})
+
+    original = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: original(
+        **kwargs, transport=httpx.MockTransport(handler)))
+    proxy = Proxy(ProxyConfig(reasoning_model="planner-9b", timeout_seconds=300), max_tokens=2048)
+    memory = {"known_entities": {"notebook": {"text": "Lash wood with cord."}},
+              "objective_brief": {"action_id": "search"},
+              "scenario_details": {"public": "A workshop.", "private": "Private test marker."},
+              "unrelated_private_state": {"other_actor": "secret"}}
+    actions = [{"id": "lash", "availability": "available", "arguments_schema": {
+        "type": "object", "properties": {"target": {"type": "string", "enum": ["billet"]}},
+        "required": ["target"], "additionalProperties": False}},
+        {"id": "go", "availability": "available", "target_requirements": {"closed-door": "Open it first."},
+         "arguments_schema": {"type": "object", "properties": {
+             "target": {"type": "string", "enum": ["open-door", "closed-door"]}},
+             "required": ["target"], "additionalProperties": False}}]
+    messages = proxy.dependency_context({"type": "secret", "revealed": False}, {
+        "self": {"actor_id": "npc-001"}, "actions": actions,
+    }, memory)
+    payload = json.loads(messages[1]["content"])
+    assert payload["memory"]["known_entities"]["notebook"]["text"] == "Lash wood with cord."
+    assert "objective_brief" not in payload["memory"]
+    assert "unrelated_private_state" not in payload["memory"]
+    assert "type" not in payload["goal"]
+    assert payload["memory"]["scenario_details"]["private"] == "Private test marker."
+    assert "Private test marker." not in json.dumps(public_proxy_messages(messages))
+    plan, _ = await proxy.dependency_plan("planner-9b", messages, "plan-1", 10, actions=actions)
+    assert plan.steps[0].action_id == "lash"
+    assert len(seen) == 1
 
 
 def test_world_state_summary_omits_decision_schemas_and_large_village_metadata():
@@ -123,6 +191,35 @@ async def test_openai_proxy_contract_and_no_auth(monkeypatch):
     assert all(request.url.host == "127.0.0.1" and request.url.port == 9901 for request in seen)
     assert all("authorization" not in request.headers for request in seen)
     assert seen[-1].headers["x-request-id"] == "run:cycle"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("supports_seed", [True, False])
+async def test_decision_seed_is_sent_only_to_a_supported_local_server(monkeypatch, supports_seed):
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        if request.url.path == "/props":
+            return httpx.Response(200, json={
+                "build_info": "llama.cpp", "default_generation_settings": {"params": {"seed": 4294967295}}
+            } if supports_seed else {})
+        return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps({
+            "action_id": "look", "arguments": {}, "justification": "Observe.",
+            "expected_outcome": "Learn."})}}]})
+
+    original = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: original(
+        **kwargs, transport=httpx.MockTransport(handler)))
+    proxy = Proxy(ProxyConfig())
+    if supports_seed:
+        await proxy.choose("local-model", [{"role": "user", "content": "{}"}], "seeded", 10, seed=42)
+        assert json.loads(seen[-1].content)["seed"] == 42
+        assert json.loads(seen[-1].content)["max_tokens"] == 512
+    else:
+        with pytest.raises(ValueError, match="seed support"):
+            await proxy.choose("local-model", [{"role": "user", "content": "{}"}], "seeded", 10, seed=42)
+        assert [request.url.path for request in seen] == ["/props"]
 
 
 @pytest.mark.asyncio
@@ -316,6 +413,21 @@ def test_long_completion_story_keeps_start_recent_events_and_valid_evidence_ids(
     assert len(supplied["story"]) == 80
     assert supplied["final_verification"] == payload["final_verification"]
     assert len(payload["story"]) == 5103
+
+
+def test_many_short_completion_events_limit_story_and_citations_together():
+    proxy = Proxy(ProxyConfig())
+    story = [{"id": f"event:{index}", "text": "A verified step."} for index in range(177)]
+    messages = proxy.completion_context({
+        "objective": "Complete the objective.", "story": story,
+        "final_verification": {"event_id": "verification:1", "result": {"status": "achieved"}}})
+    supplied = json.loads(messages[-1]["content"])
+    ids = proxy.message_diagnostics[id(messages)]["completion_evidence_ids"]
+
+    assert len(supplied["story"]) == 80
+    assert ids == [item["id"] for item in supplied["story"]] + ["verification:1"]
+    assert ids[0] == "event:0" and ids[-2] == "event:176"
+    assert len(story) == 177
 
 
 @pytest.mark.asyncio

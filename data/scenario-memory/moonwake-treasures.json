@@ -1,5 +1,433 @@
 {
   "schema_version": "1.0",
   "scenario_id": "moonwake-treasures",
-  "failures": []
+  "failures": [
+    {
+      "run_id": "cbaba239de674c239d52a808fc0467e5",
+      "objective": "Recover the moon coins and the sealed star atlas from the far island, return home, and put both treasures down in the harbor home.",
+      "recorded_at": "2026-12-13T14:59:08.754825+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "cbaba239de674c239d52a808fc0467e5:256"
+          ]
+        },
+        {
+          "reason": "The final verification shows the moon coins and star atlas are not in the harbor home.",
+          "evidence_ids": [
+            "cbaba239de674c239d52a808fc0467e5:256"
+          ]
+        },
+        {
+          "reason": "The final verification shows the actor has not returned home.",
+          "evidence_ids": [
+            "cbaba239de674c239d52a808fc0467e5:256"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "e678446b35ac4ba5bd014a702bdbbc2c",
+      "objective": "Recover the moon coins and the sealed star atlas from the far island, return home, and put both treasures down in the harbor home.",
+      "recorded_at": "2026-12-13T23:29:08.751024+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "e678446b35ac4ba5bd014a702bdbbc2c:532"
+          ]
+        },
+        {
+          "reason": "The moon coins and sealed star atlas are not in the far island.",
+          "evidence_ids": [
+            "e678446b35ac4ba5bd014a702bdbbc2c:532"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "e70a00797f0d4f639f9b63eb2c53d84c",
+      "objective": "Recover the moon coins and the sealed star atlas from the far island, return home, and put both treasures down in the harbor home.",
+      "recorded_at": "2026-12-15T11:12:19.700681+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "e70a00797f0d4f639f9b63eb2c53d84c:645"
+          ]
+        },
+        {
+          "reason": "The moon coins and sealed star atlas are not present in the harbor home as required by the objective; the final verification confirms both treasures are still missing.",
+          "evidence_ids": [
+            "e70a00797f0d4f639f9b63eb2c53d84c:645"
+          ]
+        },
+        {
+          "reason": "The attempt ended without any action resulting in the recovery of the treasures from the far island, as evidenced by repeated cycles of movement and search with no progress toward the objective.",
+          "evidence_ids": [
+            "e70a00797f0d4f639f9b63eb2c53d84c:610"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "de6bd2277968411eb6c2a21c68dcdcd2",
+      "objective": "Recover the moon coins and the sealed star atlas from the far island, return home, and put both treasures down in the harbor home.",
+      "recorded_at": "2026-12-15T14:13:37.362373+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "de6bd2277968411eb6c2a21c68dcdcd2:1706"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that neither the moon coins nor the star atlas have been recovered or placed in the harbor home, as the evidence shows both treasures are missing and the objective requires both to be put down in the harbor home.",
+          "evidence_ids": [
+            "de6bd2277968411eb6c2a21c68dcdcd2:1706"
+          ]
+        },
+        {
+          "reason": "The final observation shows the traveler is in the reed meadow with only the tame kite bird in inventory, and no record of retrieving or transporting the moon coins or the sealed star atlas from the far island.",
+          "evidence_ids": [
+            "de6bd2277968411eb6c2a21c68dcdcd2:1703"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "a6d90d0d5a034f92889e29a9b7743e03",
+      "objective": "Recover the moon coins and the sealed star atlas from the far island, return home, and put both treasures down in the harbor home.",
+      "recorded_at": "2026-12-15T14:19:48.005035+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "a6d90d0d5a034f92889e29a9b7743e03:635"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that neither the moon coins nor the star atlas have been recovered, and the actor has not returned home or placed the treasures in the harbor home as required by the objective.",
+          "evidence_ids": [
+            "a6d90d0d5a034f92889e29a9b7743e03:635"
+          ]
+        },
+        {
+          "reason": "The final observation shows the actor is still at the island workshop, not at home, and no evidence exists of the moon coins or the sealed star atlas being retrieved or placed in the harbor home.",
+          "evidence_ids": [
+            "a6d90d0d5a034f92889e29a9b7743e03:635"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "e3c6cc1d8c544004b0cea098ce2fe293",
+      "objective": "Recover the moon coins and the sealed star atlas from the far island, return home, and put both treasures down in the harbor home.",
+      "recorded_at": "2026-12-15T14:28:52.686548+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "e3c6cc1d8c544004b0cea098ce2fe293:930"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that neither the moon coins nor the sealed star atlas have been recovered or delivered to the harbor home, as the evidence shows both items are missing from the final state and the 'returned_home' check is false.",
+          "evidence_ids": [
+            "e3c6cc1d8c544004b0cea098ce2fe293:930"
+          ]
+        },
+        {
+          "reason": "The objective requires recovering the moon coins and the sealed star atlas from the far island, returning home, and placing both treasures in the harbor home; however, the final observation shows no mention of either treasure being retrieved or placed in the harbor home.",
+          "evidence_ids": [
+            "e3c6cc1d8c544004b0cea098ce2fe293:930"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "e56b1b0a7d9f41b78d7e69693d7bea00",
+      "objective": "Recover the moon coins and the sealed star atlas from the far island, return home, and put both treasures down in the harbor home.",
+      "recorded_at": "2026-12-15T14:33:43.674498+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "e56b1b0a7d9f41b78d7e69693d7bea00:512"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that neither the moon coins nor the star atlas have been recovered or delivered to the harbor home; the objective requires both treasures to be returned and placed in the harbor home, but no such action is recorded in the final state.",
+          "evidence_ids": [
+            "e56b1b0a7d9f41b78d7e69693d7bea00:512"
+          ]
+        },
+        {
+          "reason": "The final observation shows the actor is located at the cave forecourt, having not reached the far island or completed the return journey to the harbor home; the recovery and delivery of the treasures are unfulfilled.",
+          "evidence_ids": [
+            "e56b1b0a7d9f41b78d7e69693d7bea00:499"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "f5dd32ccdd3f404bac50b116304da7c0",
+      "objective": "Recover the moon coins and the sealed star atlas from the far island, return home, and put both treasures down in the harbor home.",
+      "recorded_at": "2026-12-15T14:38:01.515579+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "f5dd32ccdd3f404bac50b116304da7c0:896"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that neither the moon coins nor the star atlas have been recovered or placed in the harbor home; the objective requires both treasures to be returned and put down in the harbor home, but no evidence shows their recovery or placement.",
+          "evidence_ids": [
+            "f5dd32ccdd3f404bac50b116304da7c0:896"
+          ]
+        },
+        {
+          "reason": "The final observation shows the traveler is located at the cave forecourt with no indication of having retrieved or delivered the moon coins or the sealed star atlas to the harbor home.",
+          "evidence_ids": [
+            "f5dd32ccdd3f404bac50b116304da7c0:883"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "e34d4ae75ea343169093d4ce7f54dce8",
+      "objective": "Recover the moon coins and the sealed star atlas from the far island, return home, and put both treasures down in the harbor home.",
+      "recorded_at": "2026-12-15T15:13:36.285709+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "e34d4ae75ea343169093d4ce7f54dce8:1373"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that neither the moon coins nor the star atlas have been recovered or placed in the harbor home, as the 'returned_home', 'moon-coins', and 'star-atlas' checks in the final_verification are all false.",
+          "evidence_ids": [
+            "e34d4ae75ea343169093d4ce7f54dce8:1373"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "1999160674984bcfae205aca81b572f9",
+      "objective": "Recover the moon coins and the sealed star atlas from the far island, return home, and put both treasures down in the harbor home.",
+      "recorded_at": "2026-12-15T15:57:26.668857+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "1999160674984bcfae205aca81b572f9:2358"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that neither the moon coins nor the star atlas have been recovered or placed in the harbor home, as the 'checks' object explicitly shows 'moon-coins':false and 'star-atlas':false. The objective requires both treasures to be recovered and put down in the harbor home, which is not fulfilled.",
+          "evidence_ids": [
+            "1999160674984bcfae205aca81b572f9:2358"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "41e01714f11d4835af738acde92c7dde",
+      "objective": "Recover the moon coins and the sealed star atlas from the far island, return home, and put both treasures down in the harbor home.",
+      "recorded_at": "2026-12-15T15:59:39.235617+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "41e01714f11d4835af738acde92c7dde:632"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that the moon coins and the sealed star atlas have not been recovered or placed in the harbor home, as the 'moon-coins' and 'star-atlas' checks are both false in the final observation.",
+          "evidence_ids": [
+            "41e01714f11d4835af738acde92c7dde:632"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "5ad703679c00428aabe86c7e93c9b06e",
+      "objective": "Recover the moon coins and the sealed star atlas from the far island, return home, and put both treasures down in the harbor home.",
+      "recorded_at": "2026-12-15T16:04:18.655782+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "5ad703679c00428aabe86c7e93c9b06e:779"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that neither the moon coins nor the star atlas have been recovered or placed in the harbor home, as the 'checks' object explicitly shows both 'moon-coins' and 'star-atlas' as false. The objective requires both treasures to be recovered and put down in the harbor home, which has not occurred.",
+          "evidence_ids": [
+            "5ad703679c00428aabe86c7e93c9b06e:779"
+          ]
+        },
+        {
+          "reason": "The final observation shows the traveler is located in the island-workshop, not at home, and the treasures are not present in the harbor home. The final verification event confirms the objective conditions are unmet, despite extensive exploration and preparation.",
+          "evidence_ids": [
+            "5ad703679c00428aabe86c7e93c9b06e:779"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "4aba99e584f84accade2f9ef7ec85133",
+      "objective": "Recover the moon coins and the sealed star atlas from the far island, return home, and put both treasures down in the harbor home.",
+      "recorded_at": "2026-12-15T16:18:33.094274+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "4aba99e584f84accade2f9ef7ec85133:2595"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that neither the moon coins nor the sealed star atlas have been recovered, as both 'moon-coins' and 'star-atlas' checks are false in the final observation.",
+          "evidence_ids": [
+            "4aba99e584f84accade2f9ef7ec85133:2595"
+          ]
+        },
+        {
+          "reason": "The objective requires returning home and placing both treasures in the harbor home, but the final verification shows no evidence of either treasure being recovered or placed in the harbor.",
+          "evidence_ids": [
+            "4aba99e584f84accade2f9ef7ec85133:2595"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "c7bedb4530884d449cf08b74ee1c1bae",
+      "objective": "Recover the moon coins and the sealed star atlas from the far island, return home, and put both treasures down in the harbor home.",
+      "recorded_at": "2026-12-15T16:22:46.655103+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "c7bedb4530884d449cf08b74ee1c1bae:1153"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that neither the moon coins nor the star atlas have been recovered or placed in the harbor home, as the 'checks' object explicitly shows 'moon-coins':false and 'star-atlas':false, and 'returned_home' is also false. The objective requires both treasures to be recovered and put down in the harbor home, which has not occurred.",
+          "evidence_ids": [
+            "c7bedb4530884d449cf08b74ee1c1bae:1153"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "dfedf1be11194a6c9b92a144f4d800cf",
+      "objective": "Recover the moon coins and the sealed star atlas from the far island, return home, and put both treasures down in the harbor home.",
+      "recorded_at": "2026-12-15T16:39:21.476154+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "dfedf1be11194a6c9b92a144f4d800cf:4270"
+          ]
+        },
+        {
+          "reason": "The objective requires recovering the moon coins and the sealed star atlas from the far island and returning home to put both treasures down in the harbor home, but the final verification confirms neither the moon coins nor the star atlas have been recovered or placed in the harbor home.",
+          "evidence_ids": [
+            "dfedf1be11194a6c9b92a144f4d800cf:4270"
+          ]
+        },
+        {
+          "reason": "The final observation shows only 'recovered nails' in inventory and no record of the moon coins or star atlas being retrieved or deposited in the harbor home, violating the core objective conditions.",
+          "evidence_ids": [
+            "dfedf1be11194a6c9b92a144f4d800cf:4266"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "9609bf369e474772932eed901e6a5b68",
+      "objective": "Recover the moon coins and the sealed star atlas from the far island, return home, and put both treasures down in the harbor home.",
+      "recorded_at": "2026-12-15T16:45:04.451173+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "9609bf369e474772932eed901e6a5b68:1507"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that neither the moon coins nor the star atlas have been recovered or placed in the harbor home; the objective requires both treasures to be put down in the harbor home, but the final state shows both items as unclaimed (moon-coins: false, star-atlas: false).",
+          "evidence_ids": [
+            "9609bf369e474772932eed901e6a5b68:1507"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "347f972559e44431beec0da0fde0ec3c",
+      "objective": "Recover the moon coins and the sealed star atlas from the far island, return home, and put both treasures down in the harbor home.",
+      "recorded_at": "2026-12-15T18:10:11.174526+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "347f972559e44431beec0da0fde0ec3c:2891"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that neither the moon coins nor the sealed star atlas have been put down in the harbor home, as the 'returned_home' and both treasure checks are false in the final observation.",
+          "evidence_ids": [
+            "347f972559e44431beec0da0fde0ec3c:2891"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "3cdd204623314d36b5fff47b968846f5",
+      "objective": "Recover the moon coins and the sealed star atlas from the far island, return home, and put both treasures down in the harbor home.",
+      "recorded_at": "2026-12-15T18:29:08.981492+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "3cdd204623314d36b5fff47b968846f5:591"
+          ]
+        },
+        {
+          "reason": "No evidence of moon coins or sealed star atlas recovery; the objective requires both treasures to be retrieved from the far island and placed directly in the harbor home, but all actions remain confined to the harbor-home and study areas with no movement toward the far island or discovery of the treasures.",
+          "evidence_ids": [
+            "3cdd204623314d36b5fff47b968846f5:591"
+          ]
+        },
+        {
+          "reason": "The final verification confirms the goal status remains active with pending items (moon-coins: false, star-atlas: false, returned_home: false), indicating the objective has not been fulfilled.",
+          "evidence_ids": [
+            "3cdd204623314d36b5fff47b968846f5:591"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "51602b5027d54c179f5de102f3455460",
+      "objective": "Recover the moon coins and the sealed star atlas from the far island, return home, and put both treasures down in the harbor home.",
+      "recorded_at": "2026-12-15T18:35:39.936591+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "51602b5027d54c179f5de102f3455460:492"
+          ]
+        },
+        {
+          "reason": "The objective requires recovering the moon coins and the sealed star atlas from the far island and placing both treasures directly in the harbor home, but the final verification confirms that neither the moon coins nor the star atlas have been found or placed. The final observation shows no evidence of either treasure, and the treasure notice explicitly states that merely returning or carrying a treasure does not complete the assignment.",
+          "evidence_ids": [
+            "51602b5027d54c179f5de102f3455460:492"
+          ]
+        }
+      ]
+    }
+  ]
 }

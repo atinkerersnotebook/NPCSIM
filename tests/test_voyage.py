@@ -183,6 +183,28 @@ def test_discovery_does_not_leak_hidden_rooms_treasures_or_travel_word(world):
     assert act(world, "teleport", word="MOONWAKE")["code"] == "ACTION_UNAVAILABLE"
 
 
+def test_go_action_advertises_tidal_requirement_before_rejection(world):
+    walk(world, "home-stairs")
+    apply(world, "take", target="resonant-journal")
+    apply(world, "read", target="resonant-journal")
+    apply(world, "open", target="roof-door")
+    walk(world, "roof-door")
+    apply(world, "teleport", word="MOONWAKE")
+    phase(world, "high")
+
+    go = next(action for action in world.actions() if action["id"] == "go")
+
+    assert "flotation belt" in go["target_requirements"]["lagoon-steps"]
+
+
+def test_chart_chest_open_action_advertises_its_lock_before_reveal(world):
+    world.actor.location_id = "navigator-hut"
+
+    open_action = next(action for action in world.actions() if action["id"] == "open")
+
+    assert "locked" in open_action["target_requirements"]["chart-chest"].lower()
+
+
 def test_teleport_requires_reading_carried_book_and_correct_endpoint(world):
     walk(world, "home-stairs")
     apply(world, "take", target="resonant-journal")

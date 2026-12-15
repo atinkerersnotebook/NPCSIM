@@ -753,6 +753,25 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "5dc2acb9172d4e548fff841c9358a155",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-15T20:52:13.439733+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "5dc2acb9172d4e548fff841c9358a155:63"
+          ]
+        },
+        {
+          "reason": "The objective 'Leave the room' is not fulfilled as the final verification confirms the actor is still in the room with no evidence of exiting through the window or drain, and the episode ended without successful traversal or departure.",
+          "evidence_ids": [
+            "5dc2acb9172d4e548fff841c9358a155:63"
+          ]
+        }
+      ]
     }
   ]
 }

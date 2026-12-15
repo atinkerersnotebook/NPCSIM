@@ -3,7 +3,6 @@ import json
 import logging
 import os
 import subprocess
-import sys
 from ipaddress import ip_address
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -23,6 +22,7 @@ from npc_sim.dungeon_master import DungeonMasterConfig, load_config as load_dung
 from npc_sim.interactions import ApprovalRequest, ChatRequest, DungeonAppealResponse, EditRequest
 from npc_sim.local_inference import LocalInferenceManager
 from npc_sim.dungeon_master_service import ManagedDungeonMaster
+from npc_sim.process_utils import service_python
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -144,6 +144,17 @@ async def state(request: Request) -> JSONResponse:
     return JSONResponse(controller(request).status())
 
 
+@app.get("/api/benchmarks/overview")
+async def benchmark_overview() -> JSONResponse:
+    from npc_sim.benchmark_dashboard import dashboard_overview
+
+    try:
+        return JSONResponse(await asyncio.to_thread(dashboard_overview, ROOT, DATA),
+                            headers={"Cache-Control": "no-store"})
+    except (OSError, ValueError) as error:
+        raise HTTPException(422, str(error)) from error
+
+
 @app.get("/api/town-supply")
 async def town_supply(request: Request) -> JSONResponse:
     return JSONResponse(controller(request).town_supply(), headers={"Cache-Control": "no-store"})
@@ -243,7 +254,9 @@ def _port_pids(port: int) -> list[int]:
     if os.name != "nt":
         raise ValueError("Local NPC service synchronization is currently supported on Windows only.")
     command = ("Get-CimInstance Win32_Process | Where-Object { "
-               f"$_.CommandLine -match 'npc_sim[.]agent_service' -and $_.CommandLine -match '--port {port}' "
+               f"($_.CommandLine -match 'npc_sim[.]agent_service' "
+               f"-or $_.CommandLine -match '(^|[\\\\/ ])(llama-server|llama)([.]exe)?([ ]|$)') "
+               f"-and $_.CommandLine -match '--port {port}' "
                "} | Select-Object -ExpandProperty ProcessId -Unique")
     result = subprocess.run(["powershell.exe", "-NoProfile", "-Command", command],
                             capture_output=True, text=True, check=False)
@@ -321,15 +334,17 @@ async def sync_agent_services(request: Request) -> dict[str, Any]:
     config = simulator.config.model_copy(deep=True)
     config.external_agents = {}
     inference_configs = {}
+    default_external = next(iter(simulator.config.external_agents.values()), None)
     for index, (actor_id, port) in enumerate(zip(selected, ports)):
         existing = simulator.config.external_agents.get(actor_id)
+        template = existing or default_external
         inference = simulator.config.local_inference
-        if existing and existing.local_inference is not None:
+        if template and template.local_inference is not None:
             inference = inference.model_copy(update={
-                field: getattr(existing.local_inference, field)
-                for field in existing.local_inference.model_fields_set
+                field: getattr(template.local_inference, field)
+                for field in template.local_inference.model_fields_set
             })
-        llm = (existing.llm if existing else simulator.config.proxy).model_copy(deep=True)
+        llm = (template.llm if template else simulator.config.proxy).model_copy(deep=True)
         if inference.enabled:
             inference_port = inference.port_start + index
             inference_url = f"http://127.0.0.1:{inference_port}/v1"
@@ -342,12 +357,12 @@ async def sync_agent_services(request: Request) -> dict[str, Any]:
         config.external_agents[actor_id] = ExternalAgentConfig(
             service_url=f"http://127.0.0.1:{port}",
             service_token_environment=(
-                existing.service_token_environment if existing else None),
+                template.service_token_environment if template else None),
             llm=llm,
             local_inference=inference if inference.enabled else None,
-            health_timeout_seconds=existing.health_timeout_seconds if existing else 5,
-            lease_timeout_seconds=existing.lease_timeout_seconds if existing else 30,
-            max_model_retries=existing.max_model_retries if existing else 1,
+            health_timeout_seconds=template.health_timeout_seconds if template else 5,
+            lease_timeout_seconds=template.lease_timeout_seconds if template else 30,
+            max_model_retries=template.max_model_retries if template else 1,
         )
 
     replacing = False
@@ -358,15 +373,14 @@ async def sync_agent_services(request: Request) -> dict[str, Any]:
             if inference:
                 LocalInferenceManager.command(inference[0], inference[1])
         replacing = True
-        for port in ports:
+        managed_ports = ports + [entry[1] for entry in inference_configs.values()]
+        for port in managed_ports:
             _stop_port_processes(port)
-        for port in ports:
+        for port in managed_ports:
             await _wait_for_port_free(port)
         await _stop_agent_processes(request.app.state.agent_processes)
         await request.app.state.local_inference_manager.stop_all()
-        python = ROOT / ".venv" / "Scripts" / "python.exe"
-        if not python.exists():
-            python = Path(sys.executable)
+        python = service_python(ROOT)
         creation_flags = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "DETACHED_PROCESS", 0) if os.name == "nt" else 0
         for actor_id, port in zip(selected, selected_ports):
             inference = inference_configs.get(actor_id)
@@ -378,7 +392,7 @@ async def sync_agent_services(request: Request) -> dict[str, Any]:
             scope_args = (["--scenario", simulator.run["scenario_id"]]
                           if agent_config.local_inference and agent_config.local_inference.scenario_lora_paths else [])
             process = subprocess.Popen([
-                str(python), "-m", "npc_sim.agent_service", "--actor", actor_id,
+                python, "-m", "npc_sim.agent_service", "--actor", actor_id,
                 "--port", str(port), "--llm-url", agent_config.llm.base_url,
                 "--model", model, *scope_args,
             ], cwd=ROOT, creationflags=creation_flags,

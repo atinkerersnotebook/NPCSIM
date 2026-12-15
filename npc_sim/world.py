@@ -447,6 +447,16 @@ class World:
                                        "type": self.scenario.goal_type,
                                        "source_id": self.scenario.goal_note_id}}
                    if self.scenario.goal_note_id is not None and self.objective_discovered() else {}),
+                **({"scenario_milestones": [
+                    *[
+                        {"id": challenge.id, "label": challenge.description}
+                        for challenge in self.scenario.skill_challenges
+                    ],
+                    *[
+                        {"id": action_id, "label": description}
+                        for action_id, description in self.scenario.recipe_actions.items()
+                    ],
+                ]} if self.scenario.skill_challenges or self.scenario.recipe_actions else {}),
             }
 
     def actions(self) -> list[dict[str, Any]]:
@@ -546,6 +556,12 @@ class World:
                             constraints[eid] = "The exit is permanently blocked by a broken door or lock."
                         elif self.lock_for(entity).locked or not entity.open:
                             constraints[eid] = "The exit must be unlocked and open."
+                        else:
+                            destination = (entity.destination if entity.location == self.actor.location_id
+                                           else entity.location)
+                            constraints[eid] = voyage.movement_block(self, destination, eid)
+                    elif verb == "open" and self.lock_for(entity).locked:
+                        constraints[eid] = "The container or door is locked; unlock it first."
                 if any(constraints.values()):
                     actions[-1]["target_requirements"] = constraints
                     if all(constraints.values()):

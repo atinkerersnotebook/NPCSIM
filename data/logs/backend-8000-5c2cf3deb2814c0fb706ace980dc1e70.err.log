@@ -1,0 +1,94 @@
+INFO:     Started server process [4180]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+Processing request of type ListToolsRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+NPC decision/action cycle failed
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 307, in _worker
+    item = await asyncio.wait_for(self.queue.get(), timeout=0.05)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4501, in review_team_progress
+    review, metadata = await self._call_proxy(
+                       ^^^^^^^^^^^^^^^^^^^^^^^
+        operation, "dungeon_master", purpose="dm_review" if not attempt else "dm_review_repair",
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+        request_id=request_id)
+        ^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1993, in _call_proxy
+    return await self._instrument_model_request(request, purpose, request_id)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1911, in _instrument_model_request
+    result = await request
+             ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 162, in _request
+    raise ValueError(f"Independent DM rejected its output: {response.text[:2000]}")
+ValueError: Independent DM rejected its output: {"detail":"1 validation error for DungeonMasterReview\n  Invalid JSON: EOF while parsing a string at line 1 column 2317 [type=json_invalid, input_value='{\"verdict\":\"continue\",\"f... has not yet been taken', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.14/v/json_invalid"}
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1838, in cycle
+    await self._cycle()
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2356, in _cycle
+    await self.review_team_progress()
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 4521, in review_team_progress
+    raise ValueError(f"Dungeon Master ruling remained invalid after one repair: {repair}") from error
+ValueError: Dungeon Master ruling remained invalid after one repair: Independent DM rejected its output: {"detail":"1 validation error for DungeonMasterReview\n  Invalid JSON: EOF while parsing a string at line 1 column 2317 [type=json_invalid, input_value='{\"verdict\":\"continue\",\"f... has not yet been taken', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.14/v/json_invalid"}
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest

@@ -95,6 +95,45 @@ async def test_automatic_pass_reviews_the_actual_story_and_freezes_execution_tim
 
 
 @pytest.mark.asyncio
+async def test_dm_assessment_receives_only_sampled_story_citations(configuration, monkeypatch):
+    async with kitchen_attempt(configuration) as controller:
+        await execute(controller, ROUTE)
+        story = [Paragraph(id=f"event:{index}", text="A confirmed action.") for index in range(177)]
+        monkeypatch.setattr("npc_sim.controller.build_narrative", lambda *args, **kwargs: story)
+        controller.proxy = controller.proxy.real_proxy
+        captured = {}
+
+        class Reviewer:
+            model = "test-dm"
+
+            async def assess(self, messages, request_id, timeout, evidence_ids):
+                captured["payload"] = json.loads(messages[-1]["content"])
+                captured["evidence_ids"] = evidence_ids
+                return StoryReview(verdict="pass", findings=[
+                    Finding(reason="The goal was verified.", evidence_ids=[evidence_ids[-1]])]), {}
+
+        monkeypatch.setattr(controller, "dungeon_master_client", lambda: Reviewer())
+        await controller.command("assess")
+        payload = captured["payload"]
+        assert captured["evidence_ids"] == (
+            [paragraph["id"] for paragraph in payload["story"]]
+            + [payload["final_verification"]["event_id"]])
+        assert len(payload["story"]) == 80
+        assert len(controller.run["completion_analysis"]["story"]) == 177
+        assert controller.run["successful"] is True
+
+        async def cite_omitted(self, messages, request_id, timeout, evidence_ids):
+            assert "event:1" not in evidence_ids
+            return StoryReview(verdict="pass", findings=[
+                Finding(reason="An omitted event.", evidence_ids=["event:1"])]), {}
+
+        monkeypatch.setattr(Reviewer, "assess", cite_omitted)
+        await controller.command("assess")
+        assert controller.run["successful"] is None
+        assert controller.run["completion_analysis"]["status"] == "error"
+
+
+@pytest.mark.asyncio
 async def test_unplated_sandwich_finishes_but_fails_and_teaches_the_next_attempt(configuration):
     data, config = configuration
     route = ROUTE[:-1]

@@ -6,7 +6,7 @@ import pytest
 from npc_sim.assessment import Finding
 from npc_sim.dungeon_master import DungeonMasterConfig, DungeonMasterReview, validate_review
 from npc_sim.models import ProxyConfig
-from npc_sim.prompt_context import RECENT_ACTIONS, RECENT_MESSAGES, REVIEW_EVENTS, current_memory_context, memory_context, observation_delta, public_proxy_messages, review_context
+from npc_sim.prompt_context import RECENT_ACTIONS, RECENT_MESSAGES, REVIEW_EVENTS, REVIEW_CONTEXT_CHARACTERS, current_memory_context, memory_context, observation_delta, public_proxy_messages, review_context
 from npc_sim.proxy import Proxy
 
 from npc_sim.prompt_codec import encode_prompt_payload
@@ -214,7 +214,8 @@ def test_review_deduplicates_static_context_and_summarizes_evidence_without_losi
     assert len(value["recent_notices"]) == RECENT_MESSAGES
     assert value["validation_error"] == "Cite a supplied event."
     assert "omissions are not evidence of absence or futility" in messages[0]["content"]
-    assert [event["id"] for event in value["evidence"]] == [event["id"] for event in payload["evidence"]]
+    assert [event["id"] for event in value["evidence"]] == [
+        event["id"] for event in payload["evidence"][-len(value["evidence"]):]]
     assert value["citation_ids"] == [event["id"] for event in value["evidence"]]
     for event in value["evidence"]:
         result = event["payload"]
@@ -239,8 +240,9 @@ def test_review_window_keeps_original_event_ids_and_verifications_and_does_not_i
         "payload": {"status": "active", "evidence": {"well_progress": "4/6"}},
     }
     value = review_context(payload)
-    assert len(value["evidence"]) == REVIEW_EVENTS
-    assert value["evidence"][0]["id"] == "run:2"
+    assert 3 <= len(value["evidence"]) <= REVIEW_EVENTS
+    assert [event["id"] for event in value["evidence"]] == [
+        event["id"] for event in payload["evidence"][-len(value["evidence"]):]]
     assert value["evidence"][-1] == payload["evidence"][-1]
     assert value["evidence"][-2]["payload"]["self"]["location_id"] == "forge"
     assert value["team"]["unknown"]["observation"] is None
@@ -248,6 +250,24 @@ def test_review_window_keeps_original_event_ids_and_verifications_and_does_not_i
         Finding(reason="Invalid citation.", evidence_ids=["run:0"])])
     with pytest.raises(ValueError, match="outside"):
         validate_review(invalid, value["evidence"], DungeonMasterConfig())
+
+
+def test_optional_dm_current_evidence_highlights_inventory_and_cited_results():
+    payload = review_payload(1)
+    payload["config"]["highlight_current_evidence"] = True
+    payload["team"]["actor-0"]["memory"] = {
+        "goal_progress": {"completed": ["medallion"], "pending": ["bell"]}}
+    payload["evidence"].append({
+        "id": "run:verify", "kind": "verification",
+        "payload": {"status": "active", "observation_revision": "obs-2"}})
+    messages = Proxy(ProxyConfig()).dungeon_master_context(payload)
+    current = json.loads(messages[1]["content"])["current_evidence"]
+    assert current["actors"]["actor-0"]["self"]["inventory"]
+    assert "body" not in current["actors"]["actor-0"]["self"]
+    assert current["actors"]["actor-0"]["goal_progress"]["pending"] == ["bell"]
+    assert current["latest_action"]["id"] == "run:0"
+    assert current["latest_verification"]["id"] == "run:verify"
+    assert "A carried item is available" in messages[0]["content"]
 
 
 def test_review_team_uses_compact_progress_observations():
@@ -283,6 +303,45 @@ def test_review_drops_private_instructions_and_prior_attempt_failures_without_mu
     assert all(key not in projected for key in (
         "agent_profile", "last_observation", "previous_attempt_feedback", "operator_conversation"))
     assert memory == before
+
+
+def test_large_review_bounds_history_without_losing_current_state_or_latest_citations():
+    payload = review_payload(REVIEW_EVENTS)
+    planner = {
+        "calls": 17, "milestone": "Retrieve the observed tool",
+        "steps": [{"action_id": "take", "arguments": {"target": "hammer"}}],
+        "verified_changes": [{"explanation": "Observed preparation. " * 100} for _ in range(32)],
+    }
+    payload["team"]["actor-0"]["memory"] = {
+        "dependency_planner": planner, "goal_progress": {"pending": ["wagon"]}}
+    payload["evidence"][0]["id"] = "run:latest-action"
+    for event in payload["evidence"][1:]:
+        event["kind"] = "observation"
+        event["payload"] = observed()
+        event["payload"]["self"]["inventory"] = [
+            {"id": f"observed-tool-{index}", "name": "A tool with detailed observed markings. " * 3,
+             "inventory_units": 1}
+            for index in range(8)]
+    payload["evidence"][-1] = {
+        "id": "run:latest-verification", "kind": "verification",
+        "payload": {"status": "active", "evidence": {"wagon": False}}}
+    before = copy.deepcopy(payload)
+
+    projected = review_context(payload)
+
+    assert len(json.dumps(projected, ensure_ascii=True, separators=(",", ":"))) <= REVIEW_CONTEXT_CHARACTERS
+    assert 2 <= len(projected["evidence"]) < REVIEW_EVENTS
+    assert projected["context_window"]["evidence_count"] == len(projected["evidence"])
+    assert projected["context_window"]["evidence_omitted_for_size"] == REVIEW_EVENTS - len(projected["evidence"])
+    assert projected["citation_ids"] == [event["id"] for event in projected["evidence"]]
+    assert {"run:latest-action", "run:latest-verification"} <= set(projected["citation_ids"])
+    memory = projected["team"]["actor-0"]["memory"]
+    assert memory["dependency_planner"] == {key: value for key, value in planner.items() if key != "verified_changes"}
+    assert memory["goal_progress"] == payload["team"]["actor-0"]["memory"]["goal_progress"]
+    assert projected["team"]["actor-0"]["observation"]["self"] == {
+        key: value for key, value in payload["team"]["actor-0"]["observation"]["self"].items()
+        if key in {"actor_id", "location_id", "inventory", "needs"}}
+    assert payload == before
 
 
 def test_short_term_result_text_is_bounded_without_trimming_current_action_schemas_or_saved_memory():

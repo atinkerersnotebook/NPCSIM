@@ -1,7 +1,51 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { adminTriage, adventureStatus, canAskQuestions, canExtendBudget, canReopenAdventure, controlCommandDisabled, dashboardTab, isAdminView, playerCommandVisible, playerPrimaryCommand, simulationClock, villageClockText, villageClockTime, viewMode, viewNavigation } from "../src/view-mode.ts";
-import { budgetExtensionSchema, runModeSchema } from "../src/contracts.ts";
+import { budgetExtensionSchema, configSchema, dungeonMasterConfigSchema, runModeSchema } from "../src/contracts.ts";
+
+test("Admin config round trips retain the separate optional stall planner", () => {
+  const proxy = { base_url: "http://127.0.0.1:9211/v1", model: "routine-4b",
+    token_environment: null, timeout_seconds: 15 };
+  const config = {
+    schema_version: "1.0", proxy,
+    world: { transport: "stdio", scenario: "escape-room", command: null, args: [], url: null },
+    budgets: { max_actions: 80, max_model_calls: 160, max_seconds: 900, repetition_window: 4 },
+    local_inference: { enabled: false, executable: "llama-server",
+      model_path_environment: "NPCSIM_LLAMA_MODEL_PATH", lora_path_environment: null,
+      model_alias: "routine-4b", port_start: 9201, startup_timeout_seconds: 300 },
+    stall_planner: {
+      llm: { ...proxy, base_url: "http://127.0.0.1:9212/v1", model: null,
+        reasoning_model: "planner-9b", timeout_seconds: 120 },
+      scenario_ids: ["saltglass-passage"], max_calls: 6
+    }
+  };
+  const parsed = configSchema.parse(config);
+  const saved = structuredClone(parsed);
+  saved.proxy.model = "another-routine-model";
+  assert.deepEqual(configSchema.parse(saved).stall_planner, parsed.stall_planner);
+  assert.equal(parsed.stall_planner?.llm.reasoning_model, "planner-9b");
+  assert.deepEqual(parsed.stall_planner?.scenario_ids, ["saltglass-passage"]);
+  assert.equal(parsed.stall_planner?.continue_after_progress, true);
+  saved.stall_planner!.continue_after_progress = false;
+  assert.equal(configSchema.parse(saved).stall_planner?.continue_after_progress, false);
+  assert.equal(configSchema.parse({ ...config, stall_planner: undefined }).stall_planner, null);
+});
+
+test("DM configuration accepts review settings and defaults older configurations", () => {
+  const config = {
+    schema_version: "1.0", enabled: true, name: "DM", identity: "Supervisor",
+    personality: "Fair", capabilities: ["observe_team", "review_progress"],
+    operating_rules: ["Use evidence"], constraints: ["Respect the world"]
+  };
+  const defaults = dungeonMasterConfigSchema.parse(config);
+  assert.equal(defaults.review_cadence, "rounds");
+  assert.equal(defaults.review_interval_rounds, 1);
+  assert.equal(defaults.highlight_current_evidence, false);
+  const settings = { review_cadence: "events", review_interval_rounds: 4, highlight_current_evidence: true };
+  assert.deepEqual(dungeonMasterConfigSchema.parse({ ...config, ...settings }), { ...defaults, ...settings });
+  assert.equal(dungeonMasterConfigSchema.safeParse({ ...config, review_interval_rounds: 0 }).success, false);
+  assert.equal(dungeonMasterConfigSchema.safeParse({ ...config, review_cadence: "other" }).success, false);
+});
 
 test("Player highlights the safe next command, including eligible recovery", () => {
   assert.deepEqual(["idle", "ready", "running", "paused", "error"].map(status => playerPrimaryCommand(status)),
@@ -155,7 +199,8 @@ test("all views, including Play adventure, are addressable from every page", () 
   assert.equal(viewMode("?view=world"), "world");
   assert.equal(viewMode("?view=play"), "play");
   assert.equal(viewMode("?view=supply"), "supply");
-  for (const view of ["player", "play", "admin", "world", "supply"] as const) {
+  assert.equal(viewMode("?view=benchmarks"), "benchmarks");
+  for (const view of ["player", "play", "admin", "world", "supply", "benchmarks"] as const) {
     const markup = viewNavigation(view);
     assert.equal((markup.match(/aria-current=/g) ?? []).length, 1);
     assert.ok(markup.includes('href="/"'));
@@ -164,6 +209,7 @@ test("all views, including Play adventure, are addressable from every page", () 
     assert.ok(markup.includes('href="/?view=admin"'));
     assert.ok(markup.includes('href="/?view=world"'));
     assert.ok(markup.includes('href="/?view=supply"'));
+    assert.ok(markup.includes('href="/?view=benchmarks"'));
   }
 });
 
@@ -174,7 +220,7 @@ test("dashboard tabs restore deep links and default to setup without an episode"
   assert.equal(dashboardTab("#story", true, true), "story");
   assert.equal(dashboardTab("#technical", true, false), "technical");
   assert.equal(dashboardTab("#technical", false, true), "live");
-  for (const tab of ["village-policy", "settings"]) {
+  for (const tab of ["npc-agent", "village-policy", "settings"]) {
     assert.equal(dashboardTab(`#${tab}`, true, true), tab);
     assert.equal(dashboardTab(`#${tab}`, false, true), "live");
   }

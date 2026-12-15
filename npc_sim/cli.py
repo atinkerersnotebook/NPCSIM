@@ -29,15 +29,23 @@ async def main() -> None:
         parser.error("--skill-mode is only supported for start/reset")
     if args.decision_mode is not None and args.command not in {"start", "reset"}:
         parser.error("--decision-mode is only supported for start/reset")
+    if args.scenario is not None and args.command not in {"start", "reset"}:
+        parser.error("--scenario is only supported for start/reset")
     async with httpx.AsyncClient(timeout=120, trust_env=False) as client:
         if args.command == "status":
             response = await client.get(args.url + "/api/state")
         else:
-            response = await client.post(args.url + f"/api/control/{args.command}",
-                                         json={"scenario_id": args.scenario,
-                                               "agent_assignments": assignments or None,
-                                               "skill_mode": args.skill_mode,
-                                               "decision_mode": args.decision_mode})
+            payload = {}
+            if args.command in {"start", "reset"}:
+                payload = {
+                    "scenario_id": args.scenario,
+                    "agent_assignments": assignments or None,
+                    "skill_mode": args.skill_mode,
+                }
+                if args.decision_mode is not None:
+                    payload["decision_mode"] = args.decision_mode
+                payload = {key: value for key, value in payload.items() if value is not None}
+            response = await client.post(args.url + f"/api/control/{args.command}", json=payload)
         response.raise_for_status()
         print(json.dumps(response.json(), indent=2))
 

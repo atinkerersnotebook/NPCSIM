@@ -21,6 +21,25 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "25fb461e5d9c4498a0ee249d4f88a459",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-12-13T14:53:58.087988+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "25fb461e5d9c4498a0ee249d4f88a459:844"
+          ]
+        },
+        {
+          "reason": "The exit is not unlocked and open.",
+          "evidence_ids": [
+            "25fb461e5d9c4498a0ee249d4f88a459:844"
+          ]
+        }
+      ]
     }
   ]
 }

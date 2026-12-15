@@ -11,6 +11,7 @@ from npc_sim.models import (
     CognitiveCheckpoint,
     ExternalAgentConfig,
     NpcServiceError,
+    StartRequest,
     TurnLease,
     TurnLeaseResult,
 )
@@ -25,6 +26,12 @@ from npc_sim.storage import read_json
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "tests" / "fixtures" / "generation27-protocol-0.1.json"
+
+
+@pytest.mark.parametrize("seed", [-1, 4294967295, True, "42"])
+def test_invalid_decision_seeds_are_rejected(seed):
+    with pytest.raises(ValidationError):
+        StartRequest(decision_seed=seed)
 
 
 def test_existing_config_defaults_are_backward_compatible():
@@ -187,6 +194,68 @@ async def test_in_process_executor_preserves_proxy_decision_path(monkeypatch):
     assert metadata == {"usage": {"total_tokens": 12}}
 
 
+def test_independent_service_passes_requested_decision_seed():
+    fixture = protocol_fixture()
+    lease = {**fixture["lease"], "decision_seed": 42}
+    app = create_app(actor_id=lease["actor_id"], proxy_config=ExternalAgentConfig().llm)
+    seen = []
+
+    async def choose(model, messages, request_id, timeout, *, seed):
+        seen.append(seed)
+        return Decision.model_validate(fixture["decision"]), {}
+
+    app.state.proxy.choose = choose
+    client = TestClient(app)
+    response = client.post(f"/leases/{lease['lease_id']}/execute", json=lease)
+    assert response.json()["status"] == "completed"
+    assert seen == [42]
+
+
+def test_independent_service_presents_verified_skills_to_npc_model():
+    fixture = protocol_fixture()
+    skill = {
+        "id": "locked-chest", "scenario_id": "two-agent-escape",
+        "scenario_hash": "version", "goal_type": "treasures_returned",
+        "milestone": "Open a locked chart chest",
+        "trigger_actions": ["look", "unlock"],
+        "steps": [{
+            "action_id": "look", "arguments": {"target": "chart-chest"},
+            "expected_outcome": "Reveal the lock.",
+        }],
+        "source_run_id": "verified-run", "successes": 3, "failures": 0,
+        "status": "verified",
+    }
+    lease = {**fixture["lease"], "available_skills": [skill]}
+    app = create_app(actor_id=lease["actor_id"], proxy_config=ExternalAgentConfig().llm)
+    seen = []
+
+    async def choose(model, messages, request_id, timeout):
+        seen.extend(messages)
+        return Decision.model_validate(fixture["decision"]), {}
+
+    app.state.proxy.choose = choose
+    response = TestClient(app).post(f"/leases/{lease['lease_id']}/execute", json=lease)
+
+    assert response.json()["status"] == "completed"
+    assert "Verified NPC skills" in seen[-1]["content"]
+    assert "locked-chest" in seen[-1]["content"]
+    assert "world engine" in seen[-1]["content"]
+
+
+def test_independent_service_reports_empty_timeout_errors():
+    lease = protocol_fixture()["lease"]
+    app = create_app(actor_id=lease["actor_id"], proxy_config=ExternalAgentConfig().llm)
+
+    async def timeout(*args, **kwargs):
+        raise httpx.ReadTimeout("")
+
+    app.state.proxy.choose = timeout
+    response = TestClient(app).post(f"/leases/{lease['lease_id']}/execute", json=lease)
+    assert response.status_code == 200
+    assert response.json()["error"] == {
+        "code": "model_unavailable", "message": "ReadTimeout while contacting the NPC model", "retryable": True}
+
+
 def test_raven_service_executes_only_raven_leases():
     fixture = protocol_fixture()
     lease = fixture["lease"]
@@ -211,8 +280,11 @@ def test_raven_service_executes_only_raven_leases():
     assert result["status"] == "completed"
     assert result["actor_id"] == raven_checkpoint_actor
     assert result["checkpoint"]["actor_id"] == raven_checkpoint_actor
+    assert json.loads(response.headers["X-NPCSIM-Usage"]) == {"total_tokens": 8}
 
-    assert client.post("/leases/lease-001/execute", json=raven_lease).json() == result
+    cached = client.post("/leases/lease-001/execute", json=raven_lease)
+    assert cached.json() == result
+    assert json.loads(cached.headers["X-NPCSIM-Usage"]) == {"total_tokens": 8}
     badger = {**lease, "lease_id": "lease-002", "actor_id": "badger"}
     rejected = client.post("/leases/lease-002/execute", json=badger).json()
     assert rejected["status"] == "failed"
@@ -260,9 +332,12 @@ def test_raven_service_executes_only_raven_leases():
     assert loaded.status_code == 200
     assert client.get("/api/status").json()["current"]["mode"] == "investigate"
     assert "decision_completed" in {item["event"] for item in status["activity"]}
-    serialized = str(status)
-    assert "Return one strict NPCSIM decision" not in serialized
-    assert "recent" not in serialized
+    model_request = next(
+        item for item in status["activity"] if item["event"] == "model_request_sent")
+    assert model_request["messages"] == status["current"]["model_request"]["messages"]
+    assert model_request["lease_id"] == status["current"]["model_request"]["lease_id"]
+    assert any(message["content"] for message in model_request["messages"])
+    assert model_request["model"] == lease["model"]
     page = client.get("/admin")
     assert page.status_code == 200
     assert "raven monitor" in page.text.lower()
@@ -270,6 +345,10 @@ def test_raven_service_executes_only_raven_leases():
     assert "Available actions" in page.text
     assert "Current scene" in page.text
     assert "Scenario objectives" in page.text
+    assert "Latest model request" in page.text
+    assert "Show model request" in page.text
+    assert "openActivityRequests" in page.text
+    assert "openRequestMessages" in page.text
 
 
 def test_service_reports_invalid_output_and_clears_failed_active_lease():
@@ -297,15 +376,21 @@ def test_service_reports_invalid_output_and_clears_failed_active_lease():
 
 
 @pytest.mark.asyncio
-async def test_external_executor_retries_transient_error_with_the_same_lease(monkeypatch):
+@pytest.mark.parametrize("usage_header,expected", [
+    ('{"total_tokens":8}', {"total_tokens": 8}), (None, None), ("not-json", None),
+])
+@pytest.mark.parametrize("seed", [None, 42])
+async def test_external_executor_retries_transient_error_with_the_same_lease(monkeypatch, usage_header, expected, seed):
     lease = TurnLease.model_validate(protocol_fixture()["lease"])
+    lease.decision_seed = seed
     calls = []
 
     def handler(request):
         calls.append(json.loads(request.content))
         if len(calls) == 1:
             return httpx.Response(503, json={"detail": "Temporary model interruption"})
-        return httpx.Response(200, json={
+        headers = {"X-NPCSIM-Usage": usage_header} if usage_header else {}
+        return httpx.Response(200, headers=headers, json={
             "lease_id": lease.lease_id, "run_id": lease.run_id, "world_id": lease.world_id,
             "actor_id": lease.actor_id, "status": "completed", "decision": protocol_fixture()["decision"]})
 
@@ -313,10 +398,26 @@ async def test_external_executor_retries_transient_error_with_the_same_lease(mon
     monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client_type(
         transport=httpx.MockTransport(handler), **kwargs))
 
-    result = await ExternalAgentExecutor(ExternalAgentConfig()).choose_lease(lease)
+    executor = ExternalAgentExecutor(ExternalAgentConfig())
+    result = await executor.choose_lease(lease)
 
     assert result.status == "completed"
-    assert calls == [lease.model_dump(mode="json", exclude={"scenario_id"})] * 2
+    excluded = {"scenario_id", *({"decision_seed"} if seed is None else set())}
+    assert calls == [lease.model_dump(mode="json", exclude=excluded)] * 2
+    assert executor.usage == expected
+    assert [attempt["status"] for attempt in executor.transport_attempts] == ["failed", "completed"]
+    assert executor.transport_attempts[0]["http_status"] == 503
+
+
+@pytest.mark.asyncio
+async def test_old_independent_service_rejects_seed_explicitly(monkeypatch):
+    lease = TurnLease.model_validate({**protocol_fixture()["lease"], "decision_seed": 42})
+    client_type = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kwargs: client_type(
+        transport=httpx.MockTransport(lambda request: httpx.Response(422)), **kwargs))
+
+    with pytest.raises(ValueError, match="upgrade the service for decision-seed support"):
+        await ExternalAgentExecutor(ExternalAgentConfig()).choose_lease(lease)
 
 
 def test_scenario_scoped_service_refuses_another_scenario_before_inference():
@@ -328,6 +429,39 @@ def test_scenario_scoped_service_refuses_another_scenario_before_inference():
     assert response.status_code == 200
     assert response.json()["error"]["code"] == "scenario_mismatch"
     assert app.state.checkpoint is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("retryable", [False, True])
+async def test_seeded_provider_rejection_is_not_reported_as_empty_output(configuration, retryable):
+    from npc_sim.controller import Controller
+    from test_controller import TestProxy
+
+    data, config = configuration
+    config.external_agents = {"npc-001": ExternalAgentConfig(llm={"decision_model": "local-model"})}
+    controller = Controller(ROOT, data, config)
+    controller.proxy = TestProxy(controller.proxy, [])
+
+    class RejectingExecutor:
+        async def choose_lease(self, lease):
+            return TurnLeaseResult(
+                lease_id=lease.lease_id, run_id=lease.run_id, world_id=lease.world_id,
+                actor_id=lease.actor_id, status="failed", error=NpcServiceError(
+                    code="model_unavailable", message="Provider rejected seed", retryable=retryable))
+
+    controller.agent_executor = lambda actor_id: RejectingExecutor()
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "escape-room", "decision_mode": "llm",
+                                           "decision_seed": 42})
+        await controller.command("step")
+        assert controller.run["status"] == ("paused" if retryable else "error")
+        expected = "NPC model unavailable" if retryable else "NPC model request was rejected"
+        assert expected in controller.run["reason"]
+        assert "Provider rejected seed" in controller.run["reason"]
+        assert controller.run["actions"] == 0
+    finally:
+        await controller.shutdown(preserve_paused=True)
 
 
 @pytest.mark.asyncio
@@ -350,6 +484,10 @@ async def test_single_external_agent_applies_decisions_and_persists_checkpoint_r
     monkeypatch.setattr(ExternalAgentExecutor, "acknowledge", acknowledge)
 
     class LocalExecutor:
+        usage = {"total_tokens": 8}
+        transport_attempts = [{"attempt": 1, "status": "failed", "http_status": 503},
+                              {"attempt": 2, "status": "completed", "http_status": 200}]
+
         async def choose_lease(self, lease):
             revisions.append(lease.cognitive_revision)
             action_id, arguments = next(actions)
@@ -381,6 +519,10 @@ async def test_single_external_agent_applies_decisions_and_persists_checkpoint_r
         assert revisions == [0, 1]
         assert controller.run["cognitive_revision"] == 2
         assert controller.agents == {}
+        assert controller.run["model_call_breakdown"]["decision"]["reported_usage"] == {"total_tokens": 16}
+        transports = [event["payload"] for event in controller.events.events
+                      if event["kind"] == "agent_lease_transport"]
+        assert len(transports) == 2 and all(event["retries"] == 1 for event in transports)
         saved = read_json(controller.events.directory / "run.json")
         assert saved["cognitive_revision"] == 2
         assert acknowledge.await_count == 2

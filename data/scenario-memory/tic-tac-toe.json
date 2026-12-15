@@ -22,6 +22,63 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "0254e1fb4c494b4d976ce3c2fdec76fe",
+      "objective": "Play a complete game of tic-tac-toe against your opponent. Try to win by making three of your marks in a row, column or diagonal, and block your opponent's threats. Nova is X and moves first; Atlas is O. Alternate turns placing marks in empty cells numbered 1-9, left to right, top to bottom. A full board without a winner is a draw. Completing the game is the verified episode goal, not both players winning.",
+      "recorded_at": "2026-12-15T00:13:48.556064+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "0254e1fb4c494b4d976ce3c2fdec76fe:307"
+          ]
+        },
+        {
+          "reason": "The game is not complete.",
+          "evidence_ids": [
+            "0254e1fb4c494b4d976ce3c2fdec76fe:307"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "bb442c3ca50847c69a0f4ba0fc5c9782",
+      "objective": "Play a complete game of tic-tac-toe against your opponent. Try to win by making three of your marks in a row, column or diagonal, and block your opponent's threats. Nova is X and moves first; Atlas is O. Alternate turns placing marks in empty cells numbered 1-9, left to right, top to bottom. A full board without a winner is a draw. Completing the game is the verified episode goal, not both players winning.",
+      "recorded_at": "2026-12-15T00:18:08.137368+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "bb442c3ca50847c69a0f4ba0fc5c9782:307"
+          ]
+        },
+        {
+          "reason": "The game is not complete.",
+          "evidence_ids": [
+            "bb442c3ca50847c69a0f4ba0fc5c9782:307"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "73da43e19b8141ccbe5ce365bae617ab",
+      "objective": "Play a complete game of tic-tac-toe against your opponent. Try to win by making three of your marks in a row, column or diagonal, and block your opponent's threats. Nova is X and moves first; Atlas is O. Alternate turns placing marks in empty cells numbered 1-9, left to right, top to bottom. A full board without a winner is a draw. Completing the game is the verified episode goal, not both players winning.",
+      "recorded_at": "2026-12-15T00:22:11.440559+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "73da43e19b8141ccbe5ce365bae617ab:358"
+          ]
+        },
+        {
+          "reason": "The game is not complete.",
+          "evidence_ids": [
+            "73da43e19b8141ccbe5ce365bae617ab:358"
+          ]
+        }
+      ]
     }
   ]
 }

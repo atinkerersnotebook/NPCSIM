@@ -16,9 +16,9 @@
       "enabled": true,
       "model_alias": "dm-qwen3-4b",
       "model_path_environment": "NPCSIM_DM_MODEL_PATH",
-      "lora_path_environment": "NPCSIM_DM_LORA_PATH",
+      "lora_path_environment": null,
       "model_path": "C:\\Users\\localadmin\\.cache\\huggingface\\hub\\models--lmstudio-community--Qwen3-4B-Instruct-2507-GGUF\\snapshots\\4edb920b6f14e3b9284d4502a6485103d72cde05\\Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
-      "lora_path": "C:\\Repos\\NPCSIM\\data\\evaluations\\dm-lora\\dm-lora-f16.gguf",
+      "lora_path": null,
       "port_start": 9204
     }
   },

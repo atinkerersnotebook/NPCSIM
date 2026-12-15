@@ -1292,6 +1292,60 @@ test("world timeline renders an action while its result is still pending", () =>
   assert.match(row.spans[0].detail, /Waiting for the world result/);
 });
 
+test("world timeline shows completed current and upcoming scenario milestones", () => {
+  const state = expanded();
+  state.observation = {
+    ...timelineObservation(480),
+    scenario_milestones: [
+      { id: "light_lantern", label: "Light the storm lantern" },
+      { id: "collect_fish", label: "Collect the live fish" },
+      { id: "build_cutter", label: "Build the cutter" },
+    ],
+  } as any;
+  const events = [
+    timelineEvent(1, "action_request", 480, {
+      request_id: "lantern", action_id: "light_lantern",
+      arguments: { target: "lantern-wick", ignition: "spark-strips" },
+    }),
+    timelineEvent(2, "action_result", 480, {
+      request_id: "lantern", outcome: "APPLIED", code: "PREPARED",
+      explanation: "Lantern lit.", observation: timelineObservation(480),
+    }),
+  ];
+
+  const markup = worldGanttMarkup(state, events, monitoredAgents(state));
+
+  assert.match(markup, /timeline-milestone-progress-item complete[\s\S]*Light the storm lantern/);
+  assert.match(markup, /timeline-milestone-progress-item current[\s\S]*Collect the live fish/);
+  assert.match(markup, /timeline-milestone-progress-item upcoming[\s\S]*Build the cutter/);
+});
+
+test("timeline condenses unchanged supervisor reviews but keeps latest popup detail", () => {
+  const state = expanded();
+  state.world!.village!.minute = 500;
+  const finding = {
+    reason: "The current obstacle remains recoverable.",
+    evidence_ids: ["event-1"],
+  };
+  const events = [
+    timelineEvent(1, "dungeon_master_review", 480, {
+      verdict: "continue", findings: [finding], round: 1,
+    }),
+    timelineEvent(2, "dungeon_master_review", 485, {
+      verdict: "continue", findings: [finding], round: 2,
+    }),
+  ];
+
+  const row = buildWorldTimeline(state, events, monitoredAgents(state))!
+    .rows.find(item => item.id === "__dungeon_master_review__")!;
+
+  assert.equal(row.spans.length, 2);
+  assert.match(row.spans[0].label, /DM continue/);
+  assert.match(row.spans[1].label, /No material DM change/);
+  assert.match(row.spans[1].detail, /The current obstacle remains recoverable/);
+  assert.equal(row.spans[1].dmFindings?.[0].reason, finding.reason);
+});
+
 test("world timeline advances from streamed results before the turn snapshot catches up", () => {
   const state = expanded();
   state.run!.status = "running";
@@ -1376,6 +1430,46 @@ test("timeline panels show recorded decision reasons for both instant and timed 
   assert.match(markup, /data-gantt-reasoning="Find the &lt;shovel&gt; in the stable\."/);
   assert.match(markup, /data-gantt-reasoning="Visit Bren to ask about the shovel\."/);
   assert.doesNotMatch(markup, /<title>Torvin \/ 08:05 \/ search/);
+});
+
+test("timeline title names the target for generic actions", () => {
+  const state = expanded();
+  const events = [
+    timelineEvent(1, "observation", 480, timelineObservation(480)),
+    timelineEvent(2, "action_request", 485, {
+      request_id: "search-stable", action_id: "search",
+      arguments: { target: "stable" },
+    }),
+    timelineEvent(3, "action_result", 485, {
+      request_id: "search-stable", outcome: "NO_CHANGE",
+      code: "NO_CHANGE", explanation: "Nothing concealed.",
+      observation: timelineObservation(485),
+    }),
+  ];
+
+  const row = buildWorldTimeline(state, events, monitoredAgents(state))!
+    .rows.find(item => item.id === "torvin")!;
+
+  assert.equal(row.spans.at(-1)?.label, `Search: ${state.world!.entities.stable.name}`);
+
+  state.world!.entities.locker = {
+    name: "Supply locker",
+  } as any;
+  const openEvents = [
+    timelineEvent(1, "observation", 480, timelineObservation(480)),
+    timelineEvent(2, "action_request", 485, {
+      request_id: "open-locker", action_id: "open",
+      arguments: { target: "locker" },
+    }),
+    timelineEvent(3, "action_result", 485, {
+      request_id: "open-locker", outcome: "APPLIED",
+      code: "APPLIED", explanation: "Opened.",
+      observation: timelineObservation(485),
+    }),
+  ];
+  const openRow = buildWorldTimeline(state, openEvents, monitoredAgents(state))!
+    .rows.find(item => item.id === "torvin")!;
+  assert.equal(openRow.spans.at(-1)?.label, "open: Supply locker");
 });
 
 test("timeline shows order parameters and the complete decision plan", () => {
@@ -1539,6 +1633,8 @@ test("Gantt reconstructs real positions and action durations rather than schedul
     { start: 495, end: 500, location: "forge" }
   ]);
   assert.equal(row.spans[0].kind, "travel");
+  assert.equal(row.spans[0].label,
+    `Walk to ${state.world!.entities["village-square"].name} via ${state.world!.entities["square-cottages"].name}`);
   assert.equal(row.spans[0].end - row.spans[0].start, 5);
   assert.equal(model.rows.length, 12);
   assert.equal(JSON.stringify(events), before);
@@ -1564,15 +1660,25 @@ test("walking tiles show the recorded plan destination and purpose for each rout
     timelineEvent(7, "action_result", 495, { request_id: "second", outcome: "APPLIED",
       explanation: "Reached the forge.", observation: timelineObservation(495, "forge", 500) })
   ];
+  const plannedObservation = (events[2].payload as Record<string, any>).observation;
+  plannedObservation.village.personal.walking_plan = {
+    origin: "cottages", destination: "forge", locations: ["village-square", "forge"],
+    doors: ["square-cottages", "square-forge"], next_step: 0, purpose: "Retrieve <iron> for the wagon",
+  };
   const projected = events.map(timelineEventProjection).filter(event => event !== null);
   const row = buildWorldTimeline(state, projected, monitoredAgents(state))!.rows
     .find(row => row.id === "torvin")!;
   const plan = row.spans.find(span => span.label === "plan walk")!;
-  assert.equal(plan.detail, "Purpose: Retrieve <iron> for the wagon. Planned route.");
+  assert.match(plan.detail, /Planned walk from .* to Torvin's forge/);
+  assert.match(plan.detail, /Full route: .* → Village square → Torvin's forge/);
+  assert.match(plan.detail, /Routes taken: .* → .*/);
+  assert.match(plan.detail, /Purpose: Retrieve <iron> for the wagon/);
   const spans = row.spans.filter(span => span.kind === "travel");
   assert.equal(spans.length, 2);
   for (const span of spans) {
     assert.equal(span.label, "Walk to Torvin's forge");
+    assert.match(span.detail, /Full route: .* → Village square → Torvin's forge/);
+    assert.match(span.detail, /Current leg: .* → .*/);
     assert.match(span.detail, /Purpose: Retrieve <iron> for the wagon/);
   }
   const markup = worldGanttMarkup(state, projected, monitoredAgents(state));

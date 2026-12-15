@@ -20,6 +20,25 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "d9cb24e793ee4f46bff427e659772f29",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-13T14:54:14.393949+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "d9cb24e793ee4f46bff427e659772f29:37"
+          ]
+        },
+        {
+          "reason": "The team has no available actions, and the world is not progressing.",
+          "evidence_ids": [
+            "d9cb24e793ee4f46bff427e659772f29:34"
+          ]
+        }
+      ]
     }
   ]
 }

@@ -24,6 +24,7 @@ import { escape } from "./html";
 import { renderDungeonAppeal } from "./dungeon-appeal";
 import { mountScenarioPlayback } from "./scenario-playback.ts";
 import { startAdventurePlay } from "./adventure-play.ts";
+import { startBenchmarkDashboard } from "./benchmark-dashboard.ts";
 import "./style.css";
 
 const app = document.querySelector<HTMLDivElement>("#app");
@@ -32,6 +33,8 @@ if (viewMode(location.search) === "play") {
   startAdventurePlay(app);
 } else if (viewMode(location.search) === "supply") {
   startTownSupply(app);
+} else if (viewMode(location.search) === "benchmarks") {
+  void startBenchmarkDashboard(app);
 } else if (viewMode(location.search) === "world") {
   startWorldMonitor(app);
 } else {
@@ -286,7 +289,7 @@ app.innerHTML = `
 `;
 
 const tabLabels: [DashboardTab, string][] = adminView ?
-  [["live", "Live"], ["cast", "Cast & setup"], ["story", "Story"], ["technical", "Technical"], ["village-policy", "Village policy"], ["settings", "Settings"]] :
+  [["live", "Live"], ["cast", "Cast & setup"], ["story", "Story"], ["technical", "Technical"], ["npc-agent", "NPC agent"], ["village-policy", "Village policy"], ["settings", "Settings"]] :
   [["live", "Play"], ["cast", "Cast"], ["story", "Story"]];
 let explicitTab = Boolean(location.hash);
 const tabs = document.querySelector<HTMLElement>(".dashboard-tabs");
@@ -348,6 +351,18 @@ if (adminView) {
   moveToTab("settings", "#connection-panel");
 } else {
   moveToTab("technical", "#supplier-panel", "#connection-panel");
+}
+if (adminView) {
+  const monitor = document.getElementById("panel-npc-agent");
+  if (!monitor) throw new Error("Missing NPC agent panel");
+  monitor.classList.add("npc-agent-monitor");
+  monitor.innerHTML = `<div class="npc-agent-monitor-heading">
+      <div><span class="eyebrow">INDEPENDENT NPC SERVICE</span><h2>NPC agent monitor</h2></div>
+      <label>Agent <select id="npc-agent-monitor-select" aria-label="NPC agent service"></select></label>
+    </div>
+    <p class="muted" id="npc-agent-monitor-status">No independent NPC service is attached.</p>
+    <iframe id="npc-agent-monitor-frame" title="Independent NPC agent monitor" hidden></iframe>`;
+  element<HTMLButtonElement>("tab-npc-agent").hidden = true;
 }
 document.querySelector("#observatory > .workspace")?.remove();
 
@@ -482,6 +497,7 @@ function applyState(next: State, playbackSnapshot = false): void {
   liveState = playbackSnapshot ? liveState : next;
   if (!playbackSnapshot && playback.active) return;
   state = next;
+  renderNpcAgentMonitor(next.config.external_agents);
   const id = next.run?.id ?? null;
   if (id !== activeRun) {
     if (!explicitTab) selectTab(dashboardTab("", adminView, Boolean(next.run)));
@@ -509,6 +525,7 @@ function applyState(next: State, playbackSnapshot = false): void {
     renderAssignments();
     renderTimeline();
   }
+
   if (!explicitTab) selectTab(dashboardTab("", adminView, Boolean(next.run)));
   if (!configured) {
     element<HTMLInputElement>("proxy-url").value = next.config.proxy.base_url;
@@ -559,6 +576,33 @@ function applyState(next: State, playbackSnapshot = false): void {
   renderInteractions();
   element("timeline-status").textContent = next.run?.completion_analysis?.status === "running" ? "Reviewing completed story…" :
     next.in_flight ? "Agent is deciding…" : (next.run?.status ?? "No active episode");
+}
+
+function renderNpcAgentMonitor(services: State["config"]["external_agents"]): void {
+  if (!adminView) return;
+  const entries = Object.entries(services ?? {});
+  const tab = element<HTMLButtonElement>("tab-npc-agent");
+  const panel = element<HTMLElement>("panel-npc-agent");
+  tab.hidden = entries.length === 0;
+  panel.hidden = entries.length === 0 || activeTab !== "npc-agent";
+  if (!entries.length) return;
+  const select = element<HTMLSelectElement>("npc-agent-monitor-select");
+  const status = element<HTMLParagraphElement>("npc-agent-monitor-status");
+  const frame = element<HTMLIFrameElement>("npc-agent-monitor-frame");
+  const selected = select.value;
+  select.innerHTML = entries.map(([actorId, service]) =>
+    `<option value="${escape(actorId)}" data-url="${escape(new URL("/admin", service.service_url).toString())}">${escape(actorId)}</option>`
+  ).join("");
+  select.value = entries.some(([actorId]) => actorId === selected) ? selected : entries[0][0];
+  const load = () => {
+    const option = select.selectedOptions[0];
+    const url = option?.dataset.url;
+    status.textContent = url ? `Connected to ${option?.textContent ?? "NPC agent"} service.` : "NPC service unavailable.";
+    frame.hidden = !url;
+    if (url && frame.src !== url) frame.src = url;
+  };
+  select.onchange = load;
+  load();
 }
 
 function renderTriage(): void {

@@ -10,8 +10,8 @@ import httpx
 import pytest
 
 from npc_sim.controller import Controller
-from npc_sim.models import AppConfig, Decision, ProxyConfig
-from npc_sim.storage import read_json
+from npc_sim.models import AppConfig, Decision, DependencyPlan, DependencyStep, ExternalAgentConfig, ProxyConfig, Scenario, StallPlannerConfig
+from npc_sim.storage import read_json, write_json
 from npc_sim.assessment import Finding, StoryReview
 from npc_sim.dungeon_master import DungeonMasterReview
 
@@ -137,7 +137,449 @@ def configuration(tmp_path):
     config = AppConfig.model_validate(read_json(ROOT / "data" / "config.json"))
     config.proxy.model = "test-model"
     config.budgets.max_seconds = 60
+    config.external_agents = {}
     return data, config
+
+
+def stalled_dependency_history():
+    return [{
+        "action_id": "search", "arguments": {"target": "sail-loft"},
+        "outcome": "NO_CHANGE", "code": "NOT_FOUND", "location_id": "sail-loft",
+        "explanation": "No new concealed features.", "made_progress": False,
+    } for _ in range(3)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("collect_explicitly,capacity,continue_after_progress", [
+    (False, None, True), (True, None, True), (False, 1, True), (False, None, False)])
+async def test_stall_planner_executes_revalidated_recipe_and_survives_save(
+        configuration, monkeypatch, collect_explicitly, capacity, continue_after_progress):
+    data, config = configuration
+    if capacity is not None:
+        path = data / "scenarios" / "saltglass-passage.json"
+        scenario = read_json(path)
+        scenario["body"]["capacity"] = capacity
+        write_json(path, scenario)
+    config.stall_planner = StallPlannerConfig(
+        llm=ProxyConfig(reasoning_model="planner-9b"), continue_after_progress=continue_after_progress)
+    from npc_sim.proxy import Proxy
+    plan = DependencyPlan(milestone="Make the mallet required by the signal float.", steps=[
+        DependencyStep(action_id="open", arguments={"target": "supply-locker"}, expected_outcome="Supplies exposed."),
+        DependencyStep(action_id="read", arguments={"target": "shipwright-notebook"}, expected_outcome="Recipe learned."),
+        DependencyStep(action_id="take", arguments={"target": "marlinspike"}, expected_outcome="Spike carried."),
+        DependencyStep(action_id="lash", arguments={
+            "target": "hardwood-billet", "binding": "sail-cord", "item": "marlinspike"},
+            expected_outcome="A rigging mallet is made."),
+        DependencyStep(action_id="go", arguments={"target": "floor-hatch"},
+                       expected_outcome="Leave with the tool without checking its location."),
+    ])
+    planning = AsyncMock(return_value=(plan, {}))
+    monkeypatch.setattr(Proxy, "dependency_plan", planning)
+    controller = Controller(ROOT, data, config)
+    controller.proxy = TestProxy(controller.proxy, [])
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "saltglass-passage", "decision_mode": "llm"})
+        assert not any(action["id"] == "take" for action in controller.observation["actions"])
+        controller.memory["recent"] = stalled_dependency_history()
+        controller.replan_count = 1
+        await controller.command("step")
+        assert controller.replan_count == 0
+        saved = await controller.command("save_episode", {"run_id": controller.run["id"], "name": "Planner checkpoint"})
+        await controller.command("load_episode", {
+            "current_run_id": controller.run["id"], "save_id": saved["save"]["id"]})
+        assert controller.memory["dependency_planner"]["calls"] == 1
+        assert len(controller.memory["dependency_planner"]["steps"]) == 4
+        for _ in range(3):
+            await controller.command("step")
+        assert controller.run["actions"] == 4
+        assert planning.await_count == 1
+        assert controller.proxy.contexts == []
+        results = [event["payload"] for event in controller.events.events
+                   if event["kind"] == "dependency_step_result"]
+        assert len(results) == 4
+        assert all(result["status"] == "advanced" and result["state_changed"] for result in results)
+        assert results[-1]["code"] == "PREPARED"
+        assert controller.memory["dependency_planner"]["follow_up"] is continue_after_progress
+        changes = controller.memory["dependency_planner"]["verified_changes"]
+        prepared = next(item for item in changes if item["code"] == "PREPARED")
+        assert prepared["appeared"] == ["rigging-mallet"]
+        assert set(prepared["disappeared"]) == {"hardwood-billet", "sail-cord"}
+        assert controller.memory["known_entities"]["hardwood-billet"]["absent_after_preparation"]["action_id"] == "lash"
+        interrupted = [e["payload"] for e in controller.events.events if e["kind"] == "dependency_plan_interrupted"]
+        assert len(interrupted[-1]["remaining_steps"]) == 1
+        assert controller.run["verification"]["status"] == "active"
+        assert controller.run["model_call_breakdown"]["dependency_planning"]["completed"] == 1
+        saved = await controller.command("save_episode", {
+            "run_id": controller.run["id"], "name": "Prepared tool checkpoint"})
+        await controller.command("load_episode", {
+            "current_run_id": controller.run["id"], "save_id": saved["save"]["id"]})
+        assert controller.memory["dependency_planner"]["verified_changes"][-1] == prepared
+        assert controller.memory["known_entities"]["sail-cord"]["absent_after_preparation"]["action_id"] == "lash"
+        if not continue_after_progress:
+            controller.memory["dependency_planner"]["follow_up"] = True
+            controller.proxy = TestProxy(controller.proxy.real_proxy, [("take", {"target": "rigging-mallet"})])
+            await controller.command("step")
+            assert planning.await_count == 1
+            assert len(controller.proxy.contexts) == 1
+            assert "rigging-mallet" in {item["id"] for item in controller.observation["self"]["inventory"]}
+            return
+        planning.return_value = (DependencyPlan(milestone="Collect the new tool", steps=[
+            *([DependencyStep(action_id="take", arguments={"target": "rigging-mallet"},
+                             expected_outcome="The new mallet is carried.")] if collect_explicitly else []),
+            DependencyStep(action_id="open", arguments={"target": "floor-hatch"}, expected_outcome="Hatch open."),
+            DependencyStep(action_id="go", arguments={"target": "floor-hatch"}, expected_outcome="Reach the cellar."),
+            DependencyStep(action_id="hit", arguments={"target": "signal-float", "item": "rigging-mallet"},
+                           expected_outcome="Float broken open."),
+        ]), {})
+        for _ in range(8):
+            await controller.command("step")
+            requests = [event["payload"] for event in controller.events.events if event["kind"] == "action_request"]
+            if requests[-1]["action_id"] == "hit":
+                break
+        assert planning.await_count == 2
+        context = json.loads(planning.await_args.args[1][-1]["content"])
+        assert context["memory"]["dependency_planner"]["verified_changes"][-1] == prepared
+        assert "rigging-mallet" in {item["id"] for item in controller.observation["self"]["inventory"]}
+        results = [event["payload"] for event in controller.events.events
+                   if event["kind"] == "dependency_step_result"]
+        assert results[-1]["outcome"] == "APPLIED"
+        assert results[-1]["status"] == "advanced"
+        assert controller.observation["self"]["location_id"] == "tide-cellar"
+        if not collect_explicitly:
+            repairs = [event["payload"] for event in controller.events.events
+                       if event["kind"] == "dependency_prerequisite"]
+            assert any(item["action_id"] == "take" and item["arguments"]["target"] == "rigging-mallet"
+                       for item in repairs)
+        if capacity is not None:
+            assert controller.memory["known_entities"]["marlinspike"]["location"] == "sail-loft"
+            assert all(item["id"] != "marlinspike" for item in controller.observation["self"]["inventory"])
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("continue_after_progress", [True, False])
+async def test_stall_planner_repairs_future_step_without_routine_backtracking(
+        configuration, monkeypatch, continue_after_progress):
+    data, config = configuration
+    config.stall_planner = StallPlannerConfig(
+        llm=ProxyConfig(model="planner-9b"), continue_after_progress=continue_after_progress)
+    from npc_sim.proxy import Proxy
+    planning = AsyncMock(side_effect=[
+        (DependencyPlan(milestone="Expose supplies", steps=[
+            DependencyStep(action_id="open", arguments={"target": "supply-locker"}, expected_outcome="Open."),
+            DependencyStep(action_id="take", arguments={"target": "invented-tool"}, expected_outcome="Carried."),
+        ]), {}),
+        (DependencyPlan(milestone="Collect the actual tool", steps=[
+            DependencyStep(action_id="take", arguments={"target": "marlinspike"}, expected_outcome="Carried."),
+        ]), {}),
+    ])
+    monkeypatch.setattr(Proxy, "dependency_plan", planning)
+    controller = Controller(ROOT, data, config)
+    controller.proxy = TestProxy(controller.proxy, [])
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "saltglass-passage", "decision_mode": "llm"})
+        controller.memory["recent"] = stalled_dependency_history()
+        await controller.command("step")
+        await controller.command("step")
+        assert planning.await_count == 2
+        assert controller.proxy.contexts == []
+        assert "marlinspike" in {item["id"] for item in controller.observation["self"]["inventory"]}
+        repair_context = json.loads(planning.await_args.args[1][-1]["content"])
+        assert repair_context["memory"]["dependency_planner"]["last_failure"]["step"]["arguments"] == {
+            "target": "invented-tool"}
+        assert controller.memory["dependency_planner"]["follow_up"] is continue_after_progress
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
+@pytest.mark.asyncio
+async def test_stall_only_planner_hands_off_success_then_replans_after_new_stall(configuration, monkeypatch):
+    data, config = configuration
+    config.stall_planner = StallPlannerConfig(
+        llm=ProxyConfig(model="planner-9b"), continue_after_progress=False)
+    from npc_sim.proxy import Proxy
+    planning = AsyncMock(side_effect=[
+        (DependencyPlan(milestone="Expose supplies", steps=[
+            DependencyStep(action_id="open", arguments={"target": "supply-locker"}, expected_outcome="Open."),
+        ]), {}),
+        (DependencyPlan(milestone="Leave the loft", steps=[
+            DependencyStep(action_id="go", arguments={"target": "floor-hatch"}, expected_outcome="Downstairs."),
+        ]), {}),
+    ])
+    monkeypatch.setattr(Proxy, "dependency_plan", planning)
+    controller = Controller(ROOT, data, config)
+    controller.proxy = TestProxy(controller.proxy, [
+        ("read", {"target": "shipwright-notebook"}), ("take", {"target": "marlinspike"}),
+        ("open", {"target": "floor-hatch"})])
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "saltglass-passage", "decision_mode": "llm"})
+        controller.memory["recent"] = stalled_dependency_history()
+        await controller.command("step")
+        assert not controller.memory["dependency_planner"]["follow_up"]
+        for _ in range(3):
+            await controller.command("step")
+        assert planning.await_count == 1
+        assert len(controller.proxy.contexts) == 3
+        controller.memory["recent"] = stalled_dependency_history()
+        decision = await controller._dependency_decision()
+        assert planning.await_count == 2
+        assert decision.action_id == "go"
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("continue_after_progress", [True, False])
+async def test_stall_planner_invalidates_no_change_instead_of_executing_tail(
+        configuration, monkeypatch, continue_after_progress):
+    data, config = configuration
+    config.stall_planner = StallPlannerConfig(
+        llm=ProxyConfig(model="planner-9b"), continue_after_progress=continue_after_progress)
+    from npc_sim.proxy import Proxy
+    monkeypatch.setattr(Proxy, "dependency_plan", AsyncMock(return_value=(DependencyPlan(
+        milestone="Expose supplies", steps=[
+            DependencyStep(action_id="open", arguments={"target": "floor-hatch"}, expected_outcome="Open."),
+            DependencyStep(action_id="open", arguments={"target": "floor-hatch"}, expected_outcome="Open again."),
+            DependencyStep(action_id="take", arguments={"target": "marlinspike"}, expected_outcome="Carried."),
+        ]), {})))
+    controller = Controller(ROOT, data, config)
+    controller.proxy = TestProxy(controller.proxy, [("open", {"target": "supply-locker"})])
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "saltglass-passage", "decision_mode": "llm"})
+        await controller.command("step")
+        controller.memory["recent"] = stalled_dependency_history()
+        await controller.command("step")
+        await controller.command("step")
+        assert controller.run["actions"] == 3
+        assert controller.memory["dependency_planner"]["steps"] == []
+        result = [e["payload"] for e in controller.events.events if e["kind"] == "dependency_step_result"][-1]
+        assert result["status"] == "invalidated"
+        assert result["outcome"] == "NO_CHANGE"
+        assert not result["state_changed"]
+        assert controller.memory["dependency_planner"]["follow_up"]
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
+@pytest.mark.asyncio
+async def test_stall_planner_revalidates_future_target_before_dispatch(configuration, monkeypatch):
+    data, config = configuration
+    config.stall_planner = StallPlannerConfig(llm=ProxyConfig(model="planner-9b"))
+    from npc_sim.proxy import Proxy
+    monkeypatch.setattr(Proxy, "dependency_plan", AsyncMock(return_value=(DependencyPlan(
+        milestone="Expose supplies", steps=[
+            DependencyStep(action_id="open", arguments={"target": "floor-hatch"}, expected_outcome="Open."),
+            DependencyStep(action_id="take", arguments={"target": "invented-tool"}, expected_outcome="Carried."),
+        ]), {})))
+    controller = Controller(ROOT, data, config)
+    controller.proxy = TestProxy(controller.proxy, [
+        ("open", {"target": "supply-locker"}), ("read", {"target": "shipwright-notebook"})])
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "saltglass-passage", "decision_mode": "llm"})
+        await controller.command("step")
+        controller.memory["recent"] = stalled_dependency_history()
+        await controller.command("step")
+        await controller.command("step")
+        assert any(e["kind"] == "dependency_plan_invalidated" for e in controller.events.events)
+        assert not any(e["kind"] == "action_request" and e["payload"]["arguments"].get("target") == "invented-tool"
+                       for e in controller.events.events)
+        assert len(controller.proxy.contexts) == 1
+        assert Proxy.dependency_plan.await_count == 2
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
+@pytest.mark.asyncio
+async def test_stall_planner_scope_and_rejected_plan_call_budget(configuration, monkeypatch):
+    data, config = configuration
+    config.stall_planner = StallPlannerConfig(
+        llm=ProxyConfig(model="planner-9b"), scenario_ids=["saltglass-passage"], max_calls=1)
+    from npc_sim.proxy import Proxy
+    planning = AsyncMock(return_value=(DependencyPlan(milestone="Invalid", steps=[
+        DependencyStep(action_id="invented-action", arguments={}, expected_outcome="Impossible."),
+    ]), {}))
+    monkeypatch.setattr(Proxy, "dependency_plan", planning)
+    controller = Controller(ROOT, data, config)
+    controller.proxy = TestProxy(controller.proxy, [])
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "saltglass-passage", "decision_mode": "llm"})
+        assert await controller._dependency_decision() is None
+        planning.assert_not_awaited()
+        controller.memory["recent"] = stalled_dependency_history()
+        controller.run["config"]["stall_planner"]["scenario_ids"] = ["moonwake-treasures"]
+        assert await controller._dependency_decision() is None
+        planning.assert_not_awaited()
+        controller.run["config"]["stall_planner"]["scenario_ids"] = ["saltglass-passage"]
+        assert await controller._dependency_decision() is None
+        controller.run["actions"] += 10
+        assert await controller._dependency_decision() is None
+        planning.assert_awaited_once()
+        assert any(e["kind"] == "dependency_plan_rejected" for e in controller.events.events)
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
+@pytest.mark.asyncio
+async def test_stall_planner_transport_failure_is_visible_and_never_dispatches(configuration, monkeypatch):
+    data, config = configuration
+    config.stall_planner = StallPlannerConfig(llm=ProxyConfig(model="planner-9b"))
+    from npc_sim.proxy import Proxy
+    from npc_sim.controller import LLMUnavailable
+    monkeypatch.setattr(Proxy, "dependency_plan", AsyncMock(side_effect=httpx.ConnectError(
+        "Planner unavailable", request=httpx.Request("POST", "http://127.0.0.1:9212/v1/chat/completions"))))
+    controller = Controller(ROOT, data, config)
+    controller.proxy = TestProxy(controller.proxy, [])
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "saltglass-passage", "decision_mode": "llm"})
+        controller.memory["recent"] = stalled_dependency_history()
+        with pytest.raises(LLMUnavailable):
+            await controller._dependency_decision()
+        assert controller.run["actions"] == 0
+        assert controller.run["model_call_breakdown"]["dependency_planning"]["failed"] == 1
+        assert not any(e["kind"] == "action_request" for e in controller.events.events)
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
+@pytest.mark.asyncio
+async def test_verified_skill_runs_before_reasoning_planner(configuration, monkeypatch):
+    data, config = configuration
+    config.stall_planner = StallPlannerConfig(llm=ProxyConfig(reasoning_model="planner-9b"))
+    from npc_sim import skill_memory
+    from npc_sim.proxy import Proxy
+    skill = skill_memory.LearnedSkill(
+        id="open-chart", scenario_id="saltglass-passage", scenario_hash="version",
+        goal_type="entity_prepared", milestone="Expose the supply locker",
+        trigger_actions=["open"], source_run_id="a" * 32,
+        steps=[DependencyStep(
+            action_id="open", arguments={"target": "supply-locker"},
+            expected_outcome="Supplies exposed.",
+        )],
+    )
+    monkeypatch.setattr(skill_memory, "matching", lambda *args, **kwargs: [skill])
+    planning = AsyncMock()
+    monkeypatch.setattr(Proxy, "dependency_plan", planning)
+    controller = Controller(ROOT, data, config)
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "saltglass-passage", "decision_mode": "llm"})
+        controller.memory["recent"] = stalled_dependency_history()
+
+        decision = await controller._dependency_decision()
+
+        assert decision is not None
+        assert decision.action_id == "open"
+        assert controller.memory["dependency_planner"]["active_skill_id"] == skill.id
+        planning.assert_not_awaited()
+        assert any(event["kind"] == "learned_skill_applied" for event in controller.events.events)
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
+@pytest.mark.asyncio
+async def test_external_npc_receives_verified_skill_instead_of_controller_dispatch(configuration, monkeypatch):
+    data, config = configuration
+    config.external_agents = {"npc-001": ExternalAgentConfig()}
+    config.stall_planner = StallPlannerConfig(llm=ProxyConfig(reasoning_model="planner-9b"))
+    from npc_sim import skill_memory
+    skill = skill_memory.LearnedSkill(
+        id="open-supply", scenario_id="saltglass-passage", scenario_hash="version",
+        goal_type="entity_prepared", milestone="Expose the supply locker",
+        trigger_actions=["open"], source_run_id="a" * 32,
+        steps=[DependencyStep(
+            action_id="open", arguments={"target": "supply-locker"},
+            expected_outcome="Supplies exposed.",
+        )],
+    )
+    monkeypatch.setattr(skill_memory, "matching", lambda *args, **kwargs: [skill])
+    controller = Controller(ROOT, data, config)
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "saltglass-passage", "decision_mode": "llm"})
+        controller.memory["recent"] = stalled_dependency_history()
+
+        decision = await controller._dependency_decision()
+
+        assert decision is None
+        assert any(event["kind"] == "learned_skill_offered_to_agent"
+                   for event in controller.events.events)
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
+@pytest.mark.asyncio
+async def test_completed_reasoning_plan_is_promoted_to_skill_memory(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "saltglass-passage", "decision_mode": "llm"})
+        step = DependencyStep(
+            action_id="open", arguments={"target": "supply-locker"},
+            expected_outcome="Supplies exposed.",
+        )
+        controller.memory["dependency_planner"] = {
+            "milestone": "Expose the supplies",
+            "steps": [step.model_dump(mode="json")],
+            "skill_steps": [step.model_dump(mode="json")],
+            "skill_trigger_actions": ["look", "open", "search"],
+        }
+
+        controller._dependency_result(
+            {"request_id": "verified", "action_id": "open",
+             "arguments": {"target": "supply-locker"}},
+            {"request_id": "verified", "outcome": "APPLIED", "code": "APPLIED",
+             "explanation": "The supply locker opens."},
+            "different-before-fingerprint",
+        )
+
+        memory = json.loads(
+            (data / "skill-memory" / "saltglass-passage.json").read_text(encoding="utf-8"))
+        assert len(memory["skills"]) == 1
+        assert memory["skills"][0]["status"] == "verified"
+        assert memory["skills"][0]["steps"][0]["action_id"] == "open"
+        assert any(event["kind"] == "learned_skill_verified"
+                   for event in controller.events.events)
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
+@pytest.mark.asyncio
+async def test_decision_seed_is_recorded_and_survives_episode_save(configuration):
+    data, config = configuration
+    config.proxy = ProxyConfig(model="test-model")
+    controller = Controller(ROOT, data, config)
+
+    class SeededProxy(TestProxy):
+        async def choose(self, model, messages, correlation_id, timeout, *, seed):
+            assert seed == 42
+            return await super().choose(model, messages, correlation_id, timeout)
+
+    controller.proxy = SeededProxy(controller.proxy, [
+        ("read", {"target": "visitor-ledger"}), ("look", {"target": "hall-arch"})])
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "zork", "decision_mode": "llm", "decision_seed": 42})
+        await controller.command("step")
+        decisions = [event for event in controller.events.events if event["kind"] == "decision"]
+        assert decisions[-1]["payload"]["decision_seed"] == 42
+        assert read_json(controller.events.directory / "run.json")["decision_seed"] == 42
+        saved = await controller.command("save_episode", {"run_id": controller.run["id"], "name": "seed test"})
+        await controller.command("load_episode", {
+            "current_run_id": controller.run["id"], "save_id": saved["save"]["id"]})
+        assert controller.run["decision_seed"] == 42
+        await controller.command("step")
+        assert controller.run["actions"] == 2
+    finally:
+        await controller.shutdown(preserve_paused=True)
 
 
 def test_deterministic_village_candidate_bypasses_model_and_preserves_strict_schema(configuration):
@@ -394,6 +836,38 @@ def test_deterministic_skill_recovery_returns_for_prism_before_door_loop(configu
 
     assert decision.action_id == "go"
     assert decision.arguments == {"target": "gallery-door"}
+
+
+def test_deterministic_planner_prioritizes_known_lock_prerequisite_over_voyage_exploration(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    controller.run = {
+        "id": "t" * 32, "actions": 70, "actor_id": "npc-001",
+        "goal": {"type": "treasures_returned", "revealed": True},
+    }
+    controller.observation = {"self": {"location_id": "reed-meadow", "inventory": []}}
+    lock = Decision(
+        action_id="go", arguments={"target": "meadow-path"},
+        justification="Retrieve the remembered iron key.",
+        expected_outcome="Reach the key.",
+    )
+    voyage = Decision(
+        action_id="go", arguments={"target": "hut-door"},
+        justification="Explore another route.",
+        expected_outcome="Return to the hut.",
+    )
+    controller._investigation_decision = lambda: None
+    controller._blocking_need_decision = lambda: None
+    controller._repeat_speech_exit_decision = lambda: None
+    controller._treasure_return_decision = lambda: None
+    controller._lock_prerequisite_decision = lambda **kwargs: lock
+    controller._voyage_objective_decision = lambda **kwargs: voyage
+    controller._nonprogress_travel_decision = lambda: None
+    controller._objective_priority_decision = lambda **kwargs: None
+
+    decision = controller._deterministic_decision()
+
+    assert decision is lock
 
 
 def test_objective_brief_routes_thief_toward_vault_trap(configuration):
@@ -663,6 +1137,65 @@ def test_loop_recovery_replaces_repeated_action_nonfatally(configuration):
     assert replacement is not None
     assert replacement.action_id == "go"
     assert replacement.arguments == {"target": "archive-path"}
+
+
+def test_loop_recovery_uses_an_alternative_enum_argument(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("t" * 32)
+    run_directory.mkdir(parents=True)
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "tic-tac-toe.json"))
+    controller.run = {
+        "id": "t" * 32, "actions": 6, "actor_id": "atlas", "session_id": "session",
+        "cycles": 3, "goal": {"type": "tic_tac_toe_completed"},
+    }
+    controller.memory["recent"] = [
+        {"action_id": "place_mark", "arguments": {"cell": 1},
+         "outcome": "NO_CHANGE", "location_id": "table"},
+    ]
+    controller.observation = {
+        "self": {"actor_id": "atlas", "location_id": "table", "body": {"capabilities": []}},
+        "actions": [{
+            "id": "place_mark", "availability": "available",
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "cell": {"type": "integer", "minimum": 1, "maximum": 9}},
+                "required": ["cell"], "additionalProperties": False,
+            },
+        }],
+        "tic_tac_toe": {"available_cells": [1, 3, 4]},
+    }
+
+    class EventStub:
+        events = []
+        directory = run_directory
+
+        def append(self, event):
+            self.events.append(event)
+            return event
+
+    controller.events = EventStub()
+    rejected = Decision(action_id="place_mark", arguments={"cell": 1},
+                        justification="test", expected_outcome="test")
+
+    replacement = controller._loop_recovery_decision(rejected)
+
+    assert replacement is not None
+    assert replacement.action_id == "place_mark"
+    assert replacement.arguments == {"cell": 3}
+    authoritative = controller._authoritative_game_decision(Decision(
+        action_id="play_tic_tac_toe", arguments={"cell": 1},
+        justification="test", expected_outcome="test",
+    ))
+    assert authoritative is None
+    controller.observation["actions"][0]["id"] = "play_tic_tac_toe"
+    authoritative = controller._authoritative_game_decision(Decision(
+        action_id="play_tic_tac_toe", arguments={"cell": 2},
+        justification="test", expected_outcome="test",
+    ))
+    assert authoritative is not None
+    assert authoritative.arguments == {"cell": 1}
 
 
 def test_complete_supply_order_normalizes_planning_verb(configuration):
@@ -959,7 +1492,7 @@ async def test_navigation_replan_prioritizes_carried_skill_supply_over_explorati
         for _ in range(2):
             await controller.command("step")
         controller.memory["navigation_stagnation"] = {"actions": 0, "replans": 1}
-        controller._lock_prerequisite_decision = lambda: None
+        controller._lock_prerequisite_decision = lambda **_kwargs: None
         controller._skill_prerequisite_decision = lambda supplies_only=False: None if supplies_only else Decision(
             action_id="go", arguments={"target": "study-door"},
             justification="Bring the carried supply to the observed work site.",
@@ -992,6 +1525,191 @@ def test_planning_brief_returns_a_carried_treasure_before_more_exploration(study
 
     assert brief["action_id"] == "go"
     assert brief["arguments"] == {"target": "study-door"}
+
+
+def test_treasure_brief_searches_local_prerequisite_before_old_frontier(study_recovery):
+    controller = study_recovery
+    controller.run["goal"]["revealed"] = True
+    controller.observation["visible_entities"][1]["open"] = True
+    controller.memory["known_entities"]["workshop-door"] = {
+        "kind": "door", "open": True, "last_seen_location": "crossed-gallery", "leads_to": "workshop"}
+
+    assert controller._unexplored_route_decision().arguments == {"target": "study-door"}
+    brief = controller._objective_planning_brief()
+    assert brief["action_id"] == "search"
+    assert brief["arguments"] == {"target": "ancient-bookcase"}
+
+
+def test_treasure_brief_leaves_delivery_site_for_observed_frontier(study_recovery):
+    controller = study_recovery
+    controller.run["goal"]["revealed"] = True
+    controller.memory["goal_progress"] = {"completed": ["sun-medallion"], "pending": ["moss-seal"]}
+    controller.observation["self"]["location_id"] = "entry-hall"
+    controller.observation["visible_entities"] = [
+        {"id": "hall-arch", "kind": "door", "leads_to": "crossed-gallery", "open": True},
+        {"id": "sun-medallion", "kind": "item", "takable": True},
+        {"id": "visitor-ledger", "kind": "item"},
+    ]
+    controller.observation["actions"] = [
+        {"id": "search", "availability": "available", "targets": ["visitor-ledger"],
+         "arguments_schema": {"type": "object", "properties": {
+             "target": {"type": "string", "enum": ["visitor-ledger"]}}, "required": ["target"]}},
+        {"id": "go", "availability": "available", "targets": ["hall-arch"],
+         "arguments_schema": {"type": "object", "properties": {
+             "target": {"type": "string", "enum": ["hall-arch"]}}, "required": ["target"]}},
+    ]
+    controller.memory["known_entities"]["workshop-door"] = {
+        "kind": "door", "open": True, "last_seen_location": "crossed-gallery", "leads_to": "workshop"}
+    assert controller._objective_planning_brief()["arguments"] == {"target": "hall-arch"}
+
+    controller.memory["known_entities"].pop("workshop-door")
+    assert controller._objective_planning_brief()["arguments"] == {"target": "visitor-ledger"}
+    controller.run["goal"]["revealed"] = False
+    controller.memory["known_entities"]["workshop-door"] = {
+        "kind": "door", "open": True, "last_seen_location": "crossed-gallery", "leads_to": "workshop"}
+    assert controller._objective_planning_brief()["arguments"] == {"target": "visitor-ledger"}
+
+
+@pytest.mark.parametrize("blocked,revision,expected", [
+    (False, "obs-2", "go"), (True, "obs-2", "open"),
+    (False, "obs-1", "open"), (False, None, "open"),
+])
+def test_loop_recovery_uses_only_current_traversable_brief(study_recovery, blocked, revision, expected):
+    controller = study_recovery
+    controller.observation["observation_revision"] = "obs-2"
+    controller.memory["objective_brief"] = {
+        "action_id": "go", "arguments": {"target": "study-door"},
+        "observation_revision": revision}
+    if blocked:
+        controller.observation["actions"][-1]["target_requirements"] = {"study-door": "Locked."}
+    rejected = Decision(action_id="look", arguments={"target": "study-door"},
+                        justification="Inspect.", expected_outcome="Observe.")
+    decision = controller._loop_recovery_decision(rejected)
+    assert decision.action_id == expected
+
+
+@pytest.mark.parametrize("blocked,visited,stale,expected", [
+    (False, False, False, True), (True, False, False, False),
+    (False, True, False, False), (False, False, True, False),
+])
+def test_new_frontier_respects_advertised_requirements_and_knowledge(
+        study_recovery, blocked, visited, stale, expected):
+    controller = study_recovery
+    controller.observation["observation_revision"] = "obs-2"
+    controller.memory["new_frontier"] = {
+        "observation_revision": "obs-1" if stale else "obs-2", "targets": ["study-door"]}
+    if visited:
+        controller.memory["visited_locations"]["crossed-gallery"] = ""
+    else:
+        controller.memory["visited_locations"].pop("crossed-gallery")
+    if blocked:
+        controller.observation["actions"][-1]["target_requirements"] = {"study-door": "Blocked."}
+    previous_step = controller.memory.get("active_typed_step")
+    previous_events = len(controller.events.events)
+    target = controller._new_frontier_target()
+    assert bool(target) is expected
+    assert controller.memory.get("active_typed_step") == previous_step
+    assert len(controller.events.events) == previous_events
+    decision = controller._new_frontier_decision()
+    assert bool(decision) is expected
+    if decision:
+        assert decision.arguments == {"target": "study-door"}
+
+
+def test_bridge_work_records_new_frontier_from_real_world_result(study_recovery, tmp_path):
+    from npc_sim.contracts import observation
+    from npc_sim.models import Scenario
+    from npc_sim.world import World
+    controller = study_recovery
+    controller.config.external_agents = {}
+    scenario = Scenario.model_validate(read_json(ROOT / "data" / "scenarios" / "zork.json"))
+    world = World(scenario, tmp_path / "world.json", "world", "npc", "session")
+    world.actor.location_id = "iron-stair"
+    world.actor.inventory = ["climbing-rope"]
+    world.state.entities["climbing-rope"].location = "npc"
+    world.state.entities["cellar-door"].open = True
+    world.state.entities["cellar-door"].locked = False
+    world.state.entities["cellar-lock"].locked = False
+    controller.observation = observation(world.observe())
+    controller.remember(controller.observation)
+    controller.events.events.append({"id": "test:1"})
+    controller.emit = lambda *_args, **_kwargs: None
+    request = {"request_id": "work", "action_id": "rig_winched_bridge",
+               "arguments": {"target": "bridge-winch"}}
+    result = world.act("work", world.revision(), request["action_id"], request["arguments"])
+    assert result["outcome"] == "APPLIED"
+
+    controller._accept_action_result(request, result, None, True)
+
+    decision = controller._new_frontier_decision()
+    assert decision.action_id == "go"
+    assert decision.arguments == {"target": "recovered-bridge"}
+    assert controller._objective_planning_brief()["arguments"] == {"target": "recovered-bridge"}
+
+
+def test_item_inspection_is_preserved_in_npc_memory(study_recovery):
+    controller = study_recovery
+    target = controller.observation["visible_entities"][0]["id"]
+    controller.events.events.append({"id": "test:inspection"})
+    controller.emit = lambda *_args, **_kwargs: None
+    result_observation = copy.deepcopy(controller.observation)
+    result_observation["observation_revision"] = "obs-inspected"
+    result_observation["location"] = {"description": "A quiet study."}
+    request = {
+        "request_id": "inspect",
+        "action_id": "look",
+        "arguments": {"target": target},
+    }
+    result = {
+        "observation": result_observation,
+        "outcome": "APPLIED",
+        "code": "APPLIED",
+        "explanation": "You inspect the item.",
+    }
+
+    controller._accept_action_result(request, result, None, True)
+
+    inspection = controller.memory["known_entities"][target]["inspection"]
+    assert inspection["count"] == 1
+    assert inspection["look"] == 1
+    assert inspection["last_action"] == "look"
+    assert inspection["last_revision"] == "obs-inspected"
+    controller.remember(result_observation)
+    assert controller.memory["known_entities"][target]["inspection"] == inspection
+    repeated = Decision(
+        action_id="look", arguments={"target": target},
+        justification="Inspect the current state.",
+        expected_outcome="Learn whether the item changed.",
+    )
+    assert controller._inspection_is_redundant(repeated)
+
+    changed_observation = copy.deepcopy(result_observation)
+    changed_observation["observation_revision"] = "obs-world-change"
+    changed_observation["visible_entities"][0]["status"] = "changed-elsewhere"
+    controller.remember(changed_observation)
+    assert not controller._inspection_is_redundant(repeated)
+
+    controller.observation = changed_observation
+    controller._accept_action_result(request, {
+        "observation": changed_observation,
+        "outcome": "APPLIED",
+        "code": "APPLIED",
+        "explanation": "You re-inspect the changed item.",
+    }, None, True)
+    assert controller._inspection_is_redundant(repeated)
+
+    controller._accept_action_result({
+        "request_id": "unlock",
+        "action_id": "unlock",
+        "arguments": {"target": target},
+    }, {
+        "observation": result_observation,
+        "outcome": "APPLIED",
+        "code": "APPLIED",
+        "explanation": "You change the item.",
+    }, None, True)
+    assert not controller._inspection_is_redundant(repeated)
+    assert controller.memory["known_entities"][target]["inspection"]["needs_reinspection"]
 
 
 def test_treasure_policy_does_not_pick_up_an_already_delivered_relic(study_recovery):
@@ -1240,6 +1958,35 @@ def test_navigation_loop_detects_three_rooms_with_intervening_inspection(study_r
     assert not controller._repeats_travel_cycle(decision)
 
 
+@pytest.mark.parametrize("made_progress,leads_to,should_replan", [
+    (False, "lagoon", True), (True, "lagoon", False), (False, "elsewhere", False),
+    (False, None, False)])
+def test_dependency_plan_rejects_only_observed_unproductive_immediate_reversal(
+        study_recovery, made_progress, leads_to, should_replan):
+    controller = study_recovery
+    controller.observation["self"]["location_id"] = "pools"
+    controller.observation["visible_entities"] = [
+        {"id": "ledge", "kind": "door", "open": True, "leads_to": leads_to}]
+    controller.observation["actions"] = [{
+        "id": "go", "availability": "available", "targets": ["ledge"],
+        "arguments_schema": {"type": "object", "properties": {
+            "target": {"type": "string", "enum": ["ledge"]}}, "required": ["target"]}}]
+    controller.memory["recent"] = [
+        {"action_id": "go", "location_id": "lagoon", "made_progress": False},
+        {"action_id": "go", "arguments": {"target": "ledge"}, "outcome": "APPLIED",
+         "location_id": "pools", "made_progress": made_progress}]
+    controller.memory["dependency_planner"] = {
+        "milestone": "Reach the next location",
+        "steps": [DependencyStep(action_id="go", arguments={"target": "ledge"},
+                                 expected_outcome="Travel.").model_dump(mode="json")]}
+
+    if should_replan:
+        with pytest.raises(ValueError, match="immediately reverses"):
+            controller._dependency_step_decision()
+    else:
+        assert controller._dependency_step_decision().arguments == {"target": "ledge"}
+
+
 def test_navigation_stagnation_bounds_replans_and_resets_after_real_progress(study_recovery):
     controller = study_recovery
     controller.run["config"] = controller.config.model_dump(mode="json")
@@ -1251,6 +1998,82 @@ def test_navigation_stagnation_bounds_replans_and_resets_after_real_progress(stu
     controller.memory["recent"][-1]["made_progress"] = True
     assert not controller._navigation_stagnation()
     assert "navigation_stagnation" not in controller.memory
+
+
+def test_dependency_retrieval_crosses_long_known_route_without_waiving_unrelated_stagnation(study_recovery):
+    controller = study_recovery
+    controller.run["config"] = controller.config.model_dump(mode="json")
+    controller.run["config"]["budgets"]["repetition_window"] = 4
+    controller.run["actions"] = 0
+    controller.memory["known_entities"] = {
+        f"exit-{index}": {"kind": "door", "open": True, "last_seen_location": f"room-{index}",
+                         "leads_to": f"room-{index - 1}"}
+        for index in range(1, 13)
+    }
+    controller.memory["known_entities"]["observed-tool"] = {
+        "kind": "item", "takable": True, "last_seen_location": "room-0"}
+    controller.memory["dependency_planner"] = {
+        "milestone": "Retrieve the personally observed tool.",
+        "steps": [DependencyStep(action_id="hit", arguments={"target": "cache", "item": "observed-tool"},
+                                 expected_outcome="Open the cache.").model_dump(mode="json")],
+    }
+    controller.observation["self"]["inventory"] = []
+    for index in range(12, 0, -1):
+        exit_id = f"exit-{index}"
+        controller.observation["self"]["location_id"] = f"room-{index}"
+        controller.observation["visible_entities"] = [{
+            "id": exit_id, **controller.memory["known_entities"][exit_id]}]
+        controller.observation["actions"] = [{
+            "id": "go", "availability": "available", "targets": [exit_id],
+            "arguments_schema": {"type": "object", "properties": {
+                "target": {"type": "string", "enum": [exit_id]}}, "required": ["target"]}}]
+        decision = controller._dependency_step_decision()
+        assert decision.arguments == {"target": exit_id}
+        controller.run["actions"] += 1
+        controller.observation["self"]["location_id"] = f"room-{index - 1}"
+        controller.memory["recent"] = [{
+            "action_id": "go", "arguments": decision.arguments, "outcome": "APPLIED", "made_progress": False}]
+        assert not controller._navigation_stagnation()
+    controller.run["actions"] += 1
+    for _ in range(7):
+        assert not controller._navigation_stagnation()
+    assert controller._navigation_stagnation()
+
+
+@pytest.mark.parametrize("observed_item", [True, False])
+def test_planned_observed_item_retrieval_preserves_only_verified_route_movement(study_recovery, observed_item):
+    controller = study_recovery
+    controller.run["actions"] = 0
+    controller.observation["self"]["location_id"] = "room-1"
+    controller.observation["self"]["inventory"] = []
+    controller.observation["visible_entities"] = [
+        {"id": "exit-1", "kind": "door", "open": True, "leads_to": "room-0"}]
+    controller.observation["actions"] = [{
+        "id": "go", "availability": "available", "targets": ["exit-1"],
+        "arguments_schema": {"type": "object", "properties": {
+            "target": {"type": "string", "enum": ["exit-1"]}}, "required": ["target"]}}]
+    controller.memory["known_entities"] = {
+        "exit-1": {"kind": "door", "open": True, "last_seen_location": "room-1", "leads_to": "room-0"}}
+    if observed_item:
+        controller.memory["known_entities"]["tool"] = {
+            "kind": "item", "takable": True, "last_seen_location": "room-0"}
+    controller.memory["recent"] = []
+    controller.memory["dependency_planner"] = {
+        "milestone": "Collect a tool",
+        "steps": [
+            DependencyStep(action_id="go", arguments={"target": "exit-1"}, expected_outcome="Reach the tool.")
+            .model_dump(mode="json"),
+            DependencyStep(action_id="take", arguments={"target": "tool"}, expected_outcome="Carry the tool.")
+            .model_dump(mode="json")]}
+    decision = controller._dependency_step_decision()
+    controller.run["actions"] += 1
+    controller.observation["self"]["location_id"] = "room-0"
+    controller.memory["recent"] = [{
+        "action_id": "go", "arguments": decision.arguments, "outcome": "APPLIED", "made_progress": False}]
+    controller.memory["navigation_stagnation"] = {"actions": 3, "replans": 1}
+    controller.run["config"] = controller.config.model_dump(mode="json")
+    controller.run["config"]["budgets"]["repetition_window"] = 4
+    assert controller._navigation_stagnation() is not observed_item
 
 
 def test_local_recovery_does_not_search_passages_or_carried_keys(study_recovery):
@@ -1265,6 +2088,131 @@ def test_local_recovery_does_not_search_passages_or_carried_keys(study_recovery)
     controller.observation["actions"] = [search]
 
     assert controller._local_exploration_decision() is None
+
+
+def test_external_npc_does_not_dispatch_engine_deterministic_decisions(configuration):
+    data, config = configuration
+    config.external_agents = {"npc-001": ExternalAgentConfig()}
+    controller = Controller(ROOT, data, config)
+    controller.run = {"actor_id": "npc-001"}
+
+    assert controller._uses_engine_dispatched_decision("hybrid") is False
+    config.external_agents = {}
+    assert controller._uses_engine_dispatched_decision("hybrid") is True
+    assert controller._uses_engine_dispatched_decision("llm") is False
+
+
+def test_external_npc_does_not_receive_engine_override_after_model_choice(configuration):
+    data, config = configuration
+    config.external_agents = {"npc-001": ExternalAgentConfig()}
+    controller = Controller(ROOT, data, config)
+    controller.run = {"actor_id": "npc-001"}
+    controller.observation = {
+        "actions": [
+            {"id": "take", "availability": "available"},
+            {"id": "go", "availability": "available"},
+        ],
+    }
+
+    assert controller._uses_engine_dispatched_decision("hybrid") is False
+
+
+def test_remembered_route_memory_returns_next_observed_edge(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    controller.run = {"id": "route-run", "actor_id": "npc-001"}
+    controller.memory["route_memory"] = {"edges": {
+        "survey-field:observatory-entry:old-observatory": {
+            "origin": "survey-field", "destination": "old-observatory",
+            "action_id": "go", "arguments": {"target": "observatory-entry"},
+            "route_id": "observatory-entry",
+        },
+        "survey-field:survey-path:salt-orchard": {
+            "origin": "survey-field", "destination": "salt-orchard",
+            "action_id": "go", "arguments": {"target": "survey-path"},
+            "route_id": "survey-path",
+        },
+        "salt-orchard:orchard-path:far-shore": {
+            "origin": "salt-orchard", "destination": "far-shore",
+            "action_id": "go", "arguments": {"target": "orchard-path"},
+            "route_id": "orchard-path",
+        },
+        "far-shore:gangway:cutter-deck": {
+            "origin": "far-shore", "destination": "cutter-deck",
+            "action_id": "go", "arguments": {"target": "gangway"},
+            "route_id": "gangway",
+        },
+    }}
+    controller.memory["known_entities"] = {}
+    controller.observation = {
+        "self": {"location_id": "survey-field"},
+        "actions": [{
+            "id": "go", "availability": "available", "targets": ["survey-path"],
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "target": {"type": "string", "enum": ["survey-path"]},
+                },
+                "required": ["target"], "additionalProperties": False,
+            },
+        }],
+    }
+
+    decision = controller._remembered_route_decision(
+        "cutter-deck", "Follow the remembered return route.")
+
+    assert decision is not None
+    assert decision.action_id == "go"
+    assert decision.arguments == {"target": "survey-path"}
+
+    controller.observation["self"]["location_id"] = "old-observatory"
+    controller.observation["actions"][0]["targets"] = ["observatory-entry"]
+    controller.observation["actions"][0]["arguments_schema"]["properties"]["target"]["enum"] = [
+        "observatory-entry"
+    ]
+    reversed_decision = controller._remembered_route_decision(
+        "cutter-deck", "Follow the remembered return route.")
+    assert reversed_decision is not None
+    assert reversed_decision.arguments == {"target": "observatory-entry"}
+
+
+def test_external_npc_guidance_does_not_emit_deterministic_execution(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    emitted = []
+    controller.emit = lambda kind, payload: emitted.append((kind, payload))
+    controller._planning_guidance_only = True
+    descriptor = {
+        "arguments_schema": {
+            "type": "object", "properties": {
+                "target": {"type": "string", "enum": ["door"]},
+            },
+            "required": ["target"], "additionalProperties": False,
+        },
+    }
+
+    decision = controller._validated_deterministic_action(
+        descriptor, "go", {"target": "door"},
+        "Suggested next step for the NPC model.", "guidance-only",
+    )
+
+    assert decision is not None
+    assert "active_typed_step" not in controller.memory
+    assert not any(kind == "deterministic_plan_step" for kind, _ in emitted)
+
+
+def test_local_recovery_skips_verified_delivered_treasure_but_can_search_other_items(study_recovery):
+    controller = study_recovery
+    controller.memory["goal_progress"] = {"completed": ["sun-medallion"]}
+    controller.observation["visible_entities"] = [
+        {"id": "sun-medallion", "kind": "item"}, {"id": "lantern", "kind": "item"}]
+    search = controller.observation["actions"][1]
+    search["targets"] = ["sun-medallion", "lantern"]
+    search["arguments_schema"]["properties"]["target"]["enum"] = search["targets"]
+    controller.observation["actions"] = [search]
+
+    assert controller._local_exploration_decision().arguments == {"target": "lantern"}
+    controller.memory["goal_progress"]["completed"] = []
+    assert controller._local_exploration_decision().arguments == {"target": "sun-medallion"}
 
 
 def test_carried_relic_does_not_trigger_unnecessary_capacity_drop(study_recovery):
@@ -1293,7 +2241,7 @@ async def test_recent_actions_record_novelty_instead_of_successful_travel_as_pro
     controller.proxy = TestProxy(controller.proxy, [
         ("read", {"target": "visitor-ledger"}), ("go", {"target": "hall-arch"}),
         ("go", {"target": "hall-arch"}), ("go", {"target": "hall-arch"})])
-    controller._lock_prerequisite_decision = lambda: None
+    controller._lock_prerequisite_decision = lambda **_kwargs: None
     await controller.start_worker()
     try:
         await controller.command("start", {"scenario_id": "zork", "decision_mode": "llm"})
@@ -1304,6 +2252,86 @@ async def test_recent_actions_record_novelty_instead_of_successful_travel_as_pro
         assert all(item["fingerprint"] for item in recent)
     finally:
         await controller.shutdown(preserve_paused=True)
+
+
+@pytest.mark.asyncio
+async def test_model_call_telemetry_separates_success_and_failure_without_provider_guess(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    controller.run = {"id": "run"}
+    emitted = []
+    controller.emit = lambda kind, payload: emitted.append((kind, payload))
+
+    async def succeed():
+        return "value", {"usage": {"total_tokens": 10}}
+
+    async def fail():
+        raise ValueError("Invalid response")
+
+    async def failed_lease():
+        from npc_sim.models import NpcServiceError, TurnLeaseResult
+        return TurnLeaseResult(lease_id="lease", run_id="run", world_id="world", actor_id="actor",
+                               status="failed", error=NpcServiceError(
+                                   code="model_unavailable", message="Not available"))
+
+    async def failed_lease_with_metadata():
+        return await failed_lease(), {"usage": None}
+
+    assert await controller._instrument_model_request(succeed(), "decision", "one") == (
+        "value", {"usage": {"total_tokens": 10}})
+    with pytest.raises(ValueError, match="Invalid response"):
+        await controller._instrument_model_request(fail(), "dm_review", "two")
+    await controller._instrument_model_request(failed_lease_with_metadata(), "decision", "three")
+    assert controller.run["model_call_breakdown"]["decision"]["completed"] == 1
+    assert controller.run["model_call_breakdown"]["decision"]["reported_usage"] == {"total_tokens": 10}
+    assert controller.run["model_call_breakdown"]["decision"]["usage_reported_requests"] == 1
+    assert controller.run["model_call_breakdown"]["dm_review"]["failed"] == 1
+    assert controller.run["model_call_breakdown"]["decision"]["failed"] == 1
+    finished = [payload for kind, payload in emitted if kind == "model_call_finished"]
+    assert finished[0]["usage"]["total_tokens"] == 10
+    assert finished[1]["status"] == "failed"
+    assert finished[2]["error_code"] == "model_unavailable"
+    assert all(item["provider_calls"] is None for item in finished)
+
+
+@pytest.mark.asyncio
+async def test_local_model_identity_reports_alias_and_redacted_loaded_files(configuration, monkeypatch):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    controller.run = {"id": "run"}
+    emitted = []
+    controller.emit = lambda kind, payload: emitted.append((kind, payload))
+    from npc_sim.models import ExternalAgentConfig, LocalInferenceConfig
+    agent = ExternalAgentConfig(
+        llm=ProxyConfig(base_url="http://127.0.0.1:9201/v1"),
+        local_inference=LocalInferenceConfig(enabled=True))
+
+    scales = [1.0]
+
+    async def respond(request):
+        body = {
+            "/props": {"model_alias": "alias", "model_path": r"C:\private\Qwen3-Q4.gguf"},
+            "/v1/models": {"data": [{"id": "alias", "meta": {"ftype": "Q4"}}]},
+            "/lora-adapters": [{"path": r"C:\private\adapter.gguf", "scale": scales[0]}],
+        }[request.url.path]
+        return httpx.Response(200, json=body)
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr("npc_sim.controller.httpx.AsyncClient",
+                        lambda **_kwargs: real_client(transport=httpx.MockTransport(respond)))
+    await controller._capture_local_model_identity("npc:one", agent)
+    identity = controller.run["model_identities"]["npc:one"]
+    assert identity["alias"] == "alias"
+    assert identity["model_file"] == "Qwen3-Q4.gguf"
+    assert identity["quantization"] == "Q4"
+    assert identity["adapters"] == [{"file": "adapter.gguf", "scale": 1.0}]
+    assert "private" not in json.dumps(emitted)
+    await controller._capture_local_model_identity("npc:one", agent)
+    assert len(emitted) == 1
+    scales[0] = 0.5
+    await controller._capture_local_model_identity("npc:one", agent)
+    assert controller.run["model_identities"]["npc:one"]["adapters"][0]["scale"] == 0.5
+    assert len(emitted) == 2
 
 
 def test_skill_prerequisite_does_not_repeat_a_remembered_completed_challenge(study_recovery):
@@ -1792,6 +2820,961 @@ def test_skill_prerequisite_advances_after_completed_challenge(configuration, tm
     assert decision.action_id == "take"
     assert decision.arguments == {"target": "wire-coil"}
     assert controller.memory["active_typed_step"]["intent"] == "acquire"
+
+
+def test_moonwake_planner_takes_visible_voyage_supply(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("m" * 32)
+    run_directory.mkdir(parents=True)
+    controller.emit = lambda *args, **kwargs: None
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "moonwake-treasures.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.run = {
+        "id": "m" * 32, "actor_id": "npc-001", "actions": 0,
+        "goal": {"type": "treasures_returned", "revealed": True},
+    }
+    controller.observation = {
+        "self": {
+            "actor_id": "npc-001", "location_id": "harbor-home", "inventory": [],
+            "body": {"capabilities": ["move", "manipulate"]},
+        },
+        "visible_entities": [
+            {"id": "provision-parcel", "kind": "item", "takable": True},
+            {"id": "home-stairs", "kind": "door", "open": True},
+        ],
+        "actions": [{
+            "id": "take", "availability": "available", "targets": ["provision-parcel"],
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "target": {"type": "string", "enum": ["provision-parcel"]},
+                },
+                "required": ["target"], "additionalProperties": False,
+            },
+        }],
+    }
+
+    decision = controller._voyage_objective_decision()
+
+    assert decision is not None
+    assert decision.action_id == "take"
+    assert decision.arguments == {"target": "provision-parcel"}
+
+
+def test_moonwake_planner_executes_ready_advertised_recipe(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("n" * 32)
+    run_directory.mkdir(parents=True)
+    controller.emit = lambda *args, **kwargs: None
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "moonwake-treasures.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.run = {
+        "id": "n" * 32, "actor_id": "npc-001", "actions": 5,
+        "goal": {"type": "treasures_returned", "revealed": True},
+    }
+    controller.observation = {
+        "self": {
+            "actor_id": "npc-001", "location_id": "storage-loft",
+            "inventory": [{"id": "lantern-wick"}, {"id": "spark-strips"}],
+            "body": {"capabilities": ["move", "manipulate"]},
+        },
+        "visible_entities": [
+            {"id": "lantern-wick", "kind": "item", "takable": True},
+            {"id": "spark-strips", "kind": "item", "takable": True},
+        ],
+        "actions": [{
+            "id": "light_lantern", "availability": "available",
+            "targets": ["lantern-wick", "spark-strips"],
+            "arguments_schema": {
+                "type": "object",
+                "properties": {
+                    "target": {"type": "string", "enum": ["lantern-wick"]},
+                    "ignition": {"type": "string", "enum": ["spark-strips"]},
+                },
+                "required": ["target", "ignition"], "additionalProperties": False,
+            },
+        }],
+    }
+
+    decision = controller._voyage_objective_decision()
+
+    assert decision is not None
+    assert decision.action_id == "light_lantern"
+    assert decision.arguments == {"target": "lantern-wick", "ignition": "spark-strips"}
+
+
+def test_moonwake_planner_drops_journal_after_first_beach_arrival(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("o" * 32)
+    run_directory.mkdir(parents=True)
+    controller.emit = lambda *args, **kwargs: None
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "moonwake-treasures.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.run = {
+        "id": "o" * 32, "actor_id": "npc-001", "actions": 8,
+        "goal": {"type": "treasures_returned", "revealed": True},
+    }
+    controller.observation = {
+        "self": {
+            "actor_id": "npc-001", "location_id": "crescent-beach",
+            "inventory": [{"id": "resonant-journal"}, {"id": "provision-parcel"}],
+            "body": {"capabilities": ["move", "manipulate"]},
+        },
+        "visible_entities": [
+            {"id": "resonant-journal", "kind": "item", "takable": True},
+        ],
+        "actions": [
+            {
+                "id": "teleport", "availability": "available", "targets": [],
+                "arguments_schema": {
+                    "type": "object", "properties": {
+                        "word": {"type": "string", "enum": ["MOONWAKE"]},
+                    },
+                    "required": ["word"], "additionalProperties": False,
+                },
+            },
+            {
+                "id": "drop", "availability": "available",
+                "targets": ["resonant-journal", "provision-parcel"],
+                "arguments_schema": {
+                    "type": "object", "properties": {
+                        "target": {
+                            "type": "string",
+                            "enum": ["resonant-journal", "provision-parcel"],
+                        },
+                    },
+                    "required": ["target"], "additionalProperties": False,
+                },
+            },
+        ],
+    }
+
+    decision = controller._voyage_objective_decision()
+
+    assert decision is not None
+    assert decision.action_id == "drop"
+    assert decision.arguments == {"target": "resonant-journal"}
+
+
+def test_moonwake_planner_reclaims_journal_for_pending_home_work(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("s" * 32)
+    run_directory.mkdir(parents=True)
+    controller.emit = lambda *args, **kwargs: None
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "moonwake-treasures.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.run = {
+        "id": "s" * 32, "actor_id": "npc-001", "actions": 30,
+        "goal": {"type": "treasures_returned", "revealed": True},
+    }
+    controller.memory["completed_voyage_actions"] = ["recruit"]
+    controller.observation = {
+        "self": {
+            "actor_id": "npc-001", "location_id": "crescent-beach",
+            "inventory": [{"id": "claw-mallet"}],
+            "body": {"capabilities": ["move", "manipulate"]},
+        },
+        "visible_entities": [
+            {"id": "resonant-journal", "kind": "item", "takable": True},
+        ],
+        "actions": [{
+            "id": "take", "availability": "available", "targets": ["resonant-journal"],
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "target": {"type": "string", "enum": ["resonant-journal"]},
+                },
+                "required": ["target"], "additionalProperties": False,
+            },
+        }],
+    }
+
+    decision = controller._voyage_objective_decision()
+
+    assert decision is not None
+    assert decision.action_id == "take"
+    assert decision.arguments == {"target": "resonant-journal"}
+
+
+def test_moonwake_planner_reclaims_journal_for_home_locked_key(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("u" * 32)
+    run_directory.mkdir(parents=True)
+    controller.emit = lambda *args, **kwargs: None
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "moonwake-treasures.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.run = {
+        "id": "u" * 32, "actor_id": "npc-001", "actions": 70,
+        "goal": {"type": "treasures_returned", "revealed": True},
+    }
+    controller.memory["completed_voyage_actions"] = [
+        "light_lantern", "pull_nails", "collect_fish", "feed_crabs", "recruit",
+    ]
+    controller.memory["known_entities"] = {
+        "chart-lock": {
+            "id": "chart-lock", "kind": "lock", "locked": True,
+            "last_seen_location": "navigator-hut",
+        },
+        "iron-key": {
+            "id": "iron-key", "kind": "item", "takable": True,
+            "location": "harbor-home", "last_seen_location": "harbor-home",
+        },
+    }
+    controller.observation = {
+        "self": {
+            "actor_id": "npc-001", "location_id": "crescent-beach", "inventory": [],
+            "body": {"capabilities": ["move", "manipulate"]},
+        },
+        "visible_entities": [
+            {"id": "resonant-journal", "kind": "item", "takable": True},
+        ],
+        "actions": [{
+            "id": "take", "availability": "available", "targets": ["resonant-journal"],
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "target": {"type": "string", "enum": ["resonant-journal"]},
+                },
+                "required": ["target"], "additionalProperties": False,
+            },
+        }],
+    }
+
+    decision = controller._voyage_objective_decision()
+
+    assert decision is not None
+    assert decision.action_id == "take"
+    assert decision.arguments == {"target": "resonant-journal"}
+
+
+def test_moonwake_planner_does_not_route_home_for_unproduced_key(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("w" * 32)
+    run_directory.mkdir(parents=True)
+    controller.emit = lambda *args, **kwargs: None
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "moonwake-treasures.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.run = {
+        "id": "w" * 32, "actor_id": "npc-001", "actions": 16,
+        "goal": {"type": "treasures_returned", "revealed": True},
+    }
+    controller.memory["completed_voyage_actions"] = ["light_lantern"]
+    controller.memory["known_entities"] = {
+        "sea-door": {
+            "id": "sea-door", "kind": "door", "open": False, "locked": True,
+            "last_seen_location": "stone-hall",
+        },
+    }
+    controller.observation = {
+        "self": {
+            "actor_id": "npc-001", "location_id": "crescent-beach",
+            "inventory": [{"id": "storm-lantern"}, {"id": "provision-parcel"}],
+            "body": {"capabilities": ["move", "manipulate"]},
+        },
+        "visible_entities": [
+            {"id": "meadow-path", "kind": "door", "open": True, "leads_to": "reed-meadow"},
+        ],
+        "actions": [{
+            "id": "go", "availability": "available", "targets": ["meadow-path"],
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "target": {"type": "string", "enum": ["meadow-path"]},
+                },
+                "required": ["target"], "additionalProperties": False,
+            },
+        }],
+    }
+
+    decision = controller._voyage_objective_decision()
+
+    assert decision is not None
+    assert decision.action_id == "go"
+    assert decision.arguments == {"target": "meadow-path"}
+
+
+def test_moonwake_planner_drops_resolved_key_for_seed_lure(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("v" * 32)
+    run_directory.mkdir(parents=True)
+    controller.emit = lambda *args, **kwargs: None
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "moonwake-treasures.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.run = {
+        "id": "v" * 32, "actor_id": "npc-001", "actions": 108,
+        "goal": {"type": "treasures_returned", "revealed": True},
+    }
+    controller.memory["completed_voyage_actions"] = [
+        "light_lantern", "pull_nails", "collect_fish", "feed_crabs", "recruit",
+    ]
+    controller.memory["known_entities"] = {
+        "chart-lock": {
+            "id": "chart-lock", "kind": "lock", "locked": False,
+            "last_seen_location": "navigator-hut",
+        },
+        "sea-door": {
+            "id": "sea-door", "kind": "door", "locked": False,
+            "last_seen_location": "stone-hall",
+        },
+    }
+    controller.observation = {
+        "self": {
+            "actor_id": "npc-001", "location_id": "navigator-hut",
+            "inventory": [{"id": "iron-key"}],
+            "body": {"capabilities": ["move", "manipulate"]},
+        },
+        "visible_entities": [
+            {"id": "seed-lure", "kind": "item", "takable": True},
+        ],
+        "actions": [
+            {
+                "id": "take", "availability": "blocked",
+                "targets": ["seed-lure"], "reason": "No remaining capacity.",
+                "arguments_schema": {
+                    "type": "object", "properties": {
+                        "target": {"type": "string", "enum": ["seed-lure"]},
+                    },
+                    "required": ["target"], "additionalProperties": False,
+                },
+            },
+            {
+                "id": "drop", "availability": "available", "targets": ["iron-key"],
+                "arguments_schema": {
+                    "type": "object", "properties": {
+                        "target": {"type": "string", "enum": ["iron-key"]},
+                    },
+                    "required": ["target"], "additionalProperties": False,
+                },
+            },
+        ],
+    }
+
+    decision = controller._voyage_objective_decision()
+
+    assert decision is not None
+    assert decision.action_id == "drop"
+    assert decision.arguments == {"target": "iron-key"}
+
+
+def test_moonwake_planner_retrieves_chart_for_return_voyage(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("r" * 32)
+    run_directory.mkdir(parents=True)
+    controller.emit = lambda *args, **kwargs: None
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "moonwake-treasures.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.run = {
+        "id": "r" * 32, "actor_id": "npc-001", "actions": 160,
+        "goal": {"type": "treasures_returned", "revealed": True},
+    }
+    controller.memory["completed_voyage_actions"] = ["build_cutter", "sail_out"]
+    controller.memory["last_sail_destination"] = "far-shore"
+    controller.memory["known_entities"] = {
+        "bearing-chart": {
+            "id": "bearing-chart", "kind": "item", "takable": True,
+            "last_seen_location": "old-observatory",
+        },
+    }
+    controller.observation = {
+        "self": {
+            "actor_id": "npc-001", "location_id": "old-observatory",
+            "inventory": [{"id": "star-atlas"}, {"id": "moon-coins"}],
+            "body": {"capabilities": ["move", "manipulate"]},
+        },
+        "visible_entities": [{"id": "bearing-chart", "kind": "item", "takable": True}],
+        "actions": [{
+            "id": "take", "availability": "available", "targets": ["bearing-chart"],
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "target": {"type": "string", "enum": ["bearing-chart"]},
+                },
+                "required": ["target"], "additionalProperties": False,
+            },
+        }],
+    }
+
+    decision = controller._voyage_objective_decision()
+
+    assert decision is not None
+    assert decision.action_id == "take"
+    assert decision.arguments == {"target": "bearing-chart"}
+
+    controller.observation["self"]["inventory"] = [
+        {"id": item} for item in (
+            "claw-mallet", "cork-belt", "launch-key", "spade",
+            "kite-bird", "star-atlas", "moon-coins",
+        )
+    ]
+    controller.observation["actions"] = [
+        {
+            "id": "take", "availability": "blocked", "targets": ["bearing-chart"],
+            "reason": "No remaining capacity.",
+        },
+        {
+            "id": "drop", "availability": "available", "targets": [
+                "claw-mallet", "cork-belt", "launch-key", "spade",
+                "kite-bird", "star-atlas", "moon-coins",
+            ],
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "target": {"type": "string", "enum": [
+                        "claw-mallet", "cork-belt", "launch-key", "spade",
+                        "kite-bird", "star-atlas", "moon-coins",
+                    ]},
+                },
+                "required": ["target"], "additionalProperties": False,
+            },
+        },
+    ]
+    decision = controller._voyage_objective_decision()
+    assert decision is not None
+    assert decision.action_id == "drop"
+    assert decision.arguments == {"target": "spade"}
+
+
+def test_moonwake_planner_stages_sailcloth_for_empty_jar(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("x" * 32)
+    run_directory.mkdir(parents=True)
+    controller.emit = lambda *args, **kwargs: None
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "moonwake-treasures.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.run = {
+        "id": "x" * 32, "actor_id": "npc-001", "actions": 50,
+        "goal": {"type": "treasures_returned", "revealed": True},
+    }
+    controller.memory["completed_voyage_actions"] = ["light_lantern", "pull_nails"]
+    controller.observation = {
+        "self": {
+            "actor_id": "npc-001", "location_id": "island-workshop",
+            "inventory": [{"id": "sailcloth"}],
+            "body": {"capabilities": ["move", "manipulate"]},
+        },
+        "visible_entities": [
+            {"id": "empty-jar", "kind": "item", "takable": True},
+        ],
+        "actions": [
+            {
+                "id": "take", "availability": "blocked", "targets": ["empty-jar"],
+                "arguments_schema": {
+                    "type": "object", "properties": {
+                        "target": {"type": "string", "enum": ["empty-jar"]},
+                    },
+                    "required": ["target"], "additionalProperties": False,
+                },
+            },
+            {
+                "id": "drop", "availability": "available", "targets": ["sailcloth"],
+                "arguments_schema": {
+                    "type": "object", "properties": {
+                        "target": {"type": "string", "enum": ["sailcloth"]},
+                    },
+                    "required": ["target"], "additionalProperties": False,
+                },
+            },
+        ],
+    }
+
+    decision = controller._voyage_objective_decision()
+
+    assert decision is not None
+    assert decision.action_id == "drop"
+    assert decision.arguments == {"target": "sailcloth"}
+    assert controller.memory["staged_voyage_supplies"]["sailcloth"] == "island-workshop"
+
+    controller.observation["self"]["inventory"] = []
+    controller.observation["actions"] = [{
+        "id": "take", "availability": "available", "targets": ["sailcloth"],
+        "arguments_schema": {
+            "type": "object", "properties": {
+                "target": {"type": "string", "enum": ["sailcloth"]},
+            },
+            "required": ["target"], "additionalProperties": False,
+        },
+    }]
+    controller.observation["visible_entities"] = [
+        {"id": "sailcloth", "kind": "item", "takable": True},
+    ]
+
+    assert controller._voyage_objective_decision() is None
+
+
+def test_moonwake_planner_stages_spade_until_fish_route_resolved(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("y" * 32)
+    run_directory.mkdir(parents=True)
+    controller.emit = lambda *args, **kwargs: None
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "moonwake-treasures.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.run = {
+        "id": "y" * 32, "actor_id": "npc-001", "actions": 50,
+        "goal": {"type": "treasures_returned", "revealed": True},
+    }
+    controller.memory["completed_voyage_actions"] = ["light_lantern", "pull_nails"]
+    controller.observation = {
+        "self": {
+            "actor_id": "npc-001", "location_id": "sail-chamber",
+            "inventory": [{"id": "spade"}],
+            "body": {"capabilities": ["move", "manipulate"]},
+        },
+        "visible_entities": [],
+        "actions": [{
+            "id": "drop", "availability": "available", "targets": ["spade"],
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "target": {"type": "string", "enum": ["spade"]},
+                },
+                "required": ["target"], "additionalProperties": False,
+            },
+        }],
+    }
+
+    decision = controller._voyage_objective_decision()
+
+    assert decision is not None
+    assert decision.action_id == "drop"
+    assert decision.arguments == {"target": "spade"}
+    assert controller.memory["staged_voyage_supplies"]["spade"] == "sail-chamber"
+
+
+def test_moonwake_planner_follows_unvisited_observed_frontier(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("p" * 32)
+    run_directory.mkdir(parents=True)
+    controller.emit = lambda *args, **kwargs: None
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "moonwake-treasures.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.run = {
+        "id": "p" * 32, "actor_id": "npc-001", "actions": 9,
+        "goal": {"type": "treasures_returned", "revealed": True},
+    }
+    controller.memory["visited_locations"] = ["crescent-beach"]
+    controller.memory["known_entities"] = {
+        "meadow-path": {
+            "id": "meadow-path", "kind": "door", "open": True,
+            "last_seen_location": "crescent-beach", "leads_to": "reed-meadow",
+        },
+    }
+    controller.observation = {
+        "self": {
+            "actor_id": "npc-001", "location_id": "crescent-beach", "inventory": [],
+            "body": {"capabilities": ["move", "manipulate"]},
+        },
+        "visible_entities": [{
+            "id": "meadow-path", "kind": "door", "open": True,
+            "leads_to": "reed-meadow",
+        }],
+        "actions": [{
+            "id": "go", "availability": "available", "targets": ["meadow-path"],
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "target": {"type": "string", "enum": ["meadow-path"]},
+                },
+                "required": ["target"], "additionalProperties": False,
+            },
+        }],
+    }
+
+    decision = controller._voyage_objective_decision()
+
+    assert decision is not None
+    assert decision.action_id == "go"
+    assert decision.arguments == {"target": "meadow-path"}
+
+
+def test_moonwake_planner_returns_for_known_recruitment_supply(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("q" * 32)
+    run_directory.mkdir(parents=True)
+    controller.emit = lambda *args, **kwargs: None
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "moonwake-treasures.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.run = {
+        "id": "q" * 32, "actor_id": "npc-001", "actions": 12,
+        "goal": {"type": "treasures_returned", "revealed": True},
+    }
+    controller.memory["visited_locations"] = [
+        "harbor-home", "chart-study", "roof-terrace", "crescent-beach",
+        "reed-meadow", "navigator-hut",
+    ]
+    controller.memory["known_entities"] = {
+        "provision-parcel": {
+            "id": "provision-parcel", "kind": "item", "takable": True,
+            "last_seen_location": "harbor-home",
+        },
+        "hut-door": {
+            "id": "hut-door", "kind": "door", "open": True,
+            "last_seen_location": "navigator-hut", "leads_to": "reed-meadow",
+        },
+        "meadow-path": {
+            "id": "meadow-path", "kind": "door", "open": True,
+            "last_seen_location": "reed-meadow", "leads_to": "crescent-beach",
+        },
+        "home-mosaic": {
+            "id": "home-mosaic", "kind": "door", "open": True,
+            "last_seen_location": "crescent-beach", "leads_to": "roof-terrace",
+        },
+        "roof-door": {
+            "id": "roof-door", "kind": "door", "open": True,
+            "last_seen_location": "roof-terrace", "leads_to": "chart-study",
+        },
+        "home-stairs": {
+            "id": "home-stairs", "kind": "door", "open": True,
+            "last_seen_location": "chart-study", "leads_to": "harbor-home",
+        },
+    }
+    controller.observation = {
+        "self": {
+            "actor_id": "npc-001", "location_id": "navigator-hut", "inventory": [],
+            "body": {"capabilities": ["move", "manipulate"]},
+        },
+        "visible_entities": [
+            {"id": "hut-door", "kind": "door", "open": True, "leads_to": "reed-meadow"},
+        ],
+        "actions": [
+            {
+                "id": "recruit", "availability": "blocked",
+                "targets": ["navigator"],
+                "reason": "Carry the supplies requested by the navigator.",
+            },
+            {
+                "id": "go", "availability": "available", "targets": ["hut-door"],
+                "arguments_schema": {
+                    "type": "object", "properties": {
+                        "target": {"type": "string", "enum": ["hut-door"]},
+                    },
+                    "required": ["target"], "additionalProperties": False,
+                },
+            },
+        ],
+    }
+
+    decision = controller._voyage_objective_decision()
+
+    assert decision is not None
+    assert decision.action_id == "go"
+    assert decision.arguments == {"target": "hut-door"}
+
+
+def test_moonwake_planner_frees_capacity_for_anchor_spade(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("z" * 32)
+    run_directory.mkdir(parents=True)
+    controller.emit = lambda *args, **kwargs: None
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "moonwake-treasures.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.run = {
+        "id": "z" * 32, "actor_id": "npc-001", "actions": 155,
+        "goal": {"type": "treasures_returned", "revealed": True},
+    }
+    controller.memory["completed_voyage_actions"] = [
+        "light_lantern", "pull_nails", "collect_fish", "feed_crabs", "recruit",
+    ]
+    controller.memory["known_entities"] = {
+        "spade": {
+            "id": "spade", "kind": "item", "takable": True,
+            "last_seen_location": "sail-chamber",
+        },
+    }
+    inventory = [
+        "storm-lantern", "claw-mallet", "cork-belt", "iron-key",
+        "kite-bird", "bearing-chart", "seed-lure",
+    ]
+    controller.observation = {
+        "self": {
+            "actor_id": "npc-001", "location_id": "reed-meadow",
+            "inventory": [{"id": item, "inventory_units": 1} for item in inventory],
+            "body": {"capabilities": ["move", "manipulate"]},
+        },
+        "visible_entities": [],
+        "actions": [{
+            "id": "drop", "availability": "available", "targets": inventory,
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "target": {"type": "string", "enum": inventory},
+                },
+                "required": ["target"], "additionalProperties": False,
+            },
+        }],
+    }
+
+    decision = controller._voyage_objective_decision()
+
+    assert decision is not None
+    assert decision.action_id == "drop"
+    assert decision.arguments == {"target": "iron-key"}
+
+
+def test_moonwake_planner_reads_chart_before_pacing_and_digging(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("c" * 32)
+    run_directory.mkdir(parents=True)
+    controller.emit = lambda *args, **kwargs: None
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "moonwake-treasures.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.run = {
+        "id": "c" * 32, "actor_id": "npc-001", "actions": 136,
+        "goal": {"type": "treasures_returned", "revealed": True},
+    }
+    controller.memory["completed_voyage_actions"] = ["build_cutter", "sail_out", "fly_bird"]
+    controller.memory["known_entities"] = {
+        "bearing-chart": {
+            "id": "bearing-chart", "readable": True, "location": "npc-001",
+            "last_seen_location": "survey-field",
+        },
+    }
+    controller.observation = {
+        "self": {
+            "actor_id": "npc-001", "location_id": "survey-field",
+            "inventory": [{"id": "bearing-chart"}, {"id": "spade"}],
+            "body": {"capabilities": ["move", "manipulate"]},
+        },
+        "visible_entities": [{"id": "bearing-ground"}],
+        "actions": [
+            {"id": "read", "availability": "available", "targets": ["bearing-chart"],
+             "arguments_schema": {"type": "object", "properties": {
+                 "target": {"type": "string", "enum": ["bearing-chart"]}},
+                 "required": ["target"], "additionalProperties": False}},
+            {"id": "pace", "availability": "available", "targets": ["bearing-ground"],
+             "arguments_schema": {"type": "object", "properties": {
+                 "target": {"type": "string", "enum": ["bearing-ground"]},
+                 "count": {"type": "integer"}}, "required": ["target", "count"],
+                 "additionalProperties": False}},
+            {"id": "dig", "availability": "available", "targets": ["bearing-ground", "spade"],
+             "arguments_schema": {"type": "object", "properties": {
+                 "target": {"type": "string", "enum": ["bearing-ground"]},
+                 "item": {"type": "string", "enum": ["spade"]}},
+                 "required": ["target", "item"], "additionalProperties": False}},
+        ],
+    }
+
+    decision = controller._voyage_objective_decision()
+
+    assert decision is not None
+    assert decision.action_id == "read"
+    assert decision.arguments == {"target": "bearing-chart"}
+
+    controller.memory["known_entities"]["bearing-chart"]["text"] = (
+        "Measure exactly 24 paces, then dig.")
+    decision = controller._voyage_objective_decision()
+    assert decision is not None
+    assert decision.action_id == "pace"
+    assert decision.arguments == {"target": "bearing-ground", "count": 24}
+
+    controller.memory["paced_dig_sites"] = {
+        "bearing-ground": {"count": 24, "observation_revision": "obs-paced"},
+    }
+    decision = controller._voyage_objective_decision()
+    assert decision is not None
+    assert decision.action_id == "dig"
+    assert decision.arguments == {"target": "bearing-ground", "item": "spade"}
+
+
+def test_moonwake_planner_takes_spade_when_at_staged_location(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("a" * 30 + "ba")
+    run_directory.mkdir(parents=True)
+    controller.emit = lambda *args, **kwargs: None
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "moonwake-treasures.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.run = {
+        "id": "a" * 30 + "ba", "actor_id": "npc-001", "actions": 80,
+        "goal": {"type": "treasures_returned", "revealed": True},
+    }
+    controller.memory["completed_voyage_actions"] = [
+        "light_lantern", "pull_nails", "collect_fish", "feed_crabs", "recruit",
+    ]
+    controller.memory["known_entities"] = {
+        "spade": {
+            "id": "spade", "kind": "item", "takable": True,
+            "last_seen_location": "island-workshop",
+        },
+    }
+    controller.observation = {
+        "self": {
+            "actor_id": "npc-001", "location_id": "island-workshop",
+            "inventory": [], "body": {"capabilities": ["move", "manipulate"]},
+        },
+        "visible_entities": [{"id": "spade", "kind": "item", "takable": True}],
+        "actions": [{
+            "id": "take", "availability": "available", "targets": ["spade"],
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "target": {"type": "string", "enum": ["spade"]},
+                },
+                "required": ["target"], "additionalProperties": False,
+            },
+        }],
+    }
+
+    decision = controller._voyage_objective_decision()
+
+    assert decision is not None
+    assert decision.action_id == "take"
+    assert decision.arguments == {"target": "spade"}
+
+
+def test_moonwake_spade_route_avoids_narrow_fissure(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("a" * 31 + "b")
+    run_directory.mkdir(parents=True)
+    controller.emit = lambda *args, **kwargs: None
+    scenario = Scenario.model_validate(read_json(
+        ROOT / "data" / "scenarios" / "moonwake-treasures.json"))
+    controller.observation = {
+        "self": {"location_id": "lookout-hill"},
+        "actions": [{
+            "id": "go", "availability": "available",
+            "targets": ["hill-path", "narrow-fissure"],
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "target": {"type": "string", "enum": ["hill-path", "narrow-fissure"]},
+                },
+                "required": ["target"], "additionalProperties": False,
+            },
+        }],
+    }
+
+    decision = controller._scenario_route_decision(
+        scenario, "sail-chamber", "Retrieve the spade.", "bulk-route",
+        carried_units=2,
+    )
+
+    assert decision is not None
+    assert decision.arguments == {"target": "hill-path"}
+
+
+def test_moonwake_planner_leaves_bulk_supply_until_wide_route_opens(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("r" * 32)
+    run_directory.mkdir(parents=True)
+    controller.emit = lambda *args, **kwargs: None
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "moonwake-treasures.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.run = {
+        "id": "r" * 32, "actor_id": "npc-001", "actions": 18,
+        "goal": {"type": "treasures_returned", "revealed": True},
+    }
+    controller.memory["known_entities"] = {
+        "sea-door": {
+            "id": "sea-door", "kind": "door", "open": False, "locked": True,
+            "last_seen_location": "sail-chamber",
+        },
+    }
+    controller.observation = {
+        "self": {
+            "actor_id": "npc-001", "location_id": "sail-chamber",
+            "inventory": [{"id": "provision-parcel"}, {"id": "storm-lantern"}],
+            "body": {"capabilities": ["move", "manipulate"]},
+        },
+        "visible_entities": [
+            {"id": "precut-planks", "kind": "item", "takable": True},
+        ],
+        "actions": [{
+            "id": "take", "availability": "available", "targets": ["precut-planks"],
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "target": {"type": "string", "enum": ["precut-planks"]},
+                },
+                "required": ["target"], "additionalProperties": False,
+            },
+        }],
+    }
+
+    assert controller._voyage_objective_decision() is None
+
+
+def test_deterministic_skill_planner_collects_supply_for_capable_teammate(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    run_directory = data / "runs" / ("d" * 32)
+    run_directory.mkdir(parents=True)
+    controller.emit = lambda *args, **kwargs: None
+    from npc_sim.storage import write_json
+    write_json(run_directory / "scenario.json", read_json(
+        ROOT / "data" / "scenarios" / "divided-temple.json"))
+    controller.events = SimpleNamespace(directory=run_directory)
+    controller.run = {
+        "id": "d" * 32, "actor_id": "sprite", "actions": 3,
+        "session_id": "fixture-session",
+        "goal": {"type": "all_actors_at_exit_location", "revealed": True},
+        "verification": {"evidence": {"cooperative_work": {
+            "ignite_brazier": "sprite",
+        }}},
+    }
+    controller.observation = {
+        "observation_revision": "fixture-observation",
+        "self": {
+            "actor_id": "sprite", "location_id": "fire-balcony", "inventory": [],
+            "body": {"capabilities": ["move", "manipulate", "fly", "heatproof", "fire_magic"]},
+        },
+        "visible_entities": [{"id": "frost-seal", "kind": "item"}],
+        "visible_actors": [],
+        "skill_challenges": [{"id": "ignite_brazier", "completed_by": "sprite"}],
+        "actions": [{
+            "id": "take", "availability": "available", "targets": ["frost-seal"],
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "target": {"type": "string", "enum": ["frost-seal"]},
+                },
+                "required": ["target"], "additionalProperties": False,
+            },
+        }],
+    }
+
+    brief = controller._objective_planning_brief()
+
+    assert brief is not None
+    assert brief["mode"] == "objective_step"
+    assert brief["action_id"] == "take"
+    assert brief["arguments"] == {"target": "frost-seal"}
+    assert controller.memory["active_typed_step"]["step_id"] == \
+        "skill-handoff-take:cool_arch:frost-seal"
 
 
 def test_supply_only_routing_does_not_send_unskilled_actor_toward_other_challenge(configuration):
@@ -2380,6 +4363,149 @@ async def test_world_connection_failure_is_not_treated_as_llm_outage(configurati
         assert controller.run["model_calls"] == 0
         assert not any(event["kind"] == "control" and event["payload"].get("source") == "llm_unavailable"
                        for event in controller.events.events)
+    finally:
+        await controller.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_preparation_quest_crosses_newly_opened_exit_before_junk_searches(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    controller.proxy = TestProxy(controller.proxy, [
+        ("open", {"target": "floor-hatch"}), ("look", {"target": "floor-hatch"})])
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "saltglass-passage", "decision_mode": "llm"})
+        await controller.command("step")
+        await controller.command("step")
+        requests = [event["payload"] for event in controller.events.events if event["kind"] == "action_request"]
+        assert [(request["action_id"], request["arguments"]) for request in requests] == [
+            ("open", {"target": "floor-hatch"}), ("go", {"target": "floor-hatch"})]
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
+@pytest.mark.asyncio
+async def test_blocking_nap_overrides_search_and_preserves_escape(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    controller.proxy = TestProxy(controller.proxy, [
+        ("search", {"target": "cell"}), ("go", {"target": "archway"})])
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "sleepy-room", "decision_mode": "llm"})
+        await controller.command("step")
+        request = next(event["payload"] for event in controller.events.events
+                       if event["kind"] == "action_request")
+        assert (request["action_id"], request["arguments"]) == ("nap", {"duration": 1})
+        await controller.command("step")
+        assert controller.run["status"] == "succeeded"
+    finally:
+        await controller.shutdown()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scenario_id,prefix,action,arguments", [
+    ("saltglass-passage", [
+        ("open", {"target": "floor-hatch"}), ("go", {"target": "floor-hatch"})],
+     None, {"target": "far-quay", "location": "far-quay"}),
+    ("moonwake-treasures", [
+        ("read", {"target": "home-notice"}), ("go", {"target": "home-stairs"}),
+        ("open", {"target": "roof-door"}), ("go", {"target": "roof-door"})],
+     "go", {"target": "home-stairs"}),
+])
+async def test_failed_model_repair_uses_current_validated_brief(configuration, scenario_id, prefix, action, arguments):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    controller.proxy = TestProxy(controller.proxy, prefix)
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": scenario_id, "decision_mode": "llm"})
+        for _ in prefix:
+            await controller.command("step")
+        action = action or controller.run["goal"]["id"]
+        controller.proxy.actions = iter([(action, arguments), (action, arguments)])
+        await controller.command("step")
+        assert controller.run["status"] == "paused"
+        assert controller.run["actions"] == len(prefix) + 1
+        recoveries = [event["payload"] for event in controller.events.events
+                      if event["kind"] == "loop_recovery"]
+        assert any("Model repair failed" in event.get("reason", "") for event in recoveries)
+        requests = [event["payload"] for event in controller.events.events if event["kind"] == "action_request"]
+        assert len(requests) == len(prefix) + 1
+        assert requests[-1]["action_id"] != action or requests[-1]["arguments"] != arguments
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
+@pytest.mark.asyncio
+async def test_observed_second_lock_fetches_key_without_room_oscillation(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    prefix = [
+        ("take", {"target": "rock"}),
+        ("hit", {"target": "box", "item": "rock"}),
+        ("hit", {"target": "box", "item": "rock"}),
+        ("drop", {"target": "rock"}),
+        ("take", {"target": "silver-key"}),
+        ("unlock", {"target": "door-one", "item": "silver-key"}),
+        ("open", {"target": "door-one"}),
+        ("go", {"target": "door-one"}),
+        ("go", {"target": "door-one"}),
+    ]
+    controller.proxy = TestProxy(controller.proxy, prefix)
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "two-locked-rooms", "decision_mode": "llm"})
+        for index, _ in enumerate(prefix):
+            await controller.command("step")
+            if index == 6:
+                step = controller._objective_priority_decision()
+                assert (step.action_id, step.arguments) == ("go", {"target": "door-one"})
+        assert controller.run["status"] == "paused"
+        requests = [event["payload"] for event in controller.events.events if event["kind"] == "action_request"]
+        assert (requests[-1]["action_id"], requests[-1]["arguments"]) == ("look", {"target": "door-two"})
+        for expected_action, expected_arguments in [
+                ("go", {"target": "door-one"}),
+                ("drop", {"target": "silver-key"}),
+                ("take", {"target": "brass-key"})]:
+            step = controller._objective_priority_decision()
+            assert (step.action_id, step.arguments) == (expected_action, expected_arguments)
+            controller.proxy.actions = iter([(expected_action, expected_arguments)])
+            await controller.command("step")
+        assert "brass-key" in {item["id"] for item in controller.observation["self"]["inventory"]}
+        controller.proxy.actions = iter([
+            ("go", {"target": "door-one"}),
+            ("unlock", {"target": "door-two", "item": "brass-key"}),
+            ("open", {"target": "door-two"}),
+            ("go", {"target": "door-two"}),
+        ])
+        for _ in range(4):
+            await controller.command("step")
+        assert controller.run["status"] == "succeeded"
+    finally:
+        await controller.shutdown(preserve_paused=True)
+
+
+@pytest.mark.asyncio
+async def test_dm_cannot_declare_no_actions_when_blocking_nap_is_available(configuration):
+    data, config = configuration
+    controller = Controller(ROOT, data, config)
+    controller.proxy = TestProxy(controller.proxy, [])
+    await controller.start_worker()
+    try:
+        await controller.command("start", {"scenario_id": "sleepy-room", "decision_mode": "llm"})
+        controller.run["actions"] = 1
+        evidence_id = next(event["id"] for event in reversed(controller.events.events)
+                           if event["kind"] == "observation")
+        controller.proxy.review_progress = AsyncMock(return_value=(
+            DungeonMasterReview(verdict="defeat", findings=[
+                Finding(reason="No actions remain.", evidence_ids=[evidence_id])]), {}))
+        await controller.review_team_progress()
+        assert controller.run["status"] == "ready"
+        deferred = next(event["payload"] for event in controller.events.events
+                        if event["kind"] == "dungeon_master_defeat_deferred")
+        assert deferred["next_step"] == {"action_id": "nap", "arguments": {"duration": 1}}
     finally:
         await controller.shutdown()
 
