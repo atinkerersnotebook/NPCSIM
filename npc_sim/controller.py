@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import shutil
 import time
 from collections import Counter
@@ -20,7 +21,8 @@ from pydantic import ValidationError
 
 from npc_sim.contracts import action_result, goal_result, observation
 from npc_sim.mcp_client import WorldClient
-from npc_sim.models import AppConfig, BudgetExtension, Budgets, ClockMode, ClockRequest, CognitiveCheckpoint, Decision, DecisionMode, DependencyStep, EpisodeLoadRequest, EpisodeSave, EpisodeSaveRequest, PlayerActionRequest, ReopenRequest, RunModeRequest, Scenario, SkillMode, TurnLeaseResult, TurnMode, VillagePlanStep, WorldState
+from npc_sim.models import AgencyChoice, AgencyConfig, AppConfig, BudgetExtension, Budgets, ClockMode, ClockRequest, CognitiveCheckpoint, Decision, DecisionMode, DecisionPolicy, DependencyStep, EpisodeLoadRequest, EpisodeSave, EpisodeSaveRequest, PlayerActionRequest, ReopenRequest, RunModeRequest, Scenario, SkillMode, TurnLeaseResult, TurnMode, VillagePlanStep, WorldState
+from npc_sim import agency
 from npc_sim.proxy import EmptyModelResponse, Proxy
 from npc_sim.prompt_context import REVIEW_EVENTS, memory_context, public_proxy_messages
 from npc_sim.storage import EventStore, StoryStore, read_json, write_json
@@ -379,12 +381,15 @@ class Controller:
             turn_mode = turn_mode or "shared_round"
             decision_mode = args.get("decision_mode", self.run.get("decision_mode", "hybrid")
                                        if name == "reset" and self.run else "hybrid")
+            decision_policy = args.get("decision_policy", self.run.get("decision_policy", "directed")
+                                       if name == "reset" and self.run else "directed")
+            agency_config = args.get("agency", self.run.get("agency") if name == "reset" and self.run else None)
             decision_seed = args.get("decision_seed")
             if decision_seed is None and name == "reset" and self.run:
                 decision_seed = self.run.get("decision_seed")
             await self.new_run(args.get("objective"), scenario_id, assignments, skill_mode, turn_mode,
                                args.get("generation_save_id"), args.get("player_controlled", False),
-                               decision_mode, decision_seed)
+                               decision_mode, decision_seed, decision_policy, agency_config)
         elif name == "assess":
             if not self.run or self.run["status"] not in TERMINAL:
                 raise ValueError("End the attempt before assessing its completed story.")
@@ -744,17 +749,24 @@ class Controller:
             "max_model_calls": previous["max_model_calls"] + request.add_model_calls,
             "max_seconds": previous["max_seconds"] + request.add_seconds,
         })
+        agency_config = None
+        if self.run.get("decision_policy") in {"agency", "strict_agency"}:
+            agency_config = AgencyConfig.model_validate(self.run.get("agency") or {}).model_copy(
+                update={"token_budget": AgencyConfig.model_validate(
+                    self.run.get("agency") or {}).token_budget + request.add_tokens})
         if not math.isfinite(updated.max_seconds):
             raise ValueError("The extended time limit must be finite.")
         reopening = self.run["status"] == "budget_exceeded"
         if reopening:
-            exhausted = [
-                label for label, used, limit in (
+            limits = [("tokens", self.run.get("tokens_used", 0), agency_config.token_budget)] \
+                if agency_config is not None else [
                     ("actions", self.run["actions"], updated.max_actions),
+                ]
+            limits += [
                     ("model calls", self.run["model_calls"], updated.max_model_calls),
                     ("active seconds", self.run["elapsed_seconds"], updated.max_seconds),
-                ) if used >= limit
-            ]
+                ]
+            exhausted = [label for label, used, limit in limits if used >= limit]
             if exhausted:
                 raise ValueError(f"Also extend the exhausted limits before continuing: {', '.join(exhausted)}.")
         if self.world is None:
@@ -765,6 +777,8 @@ class Controller:
         if reopening:
             self._reopen_attempt("Budget extended. Continue when ready.")
         self.run["config"]["budgets"] = updated.model_dump(mode="json")
+        if agency_config is not None:
+            self.run["agency"] = agency_config.model_dump(mode="json")
         self.emit("budget_extended", {
             "previous": previous, "budgets": self.run["config"]["budgets"],
             "additions": request.model_dump(exclude={"run_id"}), "reopened": reopening,
@@ -910,6 +924,11 @@ class Controller:
         if not ai_defeat_recovery and not active_stall_recovery and not error_recovery:
             raise ValueError("Only a prematurely completed village adventure, an AI-declared defeat contradicted by "
                              "the active world, or a confirmed recoverable world error can be reopened.")
+        if self.run.get("decision_policy") in {"agency", "strict_agency"}:
+            agency_result = self.run.setdefault("agency_result", {
+                "label": "autonomous", "controller_issued_actions": 0,
+            })
+            agency_result["label"] = "recovery"
         config = AppConfig.model_validate(self.run["config"]).world
         if config.command or config.transport != "stdio":
             raise ValueError("Reopening requires the built-in saved local world.")
@@ -1161,7 +1180,22 @@ class Controller:
                       turn_mode: TurnMode = "shared_round",
                       generation_save_id: str | None = None,
                       player_controlled: bool = False,
-                      decision_mode: DecisionMode = "hybrid", decision_seed: int | None = None) -> None:
+                      decision_mode: DecisionMode = "hybrid", decision_seed: int | None = None,
+                      decision_policy: DecisionPolicy = "directed",
+                      agency_config: AgencyConfig | dict[str, Any] | None = None) -> None:
+        policy_config = (agency_config if isinstance(agency_config, AgencyConfig)
+                         else AgencyConfig.model_validate(agency_config or {}))
+        if decision_policy in {"agency", "strict_agency"} and decision_mode != "llm":
+            raise ValueError(f"{decision_policy.replace('_', ' ').title()} decision policy requires decision_mode: llm.")
+        if decision_policy == "strict_agency":
+            policy_config = policy_config.model_copy(update={
+                "semantic_candidate_tags": False,
+                "destructive_action_confirmation": False,
+                "protect_required_items": False,
+                "prompt_guardrails": False,
+                "max_safety_confirmations": 0,
+                "scenario_recoveries": False,
+            })
         if decision_seed is not None and (type(decision_seed) is not int or not 0 <= decision_seed < 4294967295):
             raise ValueError("Decision seed must be an integer from 0 through 4294967294.")
         turn_mode = turn_mode or "shared_round"
@@ -1248,6 +1282,11 @@ class Controller:
             "skill_mode": scenario.skill_mode, "turn_mode": turn_mode,
             "player_controlled": player_controlled,
             "decision_mode": decision_mode,
+            "decision_policy": decision_policy,
+            **({"agency": policy_config.model_dump(mode="json"),
+                "agency_result": {"label": "autonomous", "controller_issued_actions": 0},
+                "tokens_used": 0}
+               if decision_policy in {"agency", "strict_agency"} else {}),
             **({"decision_seed": decision_seed} if decision_seed is not None else {}),
             "agent_profiles": {slot: profile.model_dump(mode="json") for slot, profile in profiles.items()},
             "dungeon_master": {"config": dungeon_master.model_dump(mode="json"), "model_calls": 0,
@@ -1265,6 +1304,7 @@ class Controller:
             **({"private": scenario.resolved_private_details}
                if scenario.resolved_private_details is not None else {}),
         }
+        self.memory["scenario_instruction_modules"] = scenario.instruction_modules
         self.memory["agent_profile"] = profile_context(profiles[actor_id])
         previous = load_memory(self.data, scenario.id)
         self.memory["previous_attempt_feedback"] = {
@@ -1396,6 +1436,7 @@ class Controller:
                     "route_id": entity["id"],
                     "observation_revision": value.get("observation_revision"),
                 }
+        self._refresh_required_later(known, value)
         self._refresh_scenario_objectives(value)
         discovered = value.get("discovered_goal")
         if self.run and discovered is not None:
@@ -1413,6 +1454,51 @@ class Controller:
                 self.emit("goal_discovered", {"goal": self.run["goal"].copy(), "source_id": discovered["source_id"]})
             elif discovered["objective"] != self.run["goal"]["objective"]:
                 raise ValueError("The discovered goal conflicts with the assigned objective")
+
+    def _refresh_required_later(
+            self, known: dict[str, Any], observation: dict[str, Any]) -> None:
+        sources: list[tuple[str, str]] = []
+        for entity in observation.get("visible_entities") or []:
+            for field in ("description", "text", "readable_text"):
+                text = entity.get(field)
+                if isinstance(text, str) and text.strip():
+                    sources.append((str(entity.get("id") or "observation"), text.strip()))
+        for item in (self.memory.get("recent") or [])[-2:]:
+            explanation = item.get("explanation")
+            if isinstance(explanation, str) and explanation.strip():
+                sources.append((str(item.get("action_id") or "action result"), explanation.strip()))
+        entries = {
+            entry.get("item"): entry
+            for entry in self.memory.get("required_later") or []
+            if isinstance(entry, dict) and entry.get("item")
+        }
+        for source, text in sources:
+            lowered = text.casefold()
+            if not any(word in lowered for word in ("require", "needed", "needs", "must have")):
+                continue
+            labels = {
+                str(item_id): str((item or {}).get("name") or "")
+                for item_id, item in known.items()
+            }
+            matches = {
+                item_id for item_id, name in labels.items()
+                if item_id.casefold() in lowered or name and name.casefold() in lowered
+            }
+            for match in re.finditer(
+                    r"\b(?:requires?|requires? the|required|needs?|must have|needed later)"
+                    r"\s+(?:an? |the )?([a-z][a-z0-9]*(?:[- ][a-z0-9]+){0,3})",
+                    text, re.IGNORECASE):
+                phrase = match.group(1).strip().rstrip(".,;:")
+                if phrase and len(phrase) > 2:
+                    matches.add(phrase.casefold().replace(" ", "-"))
+            for item_id in matches:
+                entries[item_id] = {
+                    "item": item_id,
+                    "why": text,
+                    "source": source,
+                    "observation_revision": observation.get("observation_revision"),
+                }
+        self.memory["required_later"] = list(entries.values())[-20:]
 
     def _refresh_scenario_objectives(self, value: dict[str, Any]) -> None:
         if (not self.run or not self.events
@@ -1958,6 +2044,12 @@ class Controller:
                                 if isinstance((value := usage.get(key)), int)
                                 and not isinstance(value, bool) and value >= 0}
                     if reported:
+                        total_tokens = reported.get("total_tokens")
+                        if total_tokens is None:
+                            total_tokens = reported.get("prompt_tokens", 0) + reported.get(
+                                "completion_tokens", 0)
+                        if self.run and total_tokens:
+                            self.run["tokens_used"] = int(self.run.get("tokens_used") or 0) + total_tokens
                         totals = breakdown.setdefault("reported_usage", {})
                         for key, value in reported.items():
                             totals[key] = totals.get(key, 0) + value
@@ -2033,9 +2125,13 @@ class Controller:
     async def _cycle(self, *, advance_cycle: bool = True) -> None:
         if not self.run or not self.world or not self.events:
             raise ValueError("No active episode")
-        if self.remaining() <= 0 or (not self.run_until_complete and self.run["actions"] >= self.budgets.max_actions):
+        if self.remaining() <= 0 or self._run_budget_exhausted():
             if not await self.verify(final=True):
-                self.finish("budget_exceeded", "Episode action or wall-time budget exhausted.")
+                self.finish(
+                    "budget_exceeded",
+                    "Episode token or wall-time budget exhausted."
+                    if self.run.get("decision_policy") in {"agency", "strict_agency"}
+                    else "Episode action or wall-time budget exhausted.")
             return
         self.observation = observation(await self.world.operation(
             "observe", {}, min(15, max(0.1, self.remaining()))), self.world.session_id)
@@ -2055,6 +2151,9 @@ class Controller:
         if await self.verify():
             return
         mode = self.run.get("decision_mode", "hybrid")
+        if self.run.get("decision_policy") in {"agency", "strict_agency"}:
+            await self._agency_cycle()
+            return
         external = self.config.external_agents.get(self.run["actor_id"])
         dependency_decision = (
             await self._dependency_decision()
@@ -2508,20 +2607,62 @@ class Controller:
             return
         ruling = next((event for event in reversed(self.events.events)
                        if event["kind"] == "dungeon_master_ruling" and event["payload"].get("scope") == "action"), None)
+        action_result_event = next((
+            event for event in reversed(self.events.events)
+            if event["kind"] == "action_result"
+            and event["payload"].get("request_id") == request_id
+        ), None)
         dm = self.dungeon_master_client()
         if ruling is None or (dm is None and not hasattr(self.proxy, "adjudication_context")):
+            return
+        dm_config = DungeonMasterConfig.model_validate(
+            (self.run.get("dungeon_master") or {}).get("config") or {})
+        result = action_result_event.get("payload") if action_result_event else {}
+        narration = dm_config.action_narration
+        milestone = result.get("outcome") == "APPLIED" and (
+            result.get("code") in {
+                "UNLOCKED", "BROKEN", "PREPARED", "COMPLETED", "DELIVERED",
+                "INSPECTED", "ROUND_REVEALED", "MATCH_COMPLETE",
+            }
+            or bool((self.memory.get("recent") or [{}])[-1].get("made_progress")))
+        if narration == "off" or (
+                narration == "changed" and result.get("outcome") != "APPLIED"
+                or narration == "milestones" and not milestone):
+            self.emit("adjudication_context_skipped", {
+                "request_id": request_id,
+                "mode": narration,
+                "outcome": result.get("outcome"),
+                "code": result.get("code"),
+            })
+            return
+        cache_key = json.dumps({
+            "outcome": result.get("outcome"),
+            "code": result.get("code"),
+            "explanation": result.get("explanation"),
+        }, sort_keys=True, separators=(",", ":"))
+        cache = self.memory.setdefault("dm_narration_cache", {})
+        if dm_config.cache_action_narration and cache_key in cache:
+            self.emit("adjudication_context_cached", {
+                "request_id": request_id,
+                "ruling_event_id": ruling["id"],
+                "description": cache[cache_key],
+                "model": "cache",
+            })
             return
         if (not self.run_until_complete and self.run["model_calls"] >= self.budgets.max_model_calls) \
                 or self.remaining() <= 0:
             return
-        model = dm.model if dm else await self.require_task_model("text_generation")
+        model = dm_config.narration_model or (
+            dm.model if dm else await self.require_task_model("text_generation"))
         messages = self.proxy.adjudication_context_context(ruling=ruling["payload"])
         self.run["model_calls"] += 1
         self.checkpoint()
         try:
             correlation_id = f"{self.run['id']}:adjudication-context:{request_id}"
             timeout = max(0.1, self.remaining())
-            operation = (dm.describe("adjudication", messages, correlation_id, timeout) if dm
+            operation = (dm.describe(
+                "adjudication", messages, correlation_id, timeout,
+                model=dm_config.narration_model) if dm
                          else self.proxy.adjudication_context(model, messages, correlation_id, timeout))
             context, metadata = await self._call_proxy(
                 operation, purpose="adjudication_context", request_id=correlation_id)
@@ -2529,6 +2670,9 @@ class Controller:
                 "request_id": request_id, "ruling_event_id": ruling["id"],
                 "description": context.description, **metadata,
             })
+            if dm_config.cache_action_narration:
+                cache[cache_key] = context.description
+                self.memory["dm_narration_cache"] = dict(list(cache.items())[-32:])
         except (LLMUnavailable, EmptyModelResponse, ValidationError, ValueError) as error:
             self.emit("adjudication_context_error", {
                 "request_id": request_id, "message": self.safe_error(error),
@@ -2544,6 +2688,7 @@ class Controller:
                 "source_observation_event_id": self.events.events[-1]["id"],
                 "description": authoritative_world_state_summary(snapshot),
                 "model": "engine",
+                "details": self._world_state_context_details(snapshot),
             })
             return
         if (not self.run_until_complete and self.run["model_calls"] >= self.budgets.max_model_calls) \
@@ -2571,16 +2716,451 @@ class Controller:
         except (LLMUnavailable, EmptyModelResponse, ValidationError, ValueError) as error:
             self.emit("world_state_context_error", {"message": self.safe_error(error)})
 
-    def _uses_engine_dispatched_decision(self, mode: str) -> bool:
+    @staticmethod
+    def _world_state_context_details(snapshot: dict[str, Any]) -> dict[str, Any]:
+        actors = []
+        for actor_id, actor in (snapshot.get("actors") or {}).items():
+            if not isinstance(actor, dict):
+                continue
+            actors.append({
+                "id": actor_id,
+                "location": actor.get("location_id"),
+                "inventory": copy.deepcopy(actor.get("inventory") or []),
+            })
+        entities = []
+        retained = (
+            "id", "name", "kind", "location", "destination", "open", "locked",
+            "broken", "health", "max_health", "damage", "inventory_units",
+        )
+        for entity_id, entity in (snapshot.get("entities") or {}).items():
+            if not isinstance(entity, dict):
+                continue
+            entities.append({
+                "id": entity_id,
+                **{field: entity[field] for field in retained if field != "id" and field in entity},
+            })
+        return {
+            "revision": snapshot.get("revision"),
+            "actors": sorted(actors, key=lambda item: str(item["id"])),
+            "entities": sorted(entities, key=lambda item: str(item["id"])),
+        }
+
+    async def _agency_cycle(self) -> None:
+        if not self.run or not self.observation or not self.world or not self.events:
+            raise ValueError("No active agency episode")
+        policy = AgencyConfig.model_validate(self.run.get("agency") or {})
+        strict = self.run.get("decision_policy") == "strict_agency"
+        seed = int(self.run.get("decision_seed", policy.seed))
+        failed = set() if strict else self._agency_failed_signatures()
+        self.memory.pop("objective_brief", None)
+        solver_choice = self._agency_solver_choice() if policy.record_solver_choice else None
+        expanded = False
+        blocked: dict[str, Any] | None = None
+        vetoes = 0
+        failures = 0
+        safety_confirmations: set[str] = set()
+        selected, queued_candidate = self._agency_queued_plan_decision(policy, failed)
+        choice_details: dict[str, Any] | None = (
+            {
+                "situation": agency.situation(self.memory),
+                "shortlist": [],
+                "probability_distribution": {},
+                "temperature": policy.temperature,
+                "seed": seed,
+                "sampled_letter": None,
+                "reason": "Execute the previously validated NPC plan step.",
+                "usage": None,
+                "npc_plan_step": True,
+                "vetoes": 0,
+            } if selected is not None else None)
+        issued_by = "npc"
+        while selected is None:
+            candidates, _ = agency.shortlist(
+                self.observation, self.memory, failed, seed + self.run["cycles"],
+                policy.shortlist_min, policy.shortlist_max,
+                expanded=expanded or strict,
+                semantic_candidate_tags=policy.semantic_candidate_tags,
+                law_only=strict)
+            options = agency.option_record(candidates, include_other=not expanded and not strict)
+            if not candidates:
+                break
+            situation_block = agency.situation(self.memory, blocked=blocked)
+            self.memory["situation"] = situation_block
+            profile = self.memory.get("agent_profile") or {}
+            profile_name = str(profile.get("name") or self.run["actor_id"])
+            messages = agency.agency_messages(
+                profile_name, profile, self._decision_goal_for_actor(),
+                self.observation, self.memory, options, situation_block,
+                prompt_guardrails=policy.prompt_guardrails,
+                notebook_updates=policy.notebook_updates,
+                plan_steps=policy.plan_steps and policy.plan_steps_max > 0,
+                strict=strict)
+            letters = [option["letter"] for option in options]
+            decision_model = self.task_model("decision") or self.run.get("model")
+            external = self.config.external_agents.get(self.run["actor_id"])
+            agency_proxy = Proxy(external.llm) if external is not None else self.proxy
+            decision_model = external.llm.model_for("decision") if external is not None else decision_model
+            if not decision_model:
+                decision_model = await self.require_task_model("decision")
+                self.run["model"] = decision_model
+            attempt = failures + vetoes + len(safety_confirmations)
+            request_id = f"{self.run['id']}:{self.run['cycles']}:{self.run['actor_id']}:{attempt}"
+            self.emit("proxy_request", {
+                "model": decision_model,
+                "messages": public_proxy_messages(messages),
+                "repair": blocked is not None,
+                "memory_tier": "agency",
+                "compression": {"effective_mode": "agency"},
+            })
+            self.run["model_calls"] += 1
+            self.checkpoint()
+            try:
+                if external is not None:
+                    await self._capture_local_model_identity(f"npc:{self.run['actor_id']}", external)
+                choice, metadata = await self._call_proxy(
+                    agency_proxy.choose_agency(
+                        decision_model, messages, request_id, max(0.1, self.remaining()),
+                        letters=letters, seed=seed, temperature=policy.temperature,
+                        allow_notes=policy.notebook_updates,
+                        plan_steps_max=policy.plan_steps_max if policy.plan_steps else 0),
+                    purpose="decision" if not failures and not vetoes else "decision_repair",
+                    request_id=request_id)
+                sampled_letter, distribution = agency.sampled_choice(
+                    choice, letters, metadata.get("choice_logprobs"),
+                    policy.temperature, seed + self.run["cycles"] * 10_000 + failures + vetoes)
+                option = next(item for item in options if item["letter"] == sampled_letter)
+                if option["action_id"] == "other":
+                    if expanded:
+                        raise ValueError("The expanded menu cannot contain an other option.")
+                    expanded = True
+                    blocked = None
+                    self.emit("agency_menu_expanded", {
+                        "source_letter": sampled_letter,
+                        "probability_distribution": distribution,
+                    })
+                    continue
+                candidate = next(
+                    item for item in candidates
+                    if item.action_id == option["action_id"] and item.arguments == option["arguments"])
+                candidate_decision = agency.as_decision(candidate, choice)
+                veto_reason = self._agency_veto_reason(candidate_decision, candidate, policy)
+                if veto_reason is not None:
+                    failed.add(agency.failure_signature(
+                        candidate_decision.action_id,
+                        candidate_decision.arguments))
+                    vetoes += 1
+                    self.emit("agency_veto", {
+                        "action_id": candidate_decision.action_id,
+                        "arguments": candidate_decision.arguments,
+                        "reason": veto_reason, "attempt": vetoes,
+                    })
+                    if vetoes >= policy.max_vetoes_per_turn:
+                        break
+                    blocked = {
+                        "action": candidate_decision.action_id,
+                        "target": candidate_decision.arguments.get("target"),
+                        "reason": veto_reason,
+                    }
+                    continue
+                safety_signature = agency.failure_signature(
+                    candidate.action_id, candidate.arguments)
+                if (
+                    policy.destructive_action_confirmation
+                    and candidate.requires_confirmation
+                    and safety_signature not in safety_confirmations
+                    and len(safety_confirmations) < policy.max_safety_confirmations
+                ):
+                    safety_confirmations.add(safety_signature)
+                    blocked = {
+                        "action": candidate.action_id,
+                        "target": candidate.arguments.get("target"),
+                        "reason": (
+                            "Dungeon Master safety confirmation required: "
+                            f"{candidate.safety_reason or candidate.warning} "
+                            "Choose the same action only if you confirmed it is necessary and expendable."
+                        ),
+                    }
+                    self.emit("agency_safety_confirmation", {
+                        "action_id": candidate.action_id,
+                        "arguments": candidate.arguments,
+                        "warning": candidate.warning,
+                        "attempt": len(safety_confirmations),
+                    })
+                    continue
+                selected = candidate_decision
+                self._update_agency_notebook(choice, policy)
+                if policy.plan_steps and choice.plan_steps and self._agency_at_subgoal_boundary():
+                    self.memory["agency_plan_steps"] = [
+                        step.model_dump(mode="json") for step in choice.plan_steps[:policy.plan_steps_max]
+                    ]
+                choice_details = {
+                    "situation": situation_block,
+                    "shortlist": options,
+                    "probability_distribution": distribution,
+                    "temperature": policy.temperature,
+                    "seed": seed,
+                    "sampled_letter": sampled_letter,
+                    "reason": choice.reason,
+                    "usage": metadata.get("usage"),
+                    "vetoes": vetoes,
+                    "safety_confirmations": len(safety_confirmations),
+                    "confirmed_destructive_action": safety_signature in safety_confirmations,
+                    "npc_plan_steps": [
+                        step.model_dump(mode="json") for step in choice.plan_steps
+                    ],
+                }
+            except (LLMUnavailable, EmptyModelResponse, ValidationError, ValueError) as error:
+                failures += 1
+                self.emit("agency_model_failure", {
+                    "attempt": failures, "reason": self.safe_error(error),
+                })
+                blocked = {
+                    "action": "model_response",
+                    "target": None,
+                    "reason": self.safe_error(error),
+                }
+                if failures >= 2:
+                    break
+        if selected is None:
+            if strict or solver_choice is None:
+                self.finish("blocked", "Agency mode could not obtain a valid NPC or solver decision.")
+                return
+            selected = solver_choice
+            issued_by = "controller"
+            self._agency_mark_controller_action()
+            choice_details = {
+                "situation": agency.situation(self.memory, blocked=blocked),
+                "shortlist": [],
+                "probability_distribution": {},
+                "temperature": policy.temperature,
+                "seed": seed,
+                "sampled_letter": None,
+                "reason": "Controller fallback after two failed model responses or the veto limit.",
+                "usage": None,
+                "fallback": {
+                    "kind": "solver_choice",
+                    "vetoes": vetoes,
+                    "model_failures": failures,
+                },
+            }
+        solver_record = (
+            {"action_id": solver_choice.action_id, "arguments": solver_choice.arguments}
+            if solver_choice is not None else None)
+        matches = (
+            solver_choice is not None
+            and solver_choice.action_id == selected.action_id
+            and solver_choice.arguments == selected.arguments)
+        decision_event = {
+            **selected.model_dump(mode="json"),
+            **(choice_details or {}),
+            "issued_by": issued_by,
+            "solver_choice": solver_record,
+            "matches_solver_choice": matches,
+        }
+        self.emit("decision", decision_event)
+        request = {
+            "request_id": uuid4().hex,
+            "expected_observation_revision": self.observation["observation_revision"],
+            "action_id": selected.action_id,
+            "arguments": selected.arguments,
+        }
+        self.emit("action_request", {**request, "issued_by": issued_by})
+        goal_was_revealed = self.run["goal"].get("revealed", True)
+        self.run["actions"] += 1
+        self.checkpoint()
+        result = None
+        for attempt in range(3):
+            try:
+                result = action_result(await self.world.operation(
+                    "act", request, min(15, max(0.1, self.remaining()))),
+                    request["request_id"], self.world.session_id)
+                break
+            except TimeoutError:
+                if attempt == 2 or not self.world.manifest.get("idempotent_actions") or self.remaining() <= 0:
+                    raise
+                self.emit("retry", {"request_id": request["request_id"], "attempt": attempt + 1})
+        if result is None:
+            raise ValueError("World returned no action result")
+        self._accept_action_result(request, result, selected, goal_was_revealed)
+        await self._describe_action_result(request, result)
+        if await self.verify(final=self.remaining() <= 0):
+            return
+        if self.remaining() <= 0 or self._run_budget_exhausted():
+            self.finish(
+                "budget_exceeded",
+                "Episode token budget exhausted without verified completion."
+                if self.run.get("decision_policy") in {"agency", "strict_agency"}
+                else "Episode budget exhausted without verified completion.")
+
+    def _run_budget_exhausted(self) -> bool:
+        if not self.run or self.run_until_complete:
+            return False
+        if self.run.get("decision_policy") in {"agency", "strict_agency"}:
+            config = AgencyConfig.model_validate(self.run.get("agency") or {})
+            return int(self.run.get("tokens_used") or 0) >= config.token_budget
+        return self.run["actions"] >= self.budgets.max_actions
+
+    def _agency_solver_choice(self) -> Decision | None:
+        self._planning_guidance_only = True
+        try:
+            return self._deterministic_decision()
+        finally:
+            self._planning_guidance_only = False
+
+    def _update_agency_notebook(
+            self, choice: AgencyChoice, policy: AgencyConfig) -> None:
+        if not policy.notebook_updates or not choice.notes:
+            return
+        discoveries = len(self.memory.get("discoveries") or [])
+        eligible = (
+            discoveries != int(self.memory.get("notebook_discovery_count") or 0)
+            or self.run is not None and self.run["cycles"] % 5 == 0
+        )
+        if not eligible:
+            return
+        notes = self.memory.get("notebook") or []
+        kept = [line for line in notes if isinstance(line, str) and line.startswith("keep:")]
+        regular = [line for line in notes if isinstance(line, str) and not line.startswith("keep:")]
+        incoming = [line.strip() for line in choice.notes if line.strip()][:3]
+        self.memory["notebook"] = (kept + regular + incoming)[-policy.notebook_lines:]
+        self.memory["notebook_discovery_count"] = discoveries
+
+    def _agency_at_subgoal_boundary(self) -> bool:
+        pending = list((self.memory.get("goal_progress") or {}).get("pending") or [])
+        boundary = {
+            "pending": pending,
+            "location_id": (self.observation or {}).get("self", {}).get("location_id"),
+        }
+        previous = self.memory.get("agency_last_boundary")
+        self.memory["agency_last_boundary"] = boundary
+        return previous is not None and previous != boundary
+
+    def _agency_queued_plan_decision(
+            self, policy: AgencyConfig, failed: set[str]
+    ) -> tuple[Decision | None, agency.AgencyCandidate | None]:
+        queued = self.memory.get("agency_plan_steps") or []
+        if not queued:
+            return None, None
+        try:
+            step = VillagePlanStep.model_validate(queued[0])
+        except ValidationError:
+            self.memory.pop("agency_plan_steps", None)
+            self.emit("agency_plan_interrupted", {"reason": "Queued plan step was malformed."})
+            return None, None
+        descriptor = next((
+            item for item in self.observation.get("actions", [])
+            if item.get("id") == step.action_id
+        ), None)
+        candidates = agency.decision_candidates(
+            self.observation, self.memory, failed,
+            semantic_candidate_tags=policy.semantic_candidate_tags,
+            law_only=self.run.get("decision_policy") == "strict_agency")
+        candidate = next((
+            item for item in candidates
+            if item.action_id == step.action_id and item.arguments == step.arguments
+        ), None)
+        if descriptor is None or candidate is None:
+            self.memory.pop("agency_plan_steps", None)
+            self.emit("agency_plan_interrupted", {
+                "step": step.model_dump(mode="json"),
+                "reason": "The advertised action, state, or argument schema no longer matches.",
+            })
+            return None, None
+        try:
+            validate(step.arguments, descriptor["arguments_schema"])
+        except (SchemaError, ValidationError):
+            self.memory.pop("agency_plan_steps", None)
+            self.emit("agency_plan_interrupted", {
+                "step": step.model_dump(mode="json"),
+                "reason": "The queued plan arguments no longer validate.",
+            })
+            return None, None
+        veto = self._agency_veto_reason(
+            Decision(
+                action_id=step.action_id, arguments=step.arguments,
+                justification=step.intent, expected_outcome=step.intent),
+            candidate, policy)
+        if veto is not None:
+            self.memory.pop("agency_plan_steps", None)
+            self.emit("agency_plan_interrupted", {
+                "step": step.model_dump(mode="json"), "reason": veto,
+            })
+            return None, None
+        self.memory["agency_plan_steps"] = queued[1:]
+        self.emit("agency_plan_step", {
+            "step": step.model_dump(mode="json"),
+            "remaining": max(0, len(queued) - 1),
+        })
         return (
-            mode != "llm"
-            and self.run is not None
+            Decision(
+                action_id=step.action_id, arguments=step.arguments,
+                justification="Execute the previously declared NPC plan step.",
+                expected_outcome=step.intent,
+                plan_steps=[],
+            ),
+            candidate,
+        )
+
+    def _agency_failed_signatures(self) -> set[str]:
+        signatures: set[str] = set()
+        fingerprint = self._interaction_fingerprint()
+        for outcome in self.memory.get("interaction_outcomes") or []:
+            if outcome.get("fingerprint") == fingerprint:
+                signatures.add(agency.failure_signature(
+                    str(outcome.get("action_id")), outcome.get("arguments") or {}))
+        for recent in self.memory.get("recent") or []:
+            if recent.get("fingerprint") == fingerprint and recent.get("outcome") in {"NO_CHANGE", "REJECTED"}:
+                signatures.add(agency.failure_signature(
+                    str(recent.get("action_id")), recent.get("arguments") or {}))
+        return signatures
+
+    def _agency_veto_reason(
+            self, decision: Decision, candidate: agency.AgencyCandidate | None = None,
+            policy: AgencyConfig | None = None) -> str | None:
+        descriptor = next((item for item in self.observation.get("actions", [])
+                           if item.get("id") == decision.action_id), None)
+        if descriptor is None:
+            return "That action is not advertised in the current observation."
+        if descriptor.get("availability") == "blocked":
+            return str(descriptor.get("reason") or "That action is blocked in the current observation.")
+        try:
+            validate(decision.arguments, descriptor["arguments_schema"])
+        except (SchemaError, KeyError, ValidationError) as error:
+            return f"The arguments do not match the advertised action: {getattr(error, 'message', str(error))}"
+        if (self.run or {}).get("decision_policy") == "strict_agency":
+            return None
+        if self._repeats_confirmed_no_change(decision):
+            return "That exact action already changed nothing under unchanged conditions."
+        if (policy is None or policy.protect_required_items) and candidate is not None \
+                and candidate.irreversible:
+            return candidate.safety_reason or (
+                "This action would irreversibly damage a protected required item.")
+        return None
+
+    def _agency_mark_controller_action(self) -> None:
+        result = self.run.setdefault("agency_result", {
+            "label": "autonomous", "controller_issued_actions": 0,
+        })
+        result["controller_issued_actions"] = int(result.get("controller_issued_actions") or 0) + 1
+        result["label"] = "assisted"
+        self.emit("agency_result_label", copy.deepcopy(result))
+
+    def _uses_engine_dispatched_decision(self, mode: str) -> bool:
+        if self.run is None:
+            return False
+        if mode == "deterministic":
+            return True
+        return (
+            mode == "hybrid"
             and self.config.external_agents.get(self.run["actor_id"]) is None
         )
 
     def _deterministic_decision(self) -> Decision | None:
         if not self.run or not self.observation:
             return None
+        game_decision = self._competitive_game_decision()
+        if game_decision is not None:
+            return game_decision
         investigation_decision = self._investigation_decision()
         if investigation_decision is not None:
             return investigation_decision
@@ -2609,6 +3189,7 @@ class Controller:
         policy = village.get("day_policy") or {}
         if not policy.get("typed_execution", False):
             return None
+
         minute = village.get("minute", 0)
         advertised = {action["id"]: action for action in self.observation.get("actions", [])}
         typed = self.memory.get("typed_plan", [])
@@ -2680,6 +3261,44 @@ class Controller:
             return Decision(action_id=step.action_id, arguments=step.arguments,
                             justification="Execute the engine-validated deterministic candidate.",
                             expected_outcome=step.intent)
+        return None
+
+    def _competitive_game_decision(self) -> Decision | None:
+        if not self.run or not self.observation:
+            return None
+        actions = self.observation.get("actions") or []
+        goal_type = self.run.get("goal", {}).get("type")
+        if goal_type == "rps_match_completed":
+            descriptor = next((
+                action for action in actions
+                if action.get("id") == "play_rps"
+                and action.get("availability") != "blocked"
+            ), None)
+            if descriptor is None:
+                return None
+            moves = (
+                ((descriptor.get("arguments_schema") or {}).get("properties") or {})
+                .get("move", {}).get("enum") or ["rock"]
+            )
+            move = str(moves[self.run.get("cycles", 0) % len(moves)])
+            return self._validated_deterministic_action(
+                descriptor, "play_rps", {"move": move},
+                "Choose a deterministic legal move from the advertised game schema.",
+                "deterministic-rps-move")
+        if goal_type == "tic_tac_toe_completed":
+            descriptor = next((
+                action for action in actions
+                if action.get("id") == "play_tic_tac_toe"
+                and action.get("availability") != "blocked"
+            ), None)
+            available = (self.observation.get("tic_tac_toe") or {}).get(
+                "available_cells") or []
+            if descriptor is None or not available:
+                return None
+            return self._validated_deterministic_action(
+                descriptor, "play_tic_tac_toe", {"cell": available[0]},
+                "Choose the first currently available board cell.",
+                "deterministic-tic-tac-toe-move")
         return None
 
     def _dependency_step_decision(self) -> Decision | None:
@@ -5710,6 +6329,21 @@ class Controller:
             })
             dependency["verified_changes"] = changes[-32:]
         self.observation = observed_after
+        if any(entity.get("id") not in known for entity in observed_after.get("visible_entities", [])):
+            self.memory.pop("agency_plan_steps", None)
+        if result["outcome"] == "APPLIED" and self.memory.get("required_later"):
+            satisfied_terms = {
+                "unlock": ("lock", "unlock"),
+                "sail": ("sail", "return", "voyage"),
+                "deliver": ("deliver", "delivery", "return"),
+                "drop": ("deliver", "delivery") if result.get("code") == "DELIVERED" else (),
+            }.get(request["action_id"], ())
+            if satisfied_terms:
+                self.memory["required_later"] = [
+                    entry for entry in self.memory["required_later"]
+                    if not any(term in str(entry.get("why") or "").casefold()
+                               for term in satisfied_terms)
+                ]
         self.remember(self.observation)
         if request["action_id"] in {"look", "read", "search"}:
             target = request.get("arguments", {}).get("target")
@@ -6152,6 +6786,11 @@ class Controller:
         self.run["status"], self.run["reason"] = status, reason
         self.run["completion_analysis"] = CompletionAnalysis().model_dump(mode="json")
         self.run["successful"] = None
+        if self.run.get("decision_policy") in {"agency", "strict_agency"}:
+            agency_result = self.run.setdefault("agency_result", {
+                "label": "autonomous", "controller_issued_actions": 0,
+            })
+            agency_result["failure"] = status != "succeeded"
         if status == "succeeded":
             self.run["goal"]["status"] = "achieved"
         elif status in {"blocked", "stalled", "error", "budget_exceeded"}:
@@ -6266,7 +6905,44 @@ class Controller:
 
     def _summary(self) -> None:
         if self.run and self.events:
+            self._refresh_agency_metrics()
             write_json(self.events.directory / "summary.json", self.run)
+
+    def _refresh_agency_metrics(self) -> None:
+        if not self.run or not self.events or self.run.get("decision_policy") not in {
+                "agency", "strict_agency"}:
+            return
+        decisions = [event["payload"] for event in self.events.events
+                     if event["kind"] == "decision" and event["payload"].get("seed") is not None]
+        scored = [event for event in decisions if event.get("solver_choice") is not None]
+        agreement = (
+            sum(event.get("matches_solver_choice") is True for event in scored) / len(scored)
+            if scored else None)
+        entropies = []
+        prompt_tokens = []
+        for event in decisions:
+            distribution = event.get("probability_distribution") or {}
+            entropy = -sum(value * math.log2(value) for value in distribution.values()
+                           if isinstance(value, (int, float)) and value > 0)
+            entropies.append(entropy)
+            usage = event.get("usage") or {}
+            if isinstance(usage.get("prompt_tokens"), int):
+                prompt_tokens.append(usage["prompt_tokens"])
+        vetoes = sum(1 for event in self.events.events if event["kind"] == "agency_veto")
+        controller_actions = int(
+            (self.run.get("agency_result") or {}).get("controller_issued_actions") or 0)
+        self.run["agency_metrics"] = {
+            "solver_agreement": agreement,
+            "mean_choice_entropy": (
+                sum(entropies) / len(entropies) if entropies else None),
+            "actions_to_finish": self.run.get("actions", 0),
+            "invalid_and_vetoed_choices": vetoes,
+            "controller_issued_actions": controller_actions,
+            "prompt_tokens_mean": (
+                sum(prompt_tokens) / len(prompt_tokens) if prompt_tokens else None),
+            "prompt_tokens_max": max(prompt_tokens) if prompt_tokens else None,
+            "decision_count": len(decisions),
+        }
 
     def checkpoint(self) -> None:
         if self.run and self.events:

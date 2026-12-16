@@ -79,6 +79,44 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "c038aa72a792460c8119a01bbf94b929",
+      "objective": "Play a complete game of tic-tac-toe against your opponent. Try to win by making three of your marks in a row, column or diagonal, and block your opponent's threats. Nova is X and moves first; Atlas is O. Alternate turns placing marks in empty cells numbered 1-9, left to right, top to bottom. A full board without a winner is a draw. Completing the game is the verified episode goal, not both players winning.",
+      "recorded_at": "2026-12-16T14:20:09.999638+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "c038aa72a792460c8119a01bbf94b929:16"
+          ]
+        },
+        {
+          "reason": "The game was not completed as the final verification shows no moves have been played, the board is empty, and the game state is still active with no marks placed, violating the objective of playing a complete game of tic-tac-toe.",
+          "evidence_ids": [
+            "c038aa72a792460c8119a01bbf94b929:16"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "043b65d5b9304b49809b8bcb26041ee1",
+      "objective": "Play a complete game of tic-tac-toe against your opponent. Try to win by making three of your marks in a row, column or diagonal, and block your opponent's threats. Nova is X and moves first; Atlas is O. Alternate turns placing marks in empty cells numbered 1-9, left to right, top to bottom. A full board without a winner is a draw. Completing the game is the verified episode goal, not both players winning.",
+      "recorded_at": "2026-12-16T14:26:15.146143+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "043b65d5b9304b49809b8bcb26041ee1:16"
+          ]
+        },
+        {
+          "reason": "The game was not completed as the final verification shows no moves have been played (moves_played: 0), and the board remains empty with no player having made a mark, violating the requirement to complete a full game of tic-tac-toe with alternating turns.",
+          "evidence_ids": [
+            "043b65d5b9304b49809b8bcb26041ee1:16"
+          ]
+        }
+      ]
     }
   ]
 }

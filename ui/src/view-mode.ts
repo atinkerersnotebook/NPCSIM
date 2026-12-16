@@ -132,9 +132,14 @@ export function canReopenAdventure(run: State["run"], hasWorld: boolean): boolea
 export function budgetSummary(state: State): string {
   const budgets = state.run?.config?.budgets ?? state.config.budgets;
   if (state.run?.run_until_complete) {
-    return `${state.run.actions} actions · ${state.run.model_calls} calls · ` +
+    return `${state.run.tokens_used !== undefined ? `${state.run.tokens_used} tokens · ` : ""}${state.run.actions} actions · ${state.run.model_calls} calls · ` +
       `${(state.run.elapsed_seconds / 60).toFixed(1)} active minutes · No budget limits` +
       (state.world?.village ? " · Cycle ends at midnight" : " · Until verified completion");
+  }
+  if (state.run?.decision_policy === "agency" && state.run.agency) {
+    return `${state.run.tokens_used ?? 0} / ${state.run.agency.token_budget} tokens · ` +
+      `${state.run.actions} actions · ${state.run.model_calls} / ${budgets.max_model_calls} calls · ` +
+      `${((state.run.elapsed_seconds ?? 0) / 60).toFixed(1)} / ${(budgets.max_seconds / 60).toFixed(1)} active minutes`;
   }
   return `${state.run?.actions ?? 0} / ${budgets.max_actions} actions · ` +
     `${state.run?.model_calls ?? 0} / ${budgets.max_model_calls} calls · ` +
@@ -168,7 +173,9 @@ export function adminTriage(state: State, events: readonly RunEvent[]) {
   }, undefined);
   const budgets = run.config?.budgets ?? state.config.budgets;
   const usage = [
-    { label: "Actions", used: run.actions, limit: budgets.max_actions },
+    ...(run.decision_policy === "agency" && run.agency
+      ? [{ label: "Tokens", used: run.tokens_used ?? 0, limit: run.agency.token_budget }]
+      : [{ label: "Actions", used: run.actions, limit: budgets.max_actions }]),
     { label: "Model calls", used: run.model_calls, limit: budgets.max_model_calls },
     { label: "Active time", used: run.elapsed_seconds, limit: budgets.max_seconds },
   ].filter(item => item.limit > 0).sort((a, b) => b.used / b.limit - a.used / a.limit);

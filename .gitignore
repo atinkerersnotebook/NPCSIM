@@ -7,5 +7,6 @@ data/runs/
 data/worlds/
 data/saves/
 /data/evaluations/
+/data/models/
 data/self-heal-server.log
 *.tmp

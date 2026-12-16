@@ -265,6 +265,51 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "6dd089176b4f467c9ced1259ca6bd283",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-12-16T14:19:38.377470+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "6dd089176b4f467c9ced1259ca6bd283:14"
+          ]
+        },
+        {
+          "reason": "The attempt ended due to a deterministic-only decision policy having no valid engine decision, meaning no action was taken to find a way out despite the objective being clearly stated.",
+          "evidence_ids": [
+            "6dd089176b4f467c9ced1259ca6bd283:11"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "cc83df57fb72425bb43d147899d76f8c",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-12-16T14:39:17.266550+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "cc83df57fb72425bb43d147899d76f8c:3345"
+          ]
+        },
+        {
+          "reason": "The objective is to find a way out, but the final verification shows the workshop door remains locked and damaged, with no indication of a path to exit. The key is present but not used to unlock the door, and no action to open or bypass the door lock is recorded. The final state confirms the door is still locked and inaccessible, meaning a way out has not been found.",
+          "evidence_ids": [
+            "cc83df57fb72425bb43d147899d76f8c:3345"
+          ]
+        },
+        {
+          "reason": "The attempt repeatedly checks and searches for the workshop key and door lock, but no action is taken to use the key or manipulate the lock, nor is there any evidence of successfully unlocking the door or discovering an alternative exit route.",
+          "evidence_ids": [
+            "cc83df57fb72425bb43d147899d76f8c:1984",
+            "cc83df57fb72425bb43d147899d76f8c:2149"
+          ]
+        }
+      ]
     }
   ]
 }

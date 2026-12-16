@@ -40,6 +40,50 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "ad86375c986249aa98e6a4aed37b08a2",
+      "objective": "Play all five rounds of rock-paper-scissors against your opponent. Try to earn the most round wins. A draw earns no points and still counts as a round; the match can end tied. Commit one private move each round with play_rps, without announcing it. The world reveals both moves together and keeps the score. Completing the match is the verified episode goal, not both players winning.",
+      "recorded_at": "2026-12-16T14:19:55.157062+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "ad86375c986249aa98e6a4aed37b08a2:16"
+          ]
+        },
+        {
+          "reason": "The match has not completed any rounds; rounds_completed is 0 out of 5, and the final verification confirms no rounds have been played.",
+          "evidence_ids": [
+            "ad86375c986249aa98e6a4aed37b08a2:16"
+          ]
+        },
+        {
+          "reason": "The objective requires playing all five rounds of rock-paper-scissors, but no private moves were committed or revealed, as evidenced by an empty history and zero rounds completed.",
+          "evidence_ids": [
+            "ad86375c986249aa98e6a4aed37b08a2:16"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "196674f5391e4881b049b7acd6db14a1",
+      "objective": "Play all five rounds of rock-paper-scissors against your opponent. Try to earn the most round wins. A draw earns no points and still counts as a round; the match can end tied. Commit one private move each round with play_rps, without announcing it. The world reveals both moves together and keeps the score. Completing the match is the verified episode goal, not both players winning.",
+      "recorded_at": "2026-12-16T14:26:00.327958+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "196674f5391e4881b049b7acd6db14a1:16"
+          ]
+        },
+        {
+          "reason": "The match has not completed any rounds; rounds_completed is 0 out of 5, and the final verification confirms no rounds have been played, violating the objective requirement to complete all five rounds of rock-paper-scissors.",
+          "evidence_ids": [
+            "196674f5391e4881b049b7acd6db14a1:16"
+          ]
+        }
+      ]
     }
   ]
 }

@@ -85,6 +85,17 @@ def test_invalid_hits_do_not_damage_or_tick_needs(world):
     assert world.state.entities["box"].health == initial
 
 
+def test_key_is_not_a_hit_target_or_damage_dealing_item(world):
+    act(world, "take", target="box")
+    act(world, "open", target="box")
+    assert act(world, "hit", target="key", item="box")["code"] == "INVALID_ARGUMENTS"
+    act(world, "drop", target="box")
+    act(world, "take", target="key")
+    assert act(world, "hit", target="box", item="key")["code"] == "NOT_A_WEAPON"
+    assert world.state.entities["key"].health is None
+    assert world.state.entities["key"].damage == 0
+
+
 def test_intact_opening_does_not_damage_box_or_spawn_debris(world):
     assert act(world, "open", target="box")["outcome"] == "APPLIED"
     assert world.state.entities["box"].health == 50

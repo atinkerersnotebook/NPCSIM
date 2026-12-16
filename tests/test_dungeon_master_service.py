@@ -18,7 +18,7 @@ from npc_sim.agent_executors import ExternalAgentExecutor
 from npc_sim.dm_lora_experiment import prepare
 from npc_sim.dungeon_master import DungeonMasterConfig, DungeonMasterReview, validate_review
 from npc_sim.dungeon_master_service import DungeonMasterClient, ManagedDungeonMaster, create_app
-from npc_sim.models import ExternalAgentConfig, LocalInferenceConfig, ProxyConfig
+from npc_sim.models import ActionContext, ExternalAgentConfig, LocalInferenceConfig, ProxyConfig
 from npc_sim.proxy import Proxy
 from test_controller import ROOT, configuration
 
@@ -62,6 +62,23 @@ def test_dm_service_revalidates_permissions_citations_and_authentication():
         body["config"]["capabilities"].remove("declare_defeat")
         denied = client.post("/tasks", json=body, headers=headers)
         assert denied.status_code == 422 and "declare_defeat" in denied.text
+
+
+def test_dm_service_uses_lightweight_task_model_for_narration():
+    app = create_app(proxy_config=ProxyConfig(model="dm"))
+    app.state.proxy.adjudication_context = AsyncMock(return_value=(
+        ActionContext(description="Repeated result; cached next time."), {}))
+    body = {
+        "task": "adjudication", "request_id": "adjudication:1",
+        "messages": [{"role": "user", "content": "{}"}],
+        "timeout_seconds": 5, "model": "dm-fast",
+    }
+
+    with TestClient(app) as client:
+        response = client.post("/tasks", json=body)
+
+    assert response.status_code == 200
+    assert app.state.proxy.adjudication_context.await_args.args[0] == "dm-fast"
 
 
 @pytest.mark.asyncio

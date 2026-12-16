@@ -2,11 +2,12 @@ import { z } from "zod";
 import {
   stateSchema, eventSchema, eventsSchema, modelsSchema, scenariosSchema, historySchema, historyDetailSchema,
   recordedStorySchema, reportFormatSchema,
-  agentsSchema, agentProfileSchema, skillModeSchema, turnModeSchema, decisionModeSchema, dungeonMasterConfigSchema, dungeonMasterRulingSchema,
+  agentsSchema, agentProfileSchema, skillModeSchema, turnModeSchema, decisionModeSchema,
+  decisionPolicySchema, agencyConfigSchema, dungeonMasterConfigSchema, dungeonMasterRulingSchema,
   completionAnalysisSchema, npcChatSchema, budgetExtensionSchema, runModeSchema,
   episodeSaveRequestSchema, episodeLoadRequestSchema, episodeSavesSchema, episodeSaveResultSchema
 } from "./contracts";
-import type { AgentProfile, CompletionAnalysis, DungeonMasterConfig, SkillMode, TurnMode, DecisionMode, State, RunEvent, RecordedStory } from "./contracts";
+import type { AgentProfile, AgencyConfig, CompletionAnalysis, DungeonMasterConfig, SkillMode, TurnMode, DecisionMode, DecisionPolicy, State, RunEvent, RecordedStory } from "./contracts";
 import { effectiveBody, profileText, slotLabel, validateAssignments } from "./agent-profiles";
 import { evidenceReferences, explainEvidence } from "./evidence";
 import { copyRecordedPages, villageTimeline } from "./story";
@@ -55,10 +56,10 @@ app.innerHTML = `
       <div class="controls" id="controls">
         ${adminView ? `<div class="scenario-picker"><label class="eyebrow" for="scenario-select">SCENARIO</label><select id="scenario-select" aria-label="Choose scenario"><option value="">Loading scenarios...</option></select></div>
         <button data-command="start" class="button subtle">＋ New episode</button>` : ""}
-        <button data-command="step" class="button" data-admin-only>Step →</button>
-        <button id="run-command" data-command="run" class="button primary"${adminView ? "" : " hidden"}>▶ Run agent</button>
+        <button data-command="step" class="button" data-admin-only title="Advance exactly one agent turn and pause">Step one turn →</button>
+        <button id="run-command" data-command="run" class="button primary"${adminView ? "" : " hidden"} title="Run continuously until paused or a terminal condition">▶ Run continuously</button>
         <button data-command="pause" class="button"${adminView ? "" : " hidden"}>Ⅱ Pause</button>
-        <button data-command="resume" class="button"${adminView ? "" : " hidden"}>↗ ${adminView ? "Resume" : "Continue"}</button>
+        <button data-command="resume" class="button"${adminView ? "" : " hidden"} title="Resume continuous play; use Step one turn for interactive control">↗ ${adminView ? "Resume continuously" : "Continue"}</button>
         <button data-command="reopen" class="button" hidden>Continue unfinished day</button>
         ${adminView ? "" : '<button data-command="start" class="button primary">＋ New adventure</button><details class="adventure-management"><summary class="button subtle">Manage adventure</summary><div class="adventure-management-actions">'}
         <button data-command="reset" class="button subtle"${adminView ? "" : " hidden"}>↺ ${adminView ? "Reset" : "Restart"}</button>
@@ -83,9 +84,40 @@ app.innerHTML = `
         <label for="turn-mode">Turn structure</label>
         <select id="turn-mode"><option value="round_robin">One action per Step (round robin)</option><option value="shared_round">One action per agent per Step (ordered shared round)</option></select>
         <p id="turn-mode-help" class="muted" role="status"></p>
-        <label for="decision-mode">Agent decision policy</label>
+        <label for="decision-mode">Agent execution mode</label>
         <select id="decision-mode"><option value="hybrid">Hybrid (deterministic fast paths, then LLM)</option><option value="deterministic">Deterministic engine only</option><option value="llm">LLM decisions only</option></select>
         <p id="decision-mode-help" class="muted" role="status"></p>
+        <label for="decision-policy">NPC decision policy</label>
+        <select id="decision-policy"><option value="directed">Directed (controller supplies a preferred step)</option><option value="agency">Agency (NPC chooses with safety/assistance)</option><option value="strict_agency">Strict agency (world law + LLM choice only)</option></select>
+        <p id="decision-policy-help" class="muted" role="status"></p>
+        <div id="agency-settings" hidden>
+          <label for="agency-temperature">Sampling temperature (0-2)</label>
+          <input id="agency-temperature" type="number" min="0" max="2" step="0.1" value="0.7" />
+          <label for="agency-seed">Sampling seed</label>
+          <input id="agency-seed" type="number" min="0" max="4294967294" step="1" value="20261215" />
+          <label for="agency-token-budget">Token budget</label>
+          <input id="agency-token-budget" type="number" min="1" step="1000" value="60000" />
+          <label for="agency-shortlist-min">Minimum shortlist size</label>
+          <input id="agency-shortlist-min" type="number" min="1" max="20" step="1" value="3" />
+          <label for="agency-shortlist-max">Maximum shortlist size</label>
+          <input id="agency-shortlist-max" type="number" min="1" max="20" step="1" value="6" />
+          <label for="agency-notebook-lines">Notebook lines retained</label>
+          <input id="agency-notebook-lines" type="number" min="1" max="50" step="1" value="10" />
+          <label for="agency-plan-steps-max">Maximum NPC plan steps</label>
+          <input id="agency-plan-steps-max" type="number" min="0" max="5" step="1" value="5" />
+          <label for="agency-max-vetoes">Maximum vetoes per turn</label>
+          <input id="agency-max-vetoes" type="number" min="0" max="10" step="1" value="2" />
+          <label><input id="agency-semantic-tags" type="checkbox" checked /> Add semantic key/tool/destructive candidate tags</label>
+          <label><input id="agency-destructive-confirmation" type="checkbox" checked /> Require Dungeon Master safety confirmation for destructive key/tool use</label>
+          <label><input id="agency-protect-required" type="checkbox" checked /> Veto proven irreversible damage to required items</label>
+          <label for="agency-max-confirmations">Maximum safety confirmations per turn</label>
+          <input id="agency-max-confirmations" type="number" min="0" max="3" step="1" value="1" />
+          <label><input id="agency-prompt-guardrails" type="checkbox" checked /> Include preserve-keys/tools prompt guardrails</label>
+          <label><input id="agency-notebook-updates" type="checkbox" checked /> Allow earned notebook updates</label>
+          <label><input id="agency-plan-steps" type="checkbox" checked /> Allow NPC plan-step follow-through</label>
+          <label><input id="agency-record-solver" type="checkbox" checked /> Record solver choice for measurement</label>
+          <label><input id="agency-scenario-recoveries" type="checkbox" /> Allow scenario-specific recoveries</label>
+        </div>
       </div>
       </details>
       <div id="agent-assignments" class="agent-assignment-grid"></div>
@@ -141,6 +173,7 @@ app.innerHTML = `
       <form id="budget-form">
         <label>Extra model calls<input id="budget-calls" type="number" min="0" step="1" value="100" required /></label>
         <label>Extra actions<input id="budget-actions" type="number" min="0" step="1" value="100" required /></label>
+        <label>Extra tokens<input id="budget-tokens" type="number" min="0" step="1000" value="60000" required /></label>
         <label>Extra active minutes<input id="budget-minutes" type="number" min="0" step="1" value="0" required /></label>
         <button id="extend-budget" type="submit" class="button">Add budget</button>
       </form>
@@ -430,6 +463,15 @@ let assignments: Record<string, string> = {};
 let skillMode: SkillMode = "scenario";
 let turnMode: TurnMode = "shared_round";
 let decisionMode: DecisionMode = "hybrid";
+let decisionPolicy: DecisionPolicy = "directed";
+let agencyConfig: AgencyConfig = {
+  temperature: 0.7, seed: 20261215, token_budget: 60000, shortlist_min: 3, shortlist_max: 6,
+  notebook_lines: 10, plan_steps_max: 5, max_vetoes_per_turn: 2,
+  semantic_candidate_tags: true, destructive_action_confirmation: true,
+  protect_required_items: true, max_safety_confirmations: 1,
+  prompt_guardrails: true, notebook_updates: true, plan_steps: true,
+  record_solver_choice: true, scenario_recoveries: false
+};
 let dungeonMasterConfig: DungeonMasterConfig | null = null;
 let archivedRuns = new Map<string, z.infer<typeof historySchema>["runs"][number]>();
 let archivedRun: z.infer<typeof historySchema>["runs"][number] | null = null;
@@ -522,6 +564,9 @@ function applyState(next: State, playbackSnapshot = false): void {
     skillMode = next.run?.skill_mode ?? "scenario";
     turnMode = next.run?.turn_mode ?? "shared_round";
     decisionMode = next.run?.decision_mode ?? "hybrid";
+    decisionPolicy = next.run?.decision_policy ?? "directed";
+    agencyConfig = next.run?.agency ?? agencyConfig;
+    setAgencyControls();
     renderAssignments();
     renderTimeline();
   }
@@ -561,7 +606,9 @@ function applyState(next: State, playbackSnapshot = false): void {
   const statusPill = element("episode-status");
   statusPill.textContent = (next.run?.status ?? "no episode").replaceAll("_", " ").toUpperCase();
   statusPill.className = `tag ${next.run?.status === "running" ? "green" : ""}`;
-  element<HTMLButtonElement>("run-command").textContent = adminView ? (next.run?.agents ? "▶ Run agents" : "▶ Run agent") : "▶ Play";
+  element<HTMLButtonElement>("run-command").textContent = adminView
+    ? (next.run?.agents ? "▶ Run agents continuously" : "▶ Run continuously")
+    : "▶ Play";
   renderMetrics();
   renderTriage();
   renderBakery();
@@ -649,10 +696,13 @@ function renderMetrics(): void {
   const budgets = run?.config ? record(record(run.config).budgets) : state.config.budgets;
   const actionLimit = run?.run_until_complete ? "No limit" : budgets.max_actions;
   const callLimit = run?.run_until_complete ? "No limit" : budgets.max_model_calls;
+  const tokenBudget = run?.agency?.token_budget;
+  const tokenLimit = run?.run_until_complete ? "No limit" : (tokenBudget ?? "No token cap");
+  const agencyTokens = run?.decision_policy === "agency";
   element("metrics").innerHTML = `
     <div class="metric goal"><span class="eyebrow">${run?.goal.revealed === false ? "UNKNOWN TASK" : "ROOT GOAL"}</span><strong class="goal-objective">${escape(run?.goal.objective ?? "Leave the room.")}</strong><button class="goal-expand button subtle" type="button" aria-expanded="false" hidden>Read full objective</button><span class="muted">${escape(run?.goal.status ?? "Waiting to start")}</span></div>
     <div class="metric"><span class="eyebrow">ATTEMPT STATUS</span><strong class="status ${escape(status)}">${run?.completion_analysis ? "finished" : escape(status.replaceAll("_", " "))}</strong><span class="muted">${run?.completion_analysis ? `Execution: ${escape(status.replaceAll("_", " "))} · Grade: ${escape(run.completion_analysis.verdict ?? run.completion_analysis.status)}` : state.in_flight ? "One cycle in progress" : "Sequential action loop"}</span></div>
-    <div class="metric"><span class="eyebrow">ACTIONS / BUDGET</span><strong>${run?.actions ?? 0}<small> / ${escape(actionLimit)}</small></strong><span class="muted">${run?.model_calls ?? 0} / ${escape(callLimit)} decision/interaction calls${run?.dungeon_master ? ` + ${run.dungeon_master.model_calls} supervisor` : ""}${run?.completion_analysis || run?.previous_review_model_calls ? ` + ${(run.previous_review_model_calls ?? 0) + (run.completion_analysis?.model_calls ?? 0)} review` : ""}</span></div>
+    <div class="metric"><span class="eyebrow">${agencyTokens ? "TOKENS / BUDGET" : "ACTIONS / BUDGET"}</span><strong>${agencyTokens ? (run?.tokens_used ?? 0) : (run?.actions ?? 0)}<small> / ${escape(agencyTokens ? tokenLimit : actionLimit)}</small></strong><span class="muted">${agencyTokens ? `${run?.actions ?? 0} actions · ` : ""}${run?.model_calls ?? 0} / ${escape(callLimit)} decision/interaction calls${run?.dungeon_master ? ` + ${run.dungeon_master.model_calls} supervisor` : ""}${run?.completion_analysis || run?.previous_review_model_calls ? ` + ${(run.previous_review_model_calls ?? 0) + (run.completion_analysis?.model_calls ?? 0)} review` : ""}</span></div>
     <div class="metric"><span class="eyebrow">ELAPSED</span><strong>${(run?.elapsed_seconds ?? 0).toFixed(1)}<small>s</small></strong><span class="muted">${run?.run_until_complete ? "No active-time limit" : `${escape(budgets.max_seconds)}s episode limit`}</span></div>`;
   updateGoalExpansion();
 }
@@ -682,11 +732,26 @@ function renderAssignments(): void {
   element<HTMLSelectElement>("skill-mode").value = skillMode;
   element<HTMLSelectElement>("turn-mode").value = turnMode;
   element<HTMLSelectElement>("decision-mode").value = decisionMode;
+  element<HTMLSelectElement>("decision-policy").value = decisionPolicy;
+  element("agency-settings").hidden = decisionPolicy === "directed";
+  const strictAgency = decisionPolicy === "strict_agency";
+  for (const id of [
+    "agency-semantic-tags", "agency-destructive-confirmation",
+    "agency-protect-required", "agency-prompt-guardrails",
+  ]) {
+    element<HTMLInputElement>(id).disabled = strictAgency;
+  }
+  element<HTMLInputElement>("agency-max-confirmations").disabled = strictAgency;
   element("decision-mode-help").textContent = decisionMode === "deterministic" ?
     "Use engine-validated plans and rules only. The run stops if no deterministic decision exists." :
     decisionMode === "llm" ?
       "Ask the configured decision model every turn. The world still validates and applies the chosen action." :
       "Use deterministic rules when they confidently cover the turn; ask the LLM otherwise.";
+  element("decision-policy-help").textContent = decisionPolicy === "agency" ?
+    "The NPC chooses from a seeded legal shortlist using only earned observations. Agency requires LLM decisions." :
+    decisionPolicy === "strict_agency" ?
+      "The engine publishes observed state and legal actions, but does not rank, filter for safety, confirm, veto, or substitute. The world rejects only impossible actions." :
+    "The controller supplies a preferred next step and the NPC follows it when available.";
   element("turn-mode-help").textContent = turnMode === "shared_round" ?
     "Each Step or automatic cycle gives every active agent one action. Agents decide and act in a fixed order against the updated world state." :
     "Each Step or automatic cycle gives exactly one agent an action, rotating through the cast.";
@@ -711,6 +776,48 @@ function renderAssignments(): void {
         <p class="agent-guidance">${escape(profile ? profileText(profile, "AGENTS.md") : "")}</p></details>
     </article>`;
   }).join("");
+}
+
+function setAgencyControls(): void {
+  element<HTMLInputElement>("agency-temperature").value = String(agencyConfig.temperature);
+  element<HTMLInputElement>("agency-seed").value = String(agencyConfig.seed);
+  element<HTMLInputElement>("agency-token-budget").value = String(agencyConfig.token_budget);
+  element<HTMLInputElement>("agency-shortlist-min").value = String(agencyConfig.shortlist_min);
+  element<HTMLInputElement>("agency-shortlist-max").value = String(agencyConfig.shortlist_max);
+  element<HTMLInputElement>("agency-notebook-lines").value = String(agencyConfig.notebook_lines);
+  element<HTMLInputElement>("agency-plan-steps-max").value = String(agencyConfig.plan_steps_max);
+  element<HTMLInputElement>("agency-max-vetoes").value = String(agencyConfig.max_vetoes_per_turn);
+  element<HTMLInputElement>("agency-semantic-tags").checked = agencyConfig.semantic_candidate_tags;
+  element<HTMLInputElement>("agency-destructive-confirmation").checked = agencyConfig.destructive_action_confirmation;
+  element<HTMLInputElement>("agency-protect-required").checked = agencyConfig.protect_required_items;
+  element<HTMLInputElement>("agency-max-confirmations").value = String(agencyConfig.max_safety_confirmations);
+  element<HTMLInputElement>("agency-prompt-guardrails").checked = agencyConfig.prompt_guardrails;
+  element<HTMLInputElement>("agency-notebook-updates").checked = agencyConfig.notebook_updates;
+  element<HTMLInputElement>("agency-plan-steps").checked = agencyConfig.plan_steps;
+  element<HTMLInputElement>("agency-record-solver").checked = agencyConfig.record_solver_choice;
+  element<HTMLInputElement>("agency-scenario-recoveries").checked = agencyConfig.scenario_recoveries;
+}
+
+function readAgencyControls(): AgencyConfig {
+  return agencyConfigSchema.parse({
+    temperature: element<HTMLInputElement>("agency-temperature").valueAsNumber,
+    seed: element<HTMLInputElement>("agency-seed").valueAsNumber,
+    token_budget: element<HTMLInputElement>("agency-token-budget").valueAsNumber,
+    shortlist_min: element<HTMLInputElement>("agency-shortlist-min").valueAsNumber,
+    shortlist_max: element<HTMLInputElement>("agency-shortlist-max").valueAsNumber,
+    notebook_lines: element<HTMLInputElement>("agency-notebook-lines").valueAsNumber,
+    plan_steps_max: element<HTMLInputElement>("agency-plan-steps-max").valueAsNumber,
+    max_vetoes_per_turn: element<HTMLInputElement>("agency-max-vetoes").valueAsNumber,
+    semantic_candidate_tags: element<HTMLInputElement>("agency-semantic-tags").checked,
+    destructive_action_confirmation: element<HTMLInputElement>("agency-destructive-confirmation").checked,
+    protect_required_items: element<HTMLInputElement>("agency-protect-required").checked,
+    max_safety_confirmations: element<HTMLInputElement>("agency-max-confirmations").valueAsNumber,
+    prompt_guardrails: element<HTMLInputElement>("agency-prompt-guardrails").checked,
+    notebook_updates: element<HTMLInputElement>("agency-notebook-updates").checked,
+    plan_steps: element<HTMLInputElement>("agency-plan-steps").checked,
+    record_solver_choice: element<HTMLInputElement>("agency-record-solver").checked,
+    scenario_recoveries: element<HTMLInputElement>("agency-scenario-recoveries").checked
+  });
 }
 
 function renderProfileEditor(selectedId?: string): void {
@@ -1352,6 +1459,11 @@ function eventSummary(event: RunEvent): { title: string; text: string; tone: str
     case "dungeon_master_review": return { title: `Dungeon Master: ${String(payload.verdict)}`, text: z.array(z.object({ reason: z.string() })).parse(payload.findings).map(finding => finding.reason).join(" "), tone: payload.verdict === "defeat" ? "red" : "teal" };
     case "assessment_error": return { title: "Completion review failed", text: String(payload.message), tone: "red" };
     case "observation": return { title: "World observation", text: String(payload.narrative), tone: "neutral" };
+    case "world_state_context": return {
+      title: "World state snapshot",
+      text: String(payload.description ?? "Authoritative world state captured."),
+      tone: "neutral"
+    };
     case "goal_discovered": return { title: "Task discovered", text: pretty(payload.goal), tone: "teal" };
     case "proxy_request": {
       const compression = payload.compression && typeof payload.compression === "object"
@@ -1395,8 +1507,78 @@ function completionMarkup(analysis?: CompletionAnalysis, source: readonly RunEve
     <p class="muted" data-admin-only>Review: ${escape(analysis.model)} · ${analysis.elapsed_seconds.toFixed(1)}s · ${analysis.model_calls} proxy call</p>`;
 }
 
+function worldStateDetailMarkup(payload: Record<string, unknown>): string {
+  const recorded = payload.details && typeof payload.details === "object"
+    ? record(payload.details) : null;
+  const currentWorld = state?.world;
+  const details = recorded ?? (currentWorld ? {
+    revision: currentWorld.revision,
+    actors: Object.entries(currentWorld.actors).map(([id, actor]) => ({
+      id, location: actor.location_id, inventory: actor.inventory,
+    })),
+    entities: Object.entries(currentWorld.entities).map(([id, entity]) => ({
+      id,
+      name: entity.name,
+      kind: entity.kind,
+      location: entity.location,
+      destination: entity.destination,
+      open: entity.open,
+      locked: entity.locked,
+      broken: entity.broken,
+      health: entity.health,
+      max_health: entity.max_health,
+      damage: entity.damage,
+      inventory_units: entity.inventory_units,
+    })),
+  } : null);
+  if (!details) {
+    return '<p class="muted">This legacy world-state event stored only its summary.</p>';
+  }
+  const actors = z.array(z.object({
+    id: z.string(), location: z.unknown().optional(), inventory: z.array(z.unknown()).default([])
+  })).parse(details.actors ?? []);
+  const entities = z.array(z.object({
+    id: z.string(), name: z.string().optional(), kind: z.string().optional(),
+    location: z.unknown().optional(), destination: z.unknown().optional(),
+    open: z.boolean().nullable().optional(), locked: z.boolean().nullable().optional(),
+    broken: z.boolean().optional(), health: z.number().nullable().optional(),
+    max_health: z.number().nullable().optional(), damage: z.number().optional(),
+    inventory_units: z.number().optional()
+  }).passthrough()).parse(details.entities ?? []);
+  return `<div class="world-state-detail">
+    <div class="timeline-note">Authoritative revision ${escape(details.revision ?? "unknown")} · ${actors.length} actor(s) · ${entities.length} entities</div>
+    <h4>Actors</h4>${actors.map(actor => `<p><strong>${escape(actor.id)}</strong> · ${escape(String(actor.location ?? "unknown location"))} · carrying ${escape(actor.inventory.map(String).join(", ") || "nothing")}</p>`).join("") || '<p class="muted">No actors.</p>'}
+    <h4>Entities</h4>${entities.map(entity => {
+      const state = [
+        entity.location !== undefined ? `at ${String(entity.location)}` : "",
+        entity.destination !== undefined ? `to ${String(entity.destination)}` : "",
+        entity.open === true ? "open" : entity.open === false ? "closed" : "",
+        entity.locked === true ? "locked" : entity.locked === false ? "unlocked" : "",
+        entity.broken ? "broken" : "",
+        entity.health !== undefined && entity.health !== null
+          ? `health ${entity.health}${entity.max_health != null ? `/${entity.max_health}` : ""}` : "",
+        entity.damage ? `damage ${entity.damage}` : "",
+        entity.inventory_units ? `${entity.inventory_units} unit(s)` : "",
+      ].filter(Boolean).join(" · ");
+      return `<p><strong>${escape(entity.name ?? entity.id)}</strong>${entity.kind ? ` (${escape(entity.kind)})` : ""}<br><span class="muted">${escape(state || entity.id)}</span></p>`;
+    }).join("") || '<p class="muted">No entities.</p>'}
+  </div>`;
+}
+
 function renderCompletionAnalysis(): void {
   updateReadingPane(element("completion-analysis"), completionMarkup(state?.run?.completion_analysis, events));
+}
+
+function rawStoryMarkup(source: readonly RunEvent[]): string {
+  const visible = source.filter(event => [
+    "observation", "action_request", "action_result", "decision", "verification", "finished",
+  ].includes(event.kind));
+  if (!visible.length) return "<p>Waiting for the first recorded event…</p>";
+  return `<p role="status" class="muted">Raw events are shown while the formatted story catches up.</p>` +
+    visible.slice(-100).map(event => `<details class="inspector">
+      <summary>Event ${event.sequence}: ${escape(event.kind)}${event.cycle ? ` · cycle ${event.cycle}` : ""}</summary>
+      <pre>${escape(JSON.stringify(event, null, 2))}</pre>
+    </details>`).join("");
 }
 
 function renderNarrative(): void {
@@ -1410,7 +1592,7 @@ function renderNarrative(): void {
   selector.value = selectedStoryDay === null ? "all" : String(selectedStoryDay);
   if (run && !recordedPage) {
     element<HTMLButtonElement>("copy-story").disabled = true;
-    element("narrative").innerHTML = "<p>Loading the recorded adventure...</p>";
+    element("narrative").innerHTML = rawStoryMarkup(events);
     return;
   }
   element<HTMLButtonElement>("copy-story").disabled = copyingStory || !run || !recordedPage?.paragraphs.length ||
@@ -1419,7 +1601,7 @@ function renderNarrative(): void {
   const page = recordedPage;
   const html = page?.error ? `<p role="alert">Story restoration failed: ${escape(page.error)}. Restart the server to retry.</p>` :
     (page?.paragraphs.map(paragraph => `<p data-narrative-id="${escape(paragraph.id)}">${escape(paragraph.text)}</p>`).join("") ||
-     (page?.backfilling ? `<p role="status">Restoring recorded story (${page.cursor} / ${page.total_events} events)…</p>` :
+     (page?.backfilling ? rawStoryMarkup(events) :
       selectedStoryDay === null ? "<p>The story will unfold here as the NPC discovers the world.</p>" :
       "<p>No adventure narrative is recorded for this day yet.</p>")) +
     (page?.backfilling && page.paragraphs.length ? `<p role="status">Restoring recorded story (${page.cursor} / ${page.total_events} events)…</p>` : "") +
@@ -1516,6 +1698,39 @@ element("copy-story").addEventListener("click", () => {
   });
 });
 
+function outcomeVerificationMarkup(source: readonly RunEvent[]): {
+  html: string; finishedSequence: number | null
+} {
+  const finished = [...source].reverse().find(event => event.kind === "finished");
+  const run = state?.run;
+  if (!finished || !run) return {html: "", finishedSequence: null};
+  const followup = source.filter(event => event.sequence > finished.sequence);
+  if (!followup.length) return {html: "", finishedSequence: finished.sequence};
+  const analysis = run.completion_analysis;
+  const finishedPayload = record(finished.payload);
+  const tokens = followup.reduce((sum, event) => {
+    const payload = record(event.payload);
+    const usage = record(payload.usage ?? {});
+    return sum + (typeof usage.total_tokens === "number" ? usage.total_tokens : 0);
+  }, 0);
+  const verdict = analysis?.verdict?.toUpperCase() ?? analysis?.status.toUpperCase() ?? "PENDING";
+  return {
+    finishedSequence: finished.sequence,
+    html: `<details class="event ${analysis?.verdict === "pass" ? "positive" : "warning"}">
+      <summary><span class="event-marker"></span><div class="event-body">
+        <div class="event-meta">OUTCOME VERIFICATION <span>${followup.length} internal events</span></div>
+        <strong>${escape(verdict)} · ${escape(String(finishedPayload.status ?? run.status).replaceAll("_", " "))}</strong>
+        <p>${escape(String(finishedPayload.reason ?? run.reason))} ${analysis?.model ? `Reviewed by ${escape(analysis.model)}` : ""}${tokens ? ` · ${tokens.toLocaleString()} reporting tokens` : ""}.</p>
+      </div><span class="expand-icon">＋</span></summary>
+      <div class="event-detail"><p>The NPC stopped acting before this reporting phase. These events verify the world, explain the final action, and grade the episode; they are not additional NPC steps.</p>
+        <details><summary>View ${followup.length} verification and reporting events</summary>
+          ${followup.map(event => `<p><strong>#${event.sequence} ${escape(event.kind)}</strong></p><pre>${escape(JSON.stringify(event, null, 2))}</pre>`).join("")}
+        </details>
+      </div>
+    </details>`,
+  };
+}
+
 function renderTimeline(updateStory = true): void {
   renderTriage();
   if (updateStory) {
@@ -1528,13 +1743,18 @@ function renderTimeline(updateStory = true): void {
   }
   const timelineEvents = events.filter(event => !playback.active || event.sequence <= (state?.event_count ?? 0));
   element("event-count").textContent = String(timelineEvents.length);
-  const shown = timelineEvents.filter(event => filter === "all" || event.kind === filter || (filter === "error" && ["validation", "finished"].includes(event.kind)));
+  const outcome = outcomeVerificationMarkup(timelineEvents);
+  const shown = timelineEvents.filter(event =>
+    filter === "all"
+      ? outcome.finishedSequence === null || event.sequence <= outcome.finishedSequence
+      : event.kind === filter || (filter === "error" && ["validation", "finished"].includes(event.kind)));
   if (!shown.length) {
     element("timeline").innerHTML = '<div class="empty"><span class="empty-icon">⌁</span><h3>Watch a goal become action</h3><p>Start an episode, connect the proxy, then step or run the agent.</p></div>';
     return;
   }
 
-  element("timeline").innerHTML = (shown.length > timelineLimit
+  element("timeline").innerHTML = (filter === "all" ? outcome.html : "") +
+    (shown.length > timelineLimit
     ? `<button class="button subtle" data-more-events>Show 100 older events (${shown.length - timelineLimit} more)</button>` : "") +
     shown.slice(-timelineLimit).reverse().map(event => {
     const summary = eventSummary(event);
@@ -1547,7 +1767,7 @@ function renderTimeline(updateStory = true): void {
       completionAnalysisSchema.shape.story.optional().parse(payload.story) ?? [] : [];
     return `<details class="event ${summary.tone}" data-event-id="${escape(event.id)}" ${expanded.has(event.id) ? "open" : ""}>
       <summary><span class="event-marker"></span><div class="event-body"><div class="event-meta">CYCLE ${event.cycle.toString().padStart(2, "0")} <span>${escape(villageTimeline(event, state?.run?.agent_profiles) ?? event.actor_name ?? event.actor_id)}</span>      ${event.free_action ? "<span>FREE MILESTONE</span>" : ""}<span>${new Date(event.timestamp).toLocaleTimeString()}</span><span>#${event.sequence}</span></div><strong>${escape(summary.title)}</strong><p>${escape(summary.text)}</p></div><span class="expand-icon">＋</span></summary>
-      <div class="event-detail">${event.kind === "decision" ? `<div class="expected"><span class="eyebrow">EXPECTED OUTCOME</span><p>${escape(payload.expected_outcome)}</p></div>` : ""}${evidence.length ? `<h4>Evidence explained</h4>${evidenceMarkup(evidence, timelineEvents, story)}` : ""}<details data-technical-id="${escape(event.id)}"><summary>Original technical JSON</summary><pre></pre></details></div>
+      <div class="event-detail">${event.kind === "world_state_context" ? worldStateDetailMarkup(payload) : ""}${event.kind === "decision" ? `<div class="expected"><span class="eyebrow">EXPECTED OUTCOME</span><p>${escape(payload.expected_outcome)}</p></div>` : ""}${evidence.length ? `<h4>Evidence explained</h4>${evidenceMarkup(evidence, timelineEvents, story)}` : ""}<details data-technical-id="${escape(event.id)}"><summary>Original technical JSON</summary><pre></pre></details></div>
     </details>`;
   }).join("");
 }
@@ -1600,6 +1820,13 @@ async function command(name: string): Promise<void> {
       skillMode = skillModeSchema.parse(element<HTMLSelectElement>("skill-mode").value);
       turnMode = turnModeSchema.parse(element<HTMLSelectElement>("turn-mode").value);
       decisionMode = decisionModeSchema.parse(element<HTMLSelectElement>("decision-mode").value);
+      decisionPolicy = decisionPolicySchema.parse(element<HTMLSelectElement>("decision-policy").value);
+      if (decisionPolicy !== "directed") {
+        if (decisionMode !== "llm") {
+          throw new Error("Agency policy requires LLM decisions. Select LLM decisions only.");
+        }
+        agencyConfig = readAgencyControls();
+      }
     }
     const scenario = name === "reset" ? state?.run?.scenario_id : selectedScenario;
     if (name === "start") {
@@ -1609,7 +1836,11 @@ async function command(name: string): Promise<void> {
     }
     const nextState = stateSchema.parse(await api(name === "reopen" ? "/adventure/reopen" : `/control/${name}`, "POST",
       name === "reopen" ? {run_id: state?.run?.id} : (name === "start" || name === "reset") && scenario ? {
-        scenario_id: scenario, ...(name === "start" ? { agent_assignments: assignments, skill_mode: skillMode, turn_mode: turnMode, decision_mode: decisionMode } : {})
+        scenario_id: scenario, ...(name === "start" ? {
+          agent_assignments: assignments, skill_mode: skillMode, turn_mode: turnMode,
+          decision_mode: decisionMode, decision_policy: decisionPolicy,
+          ...(decisionPolicy === "agency" ? { agency: agencyConfig } : {})
+        } : {})
       } : {}));
     notice("");
     applyState(nextState);
@@ -1655,6 +1886,7 @@ if (adminView) element("budget-form").addEventListener("submit", event => {
       const request = budgetExtensionSchema.parse({
         run_id: runId,
         add_model_calls: element<HTMLInputElement>("budget-calls").valueAsNumber,
+        add_tokens: element<HTMLInputElement>("budget-tokens").valueAsNumber,
         add_actions: element<HTMLInputElement>("budget-actions").valueAsNumber,
         add_seconds: element<HTMLInputElement>("budget-minutes").valueAsNumber * 60
       });
@@ -1734,6 +1966,13 @@ element("turn-mode").addEventListener("change", () => {
 });
 element("decision-mode").addEventListener("change", () => {
   decisionMode = decisionModeSchema.parse(element<HTMLSelectElement>("decision-mode").value);
+  renderAssignments();
+});
+element("decision-policy").addEventListener("change", () => {
+  decisionPolicy = decisionPolicySchema.parse(element<HTMLSelectElement>("decision-policy").value);
+  if (decisionPolicy !== "directed" && decisionMode !== "llm") {
+    decisionMode = "llm";
+  }
   renderAssignments();
 });
 element("agent-assignments").addEventListener("change", event => {

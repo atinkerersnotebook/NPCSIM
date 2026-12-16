@@ -310,6 +310,45 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "1bdd91cdb5f648e4b701163be108cc9d",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-16T16:31:49.434845+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "1bdd91cdb5f648e4b701163be108cc9d:3335"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that the copper bell has not been found or placed, and the objective requires returning to the entry hall and placing all three relics (sun medallion, moss seal, and copper bell) on its floor. The final observation shows the actor holds the sun medallion and moss seal but lacks the copper bell, and the final verification explicitly states that the copper-bell check is false.",
+          "evidence_ids": [
+            "1bdd91cdb5f648e4b701163be108cc9d:3335"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "4560d044ec7b4d0b97c68ea2883f3662",
+      "objective": "Explore the hill house and discover the assignment left for the first visitor.",
+      "recorded_at": "2026-12-16T16:32:00.064128+00:00",
+      "findings": [
+        {
+          "reason": "The assigned task was not discovered by reading its note.",
+          "evidence_ids": [
+            "4560d044ec7b4d0b97c68ea2883f3662:14"
+          ]
+        },
+        {
+          "reason": "The assignment was not discovered as the final verification confirms objective_discovered is false, despite the visitor ledger being readable and accessible in the entry hall.",
+          "evidence_ids": [
+            "4560d044ec7b4d0b97c68ea2883f3662:11",
+            "4560d044ec7b4d0b97c68ea2883f3662:14"
+          ]
+        }
+      ]
     }
   ]
 }

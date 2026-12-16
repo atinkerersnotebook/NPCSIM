@@ -391,10 +391,16 @@ async def sync_agent_services(request: Request) -> dict[str, Any]:
             model = agent_config.llm.model_for("decision") or config.proxy.model or "text-helper"
             scope_args = (["--scenario", simulator.run["scenario_id"]]
                           if agent_config.local_inference and agent_config.local_inference.scenario_lora_paths else [])
+            thinking_args = []
+            if agent_config.llm.enable_thinking is not None:
+                thinking_args = [
+                    "--enable-thinking" if agent_config.llm.enable_thinking
+                    else "--no-enable-thinking",
+                ]
             process = subprocess.Popen([
                 python, "-m", "npc_sim.agent_service", "--actor", actor_id,
                 "--port", str(port), "--llm-url", agent_config.llm.base_url,
-                "--model", model, *scope_args,
+                "--model", model, *thinking_args, *scope_args,
             ], cwd=ROOT, creationflags=creation_flags,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             request.app.state.agent_processes[actor_id] = process

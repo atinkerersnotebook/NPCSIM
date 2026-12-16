@@ -17,6 +17,9 @@ class DungeonMasterConfig(StrictModel):
     agent: ExternalAgentConfig | None = None
     review_cadence: Literal["rounds", "events"] = "rounds"
     review_interval_rounds: int = Field(default=1, ge=1, le=100)
+    action_narration: Literal["all", "changed", "milestones", "off"] = "all"
+    cache_action_narration: bool = True
+    narration_model: str | None = Field(default=None, min_length=1)
     highlight_current_evidence: bool = False
     capabilities: list[Literal["observe_team", "adjudicate_actions", "review_progress", "declare_defeat", "configure_village"]] = Field(
         default_factory=lambda: ["observe_team", "adjudicate_actions", "review_progress", "declare_defeat"])

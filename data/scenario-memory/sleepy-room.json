@@ -39,6 +39,26 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "46c4db480bbd435caf6b9d7771a115aa",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-16T14:19:25.918110+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "46c4db480bbd435caf6b9d7771a115aa:14"
+          ]
+        },
+        {
+          "reason": "The actor is unable to leave the room due to high tiredness level blocking movement, and the deterministic-only decision policy fails to generate a valid action despite the archway being open and accessible.",
+          "evidence_ids": [
+            "46c4db480bbd435caf6b9d7771a115aa:2",
+            "46c4db480bbd435caf6b9d7771a115aa:11"
+          ]
+        }
+      ]
     }
   ]
 }

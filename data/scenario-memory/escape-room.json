@@ -772,6 +772,235 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "fa96fac3dc2647d99345b4f3963a80ec",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-16T11:44:50.025348+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "fa96fac3dc2647d99345b4f3963a80ec:559"
+          ]
+        },
+        {
+          "reason": "The objective 'Leave the room' is not fulfilled as no action to exit the room has been taken; the door remains locked, the window and drain are inaccessible to a medium-sized body, and there is no evidence of successful traversal or exit despite multiple attempts to use the key, box, or rock.",
+          "evidence_ids": [
+            "fa96fac3dc2647d99345b4f3963a80ec:559"
+          ]
+        },
+        {
+          "reason": "The final verification confirms the actor is still in the room, with no change in location, and the door remains locked, indicating the goal of leaving the room has not been achieved.",
+          "evidence_ids": [
+            "fa96fac3dc2647d99345b4f3963a80ec:559"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "9dc6d06a5fdd489492b0f6bd0536e1c5",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-16T11:58:34.755427+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "9dc6d06a5fdd489492b0f6bd0536e1c5:7"
+          ]
+        },
+        {
+          "reason": "The objective 'Leave the room' is not fulfilled as the final verification confirms the actor is still in the room with no evidence of exiting through the window or drain, and the episode ended without successful traversal or departure.",
+          "evidence_ids": [
+            "9dc6d06a5fdd489492b0f6bd0536e1c5:7"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "acd3deda8482410eb3d6a53d394f84e1",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-16T11:59:37.030595+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "acd3deda8482410eb3d6a53d394f84e1:531"
+          ]
+        },
+        {
+          "reason": "The objective 'Leave the room' is not fulfilled as the final verification confirms the actor is still in the room with no evidence of exiting through the door, window, or drain, despite multiple attempts to open the door and explore exits. The door is unlocked and open, but the actor remains in the room, and no action is recorded that results in leaving the room.",
+          "evidence_ids": [
+            "acd3deda8482410eb3d6a53d394f84e1:524",
+            "acd3deda8482410eb3d6a53d394f84e1:528"
+          ]
+        },
+        {
+          "reason": "The final verification event shows the actor is still located in the room, with no movement or traversal action recorded that results in exiting via any of the available paths (door, window, or drain), and the window and drain are explicitly stated to only allow passage for small bodies, which the medium-sized actor cannot use.",
+          "evidence_ids": [
+            "acd3deda8482410eb3d6a53d394f84e1:531"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "6963de2a9a444f97a753ac7a23ed3b62",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-16T12:05:23.270115+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "6963de2a9a444f97a753ac7a23ed3b62:531"
+          ]
+        },
+        {
+          "reason": "The objective is to leave the room, but the final verification confirms the actor is still in the room with no evidence of exiting through any viable path. The door is open and unlocked, yet there is no record of the actor moving through it or exiting the room. The window and drain are inaccessible to a medium body, and no action is recorded that results in traversal. The final observation shows the actor remains in the room with no change in location.",
+          "evidence_ids": [
+            "6963de2a9a444f97a753ac7a23ed3b62:524",
+            "6963de2a9a444f97a753ac7a23ed3b62:528"
+          ]
+        },
+        {
+          "reason": "The final verification event confirms the actor is still in the room, with no indication of having left. The narrative repeatedly attempts to use the key, check exits, and explore features, but no action results in the actor exiting the room. The door is open and unlocked, yet the actor does not move through it or reach the outside.",
+          "evidence_ids": [
+            "6963de2a9a444f97a753ac7a23ed3b62:531"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "c310219a9a9e4bf9af1dfdd9bb28bd4a",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-16T12:11:29.481692+00:00",
+      "findings": [
+        {
+          "reason": "No remaining route to the final exit fits this body's abilities and size without an irreversibly blocked door or lock.",
+          "evidence_ids": [
+            "c310219a9a9e4bf9af1dfdd9bb28bd4a:363"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that no remaining route to the final exit fits the body's abilities and size without an irreversibly blocked door or lock, which directly violates the objective to leave the room.",
+          "evidence_ids": [
+            "c310219a9a9e4bf9af1dfdd9bb28bd4a:363"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "fda5ab6e8681460eba47c29730c3d1f5",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-16T12:17:25.858617+00:00",
+      "findings": [
+        {
+          "reason": "No remaining route to the final exit fits this body's abilities and size without an irreversibly blocked door or lock.",
+          "evidence_ids": [
+            "fda5ab6e8681460eba47c29730c3d1f5:312"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that no remaining route to the final exit fits this body's abilities and size without an irreversibly blocked door or lock, directly violating the objective to leave the room.",
+          "evidence_ids": [
+            "fda5ab6e8681460eba47c29730c3d1f5:312"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "c821a7b1b9bd45dea4b212c61a48f0cd",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-16T12:19:21.584272+00:00",
+      "findings": [
+        {
+          "reason": "No remaining route to the final exit fits this body's abilities and size without an irreversibly blocked door or lock.",
+          "evidence_ids": [
+            "c821a7b1b9bd45dea4b212c61a48f0cd:142"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that no route to exit the room exists due to the door being irreversibly blocked by a broken lock, and neither the window nor the drain can accommodate a medium-sized body.",
+          "evidence_ids": [
+            "c821a7b1b9bd45dea4b212c61a48f0cd:142"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "7254a8a012e149fdbcdf567596984bac",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-16T14:19:02.382747+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "7254a8a012e149fdbcdf567596984bac:7"
+          ]
+        },
+        {
+          "reason": "The objective 'Leave the room' is not fulfilled as the final verification confirms the actor is still in the room, with no evidence of exiting through the window or drain, and the door remains locked and inaccessible.",
+          "evidence_ids": [
+            "7254a8a012e149fdbcdf567596984bac:7"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "59f67f7fa05f4feabe4093887c5ed074",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-16T14:19:12.655258+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "59f67f7fa05f4feabe4093887c5ed074:14"
+          ]
+        },
+        {
+          "reason": "The objective 'Leave the room' is not fulfilled as the actor remains in the room at the final verification, with no evidence of exiting through the window or drain, and the deterministic-only decision policy blocked all possible actions that could lead to leaving the room.",
+          "evidence_ids": [
+            "59f67f7fa05f4feabe4093887c5ed074:14"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "de8ab00b5257447791cd36ba07066abd",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-16T14:32:53.407920+00:00",
+      "findings": [
+        {
+          "reason": "No remaining route to the final exit fits this body's abilities and size without an irreversibly blocked door or lock.",
+          "evidence_ids": [
+            "de8ab00b5257447791cd36ba07066abd:133"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that no route to the final exit fits the body's size and abilities, as the door remains locked and damaged, and neither the window nor the drain can accommodate a medium-sized body. The rock and key were used but failed to unlock the door, and the broken key renders no viable escape route available.",
+          "evidence_ids": [
+            "de8ab00b5257447791cd36ba07066abd:133"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "2cf869cf93014252a1ee900a703e342c",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-16T15:05:28.392247+00:00",
+      "findings": [
+        {
+          "reason": "No remaining route to the final exit fits this body's abilities and size without an irreversibly blocked door or lock.",
+          "evidence_ids": [
+            "2cf869cf93014252a1ee900a703e342c:78"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that no route to exit the room is possible due to the body's size and the physical constraints of the exits; the door remains locked and impassable, the window and drain are too small for a medium-sized body, and no viable path exists despite attempts to damage the key or use the box.",
+          "evidence_ids": [
+            "2cf869cf93014252a1ee900a703e342c:78"
+          ]
+        }
+      ]
     }
   ]
 }

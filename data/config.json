@@ -35,7 +35,8 @@
     "reasoning_message_perception_delta": false,
     "evaluation_message_perception_delta": false,
     "action_context_mode": "structured",
-    "use_memory_tiers": false
+    "use_memory_tiers": false,
+    "enable_thinking": null
   },
   "world": {
     "transport": "stdio",
@@ -57,9 +58,9 @@
       "service_token_environment": null,
       "llm": {
         "base_url": "http://127.0.0.1:9201/v1",
-        "model": "llama4:8b",
+        "model": "qwen3-8b",
         "text_generation_model": "text-helper",
-        "decision_model": "llama4:8b",
+        "decision_model": "qwen3-8b",
         "reasoning_model": "default",
         "evaluation_model": "text-helper",
         "token_environment": null,
@@ -90,20 +91,19 @@
         "reasoning_message_perception_delta": false,
         "evaluation_message_perception_delta": false,
         "action_context_mode": "structured",
-        "use_memory_tiers": false
+        "use_memory_tiers": false,
+        "enable_thinking": false
       },
       "local_inference": {
         "enabled": true,
         "executable": "llama-server",
-        "model_path": "C:\\Users\\localadmin\\.cache\\huggingface\\hub\\models--lmstudio-community--Qwen3-4B-Instruct-2507-GGUF\\snapshots\\4edb920b6f14e3b9284d4502a6485103d72cde05\\Qwen3-4B-Instruct-2507-Q4_K_M.gguf",
-        "lora_path": "C:\\Repos\\NPCSIM\\data\\evaluations\\lora-experiment\\decision-lora-f16.gguf",
-        "global_lora_path": "C:\\Repos\\NPCSIM\\data\\evaluations\\planning-lora\\current-context\\global\\planning-global-f16.gguf",
-        "scenario_lora_paths": {
-          "zork": "C:\\Repos\\NPCSIM\\data\\evaluations\\planning-lora\\current-context\\npc-001\\zork\\npc-001-zork-f16.gguf"
-        },
+        "model_path": "C:\\Repos\\NPCSIM\\data\\models\\qwen3-8b-instruct\\Qwen3-8B-Q4_K_M.gguf",
+        "lora_path": null,
+        "global_lora_path": null,
+        "scenario_lora_paths": {},
         "model_path_environment": "NPCSIM_LLAMA_MODEL_PATH",
         "lora_path_environment": null,
-        "model_alias": "llama4:8b",
+        "model_alias": "qwen3-8b",
         "port_start": 9201,
         "startup_timeout_seconds": 300.0
       },
@@ -115,13 +115,13 @@
   "local_inference": {
     "enabled": true,
     "executable": "llama-server",
-    "model_path": null,
+    "model_path": "C:\\Repos\\NPCSIM\\data\\models\\qwen3-8b-instruct\\Qwen3-8B-Q4_K_M.gguf",
     "lora_path": null,
     "global_lora_path": null,
     "scenario_lora_paths": {},
     "model_path_environment": "NPCSIM_LLAMA_MODEL_PATH",
     "lora_path_environment": null,
-    "model_alias": "llama4:8b",
+    "model_alias": "qwen3-8b",
     "port_start": 9201,
     "startup_timeout_seconds": 300.0
   },

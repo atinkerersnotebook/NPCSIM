@@ -568,15 +568,22 @@ class World:
                         actions[-1]["availability"] = "blocked"
                         actions[-1]["reason"] = "; ".join(sorted({value for value in constraints.values() if value}))
         hit_targets = [eid for eid in visible if self.state.entities[eid].health is not None]
+        hit_items = [
+            eid for eid in self.actor.inventory
+            if not (
+                self.state.entities[eid].damage <= 0
+                and self.state.entities[eid].health is None
+            ) and not self.state.entities[eid].broken
+        ]
         if hit_targets:
-            add("hit", "Hit a visible object with an intact item you carry. The item's damage reduces "
+            add("hit", "Hit a visible object with an intact damage-dealing item you carry. The item's damage reduces "
                 "the target's health, and the target's damage reduces the carried item's health in the same impact. "
                 "Either object may break. Broken containers reveal contents; a broken lock can permanently jam its door.",
                 {"target": {"type": "string", "enum": hit_targets},
-                 "item": {"type": "string", "enum": self.actor.inventory} if self.actor.inventory else {"type": "string"}},
+                 "item": {"type": "string", "enum": hit_items} if hit_items else {"type": "string"}},
                 ["target", "item"], hit_targets,
-                "available" if self.actor.inventory else "blocked",
-                None if self.actor.inventory else "Carry an item before hitting something.")
+                "available" if hit_items else "blocked",
+                None if hit_items else "Carry an intact damage-dealing item before hitting something.")
         for name, need in self.actor.needs.items():
             if not need.enabled:
                 continue
@@ -1212,6 +1219,14 @@ class World:
                 return reject("INVALID_TARGET", "An item cannot hit itself.")
             if weapon.broken:
                 return reject("ITEM_BROKEN", "The item you are using is broken.")
+            if weapon.damage <= 0 and weapon.health is None:
+                return reject(
+                    "NOT_A_WEAPON",
+                    f"{weapon.name} is not a damage-dealing item and cannot be used to hit objects.")
+            if entity.health is None:
+                return reject(
+                    "INDESTRUCTIBLE_TARGET",
+                    f"{entity.name} is not damageable and cannot be a hit target.")
             if entity.broken:
                 return unchanged(f"The {entity.name.lower()} is already broken.")
             target_damage = min(weapon.damage, entity.health)

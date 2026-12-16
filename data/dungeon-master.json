@@ -2,6 +2,11 @@
   "schema_version": "1.0",
   "enabled": true,
   "name": "Dungeon Master",
+  "review_interval_rounds": 3,
+  "review_cadence": "events",
+  "action_narration": "off",
+  "cache_action_narration": true,
+  "narration_model": null,
   "agent": {
     "service_url": "http://127.0.0.1:9104",
     "llm": {

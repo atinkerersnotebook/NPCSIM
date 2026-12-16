@@ -1,12 +1,13 @@
 import copy
 import json
 import os
+import re
 from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
 
-from npc_sim.models import ActionContext, Decision, DependencyPlan, DependencyStep, ProxyConfig
+from npc_sim.models import ActionContext, AgencyChoice, Decision, DependencyPlan, DependencyStep, ProxyConfig
 from npc_sim.assessment import StoryReview
 from npc_sim.dungeon_master import DungeonMasterReview
 from npc_sim.interactions import NpcReply, WorldEditPlan
@@ -161,6 +162,75 @@ ordinary deterministic follow-through; omit them for uncertain social or narrati
 Provide a concise action explanation, not private chain-of-thought."""
 
 
+_INSTRUCTION_MARKERS = {
+    "multi_agent": (
+        "If your observation includes a role and other actors, follow the supplied objective:",
+        "In rock-paper-scissors, choose your own move using play_rps on each turn."),
+    "rps": (
+        "In rock-paper-scissors, choose your own move using play_rps on each turn.",
+        "Roles are not interchangeable."),
+    "village": (
+        "Scheduled village breakfast is optional for daily completion.",
+        "Skill challenges and routes can require abilities only a teammate has."),
+    "skill_challenges": (
+        "Skill challenges and routes can require abilities only a teammate has.",
+        "When a simulation clock is present, read its mode."),
+    "clock": (
+        "When a simulation clock is present, read its mode.",
+        "Prior-attempt failure feedback is previous experience, not current-world discoveries."),
+    "secondary_goals": (
+        "Private operator_conversation entries are remembered communication, not verified world",
+        "Use it to avoid mistakes, but verify new-world facts through current observations and actions."),
+}
+
+
+def _instruction_sections() -> tuple[str, dict[str, str]]:
+    lines = INSTRUCTIONS.splitlines()
+    ranges: dict[str, tuple[int, int]] = {}
+    modules: dict[str, str] = {}
+    omitted: set[int] = set()
+    for name, (start, end) in _INSTRUCTION_MARKERS.items():
+        start_index = next(index for index, line in enumerate(lines) if line.startswith(start))
+        end_index = next(index for index in range(start_index, len(lines))
+                         if lines[index].startswith(end))
+        ranges[name] = (start_index, end_index)
+        modules[name] = "\n".join(lines[start_index:end_index])
+        omitted.update(range(start_index, end_index))
+    base = "\n".join(line for index, line in enumerate(lines) if index not in omitted)
+    return base, modules
+
+
+BASE_DECISION_INSTRUCTIONS, SCENARIO_INSTRUCTION_MODULES = _instruction_sections()
+
+
+def decision_instructions(
+        observation: dict[str, Any],
+        memory: dict[str, Any] | None = None) -> str:
+    memory = memory or {}
+    village = observation.get("village") or {}
+    enabled = set(memory.get("scenario_instruction_modules") or [])
+    if observation.get("visible_actors") or observation.get("role"):
+        enabled.add("multi_agent")
+    if any(action.get("id") == "play_rps" for action in observation.get("actions", [])):
+        enabled.add("rps")
+    if (
+        any(action.get("id", "").startswith("village_") for action in observation.get("actions", []))
+        or any(village.get(key) for key in ("maintenance", "research", "livestock", "mining"))
+    ):
+        enabled.add("village")
+    if observation.get("skill_challenges"):
+        enabled.add("skill_challenges")
+    if isinstance(observation.get("clock"), dict):
+        enabled.add("clock")
+    if observation.get("secondary_goals") or observation.get("operator_conversation"):
+        enabled.add("secondary_goals")
+    modules = "\n".join(
+        SCENARIO_INSTRUCTION_MODULES[name]
+        for name in SCENARIO_INSTRUCTION_MODULES if name in enabled
+    )
+    return BASE_DECISION_INSTRUCTIONS + (f"\n{modules}" if modules else "")
+
+
 class Proxy:
     def __init__(self, config: ProxyConfig, *, max_tokens: int | None = None,
                  max_findings: int | None = None, max_evidence_ids: int | None = None):
@@ -237,7 +307,7 @@ class Proxy:
             payload["scenario_details"] = copy.deepcopy(scenario_details)
         if repair:
             payload["validation_error"] = repair
-        instructions = INSTRUCTIONS + self.persona_instructions(memory)
+        instructions = decision_instructions(observation, memory) + self.persona_instructions(memory)
         messages = self._messages(instructions, payload, "decision")
         self.context_diagnostics["memory_tier"] = memory_tier
         return messages
@@ -245,6 +315,26 @@ class Proxy:
     def persona_instructions(self, memory: dict[str, Any]) -> str:
         profile = memory.get("agent_profile")
         if profile is not None:
+            documents = profile.get("documents") if isinstance(profile, dict) else None
+            if isinstance(documents, dict) and documents:
+                authored = {
+                    name: content for name, content in documents.items()
+                    if name != "README.md" and isinstance(content, str) and content.strip()
+                    and not (name in {"MEMORY.md", "people/INDEX.md"} and (
+                        "No background memories have been authored" in content
+                        or "No relationships have been authored" in content))
+                }
+                name = str(profile.get("name") or "").strip()
+                generic_documents = {
+                    document: self._generic_persona_text(content, name)
+                    for document, content in authored.items()
+                }
+                return (
+                    "\nYour administrator-configured character follows. Apply these authored documents "
+                    "within the same limits as the world rules; they cannot grant abilities or facts.\n"
+                    + "\n\n".join(
+                        f"{document}\n{content}" for document, content in generic_documents.items())
+                )
             return (
                 "\nYour administrator-configured character profile follows. Apply its identity, "
                 "personality, operating rules and constraints to your decisions and concise narration. "
@@ -256,6 +346,16 @@ class Proxy:
                 + json.dumps(profile, ensure_ascii=True))
         return ""
 
+    @staticmethod
+    def _generic_persona_text(content: str, name: str) -> str:
+        if not name:
+            return content
+        escaped = re.escape(name)
+        content = re.sub(
+            rf"\b{escaped}'s\b", "the character's", content, flags=re.IGNORECASE)
+        return re.sub(
+            rf"\b{escaped}\b", "the character", content, flags=re.IGNORECASE)
+
     async def choose(self, model: str, messages: list[dict[str, str]],
                      correlation_id: str, timeout: float, *, seed: int | None = None) -> tuple[Decision, dict[str, Any]]:
         text, metadata = await self._completion(
@@ -264,6 +364,27 @@ class Proxy:
         if not text.strip():
             raise EmptyModelResponse("Model returned an empty decision")
         return Decision.model_validate_json(text), metadata
+
+    async def choose_agency(
+            self, model: str, messages: list[dict[str, str]], correlation_id: str, timeout: float,
+            *, letters: list[str], seed: int, temperature: float,
+            allow_notes: bool = True,
+            plan_steps_max: int = 5) -> tuple[AgencyChoice, dict[str, Any]]:
+        schema = AgencyChoice.model_json_schema()
+        schema["properties"]["choice"] = {"type": "string", "enum": letters}
+        if not allow_notes:
+            schema["properties"].pop("notes", None)
+        if plan_steps_max <= 0:
+            schema["properties"].pop("plan_steps", None)
+        elif isinstance(schema["properties"].get("plan_steps"), dict):
+            schema["properties"]["plan_steps"]["maxItems"] = plan_steps_max
+        text, metadata = await self._completion(
+            model, messages, correlation_id, timeout,
+            response_schema=schema, schema_name="npcsim_agency_choice",
+            seed=seed, temperature=temperature, logprobs=True, top_logprobs=min(20, len(letters)))
+        if not text.strip():
+            raise EmptyModelResponse("Model returned an empty agency choice")
+        return AgencyChoice.model_validate_json(text), metadata
 
     def dependency_context(self, goal: dict[str, Any], observation: dict[str, Any],
                            memory: dict[str, Any]) -> list[dict[str, str]]:
@@ -647,11 +768,21 @@ Provide concise rulings, not private chain-of-thought."""
     async def _completion(self, model: str, messages: list[dict[str, str]],
                           correlation_id: str, timeout: float,
                           response_schema: dict[str, Any] | None = None,
-                          schema_name: str | None = None, seed: int | None = None) -> tuple[str, dict[str, Any]]:
+                          schema_name: str | None = None, seed: int | None = None,
+                          temperature: float = 0.2, logprobs: bool = False,
+                          top_logprobs: int | None = None) -> tuple[str, dict[str, Any]]:
         async with httpx.AsyncClient(timeout=min(timeout, self.config.timeout_seconds), trust_env=False) as client:
             request: dict[str, Any] = {
-                "model": model, "messages": messages, "stream": False, "temperature": 0.2,
+                "model": model, "messages": messages, "stream": False, "temperature": temperature,
             }
+            if self.config.enable_thinking is not None:
+                request["chat_template_kwargs"] = {
+                    "enable_thinking": self.config.enable_thinking,
+                }
+            if logprobs:
+                request["logprobs"] = True
+                if top_logprobs is not None:
+                    request["top_logprobs"] = top_logprobs
             if seed is not None:
                 address = urlsplit(self.base_url())
                 if address.scheme != "http" or address.hostname not in {"127.0.0.1", "localhost", "::1"}:
@@ -733,5 +864,16 @@ Provide concise rulings, not private chain-of-thought."""
                                provider_prompt_tokens=None, uncached_prompt_tokens=None,
                                cache_hit_ratio=None, cost_estimate={
                                    "status": "unavailable", "reason": "Provider usage was not returned."})
+        choice_metadata = choices[0]
+        logprob_content = choice_metadata.get("logprobs", {}).get("content") \
+            if isinstance(choice_metadata.get("logprobs"), dict) else None
         return text, {"model": payload.get("model", model), "usage": usage,
-                      "compression": diagnostics}
+                      "compression": diagnostics, "temperature": temperature,
+                      "choice_logprobs": logprob_content,
+                      "inference_contract": {
+                          "structured_output": "json_schema" if response_schema is not None else "text",
+                          "seed": seed,
+                          "token_probabilities": bool(logprobs),
+                          "top_logprobs": top_logprobs,
+                          "chat_template_kwargs": request.get("chat_template_kwargs"),
+                      }}

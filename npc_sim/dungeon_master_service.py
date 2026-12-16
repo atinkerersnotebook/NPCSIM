@@ -33,6 +33,7 @@ class DungeonMasterTask(StrictModel):
     timeout_seconds: float = Field(gt=0, le=300)
     config: DungeonMasterConfig | None = None
     evidence_ids: list[str] = Field(default_factory=list)
+    model: str | None = None
 
 
 class DungeonMasterResult(StrictModel):
@@ -79,7 +80,8 @@ def create_app(*, proxy_config: ProxyConfig, service_token: str | None = None) -
         try:
             async with gate:
                 proxy = app.state.proxy
-                arguments = (model, task.messages, task.request_id, task.timeout_seconds)
+                arguments = (
+                    task.model or model, task.messages, task.request_id, task.timeout_seconds)
                 if task.task == "review":
                     if task.config is None or not task.evidence_ids:
                         raise ValueError("DM reviews require configuration and citation IDs")
@@ -150,10 +152,12 @@ class DungeonMasterClient:
 
     async def _request(self, task: Task, messages: list[dict[str, str]], request_id: str,
                        timeout: float, *, config: DungeonMasterConfig | None = None,
-                       evidence_ids: list[str] | None = None) -> DungeonMasterResult:
+                       evidence_ids: list[str] | None = None,
+                       model: str | None = None) -> DungeonMasterResult:
         seconds = min(timeout, self.config.llm.timeout_seconds, 300)
         request = DungeonMasterTask(task=task, request_id=request_id, messages=messages,
-                                    timeout_seconds=seconds, config=config, evidence_ids=evidence_ids or [])
+                                    timeout_seconds=seconds, config=config, evidence_ids=evidence_ids or [],
+                                    model=model)
         async with httpx.AsyncClient(timeout=seconds + 5, trust_env=False) as client:
             response = await client.post(
                 self.config.service_url + "/tasks", json=request.model_dump(mode="json"),
@@ -164,7 +168,7 @@ class DungeonMasterClient:
             result = DungeonMasterResult.model_validate(response.json())
         if result.request_id != request_id:
             raise ValueError("Independent DM returned a result for another request")
-        result.metadata.update(model=self.model, service_url=self.config.service_url)
+        result.metadata.update(model=model or self.model, service_url=self.config.service_url)
         return result
 
     async def review(self, messages: list[dict[str, str]], request_id: str, timeout: float,
@@ -202,8 +206,9 @@ class DungeonMasterClient:
 
     async def describe(self, task: Literal["adjudication", "action_context", "world_context"],
                        messages: list[dict[str, str]], request_id: str,
-                       timeout: float) -> tuple[ActionContext, dict[str, Any]]:
-        result = await self._request(task, messages, request_id, timeout)
+                       timeout: float, *,
+                       model: str | None = None) -> tuple[ActionContext, dict[str, Any]]:
+        result = await self._request(task, messages, request_id, timeout, model=model)
         return ActionContext.model_validate(result.result), result.metadata
 
 

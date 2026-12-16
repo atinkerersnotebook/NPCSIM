@@ -72,6 +72,17 @@ function render(data: BenchmarkOverview, root: HTMLElement): void {
         <div><strong>${data.kpis.not_run}</strong><span>Not run</span></div>
         <div><strong>${data.kpis.total}</strong><span>Total scenarios</span></div>
       </section>
+      <section class="panel benchmark-agency-summary">
+        <div class="panel-heading"><div><span class="eyebrow">AGENCY BATCH</span><h2>Observation-only decision metrics</h2></div><span class="tag">ALL RECORDED RUNS</span></div>
+        <div class="benchmark-summary">
+          <div><strong>${data.agency.runs}</strong><span>Agency runs</span></div>
+          <div><strong>${data.agency.successes}</strong><span>Verified successes</span></div>
+          <div><strong>${data.agency.autonomous_runs}</strong><span>Autonomous labels</span></div>
+          <div><strong>${data.agency.mean_solver_agreement === null ? "—" : `${Math.round(data.agency.mean_solver_agreement * 100)}%`}</strong><span>Solver agreement</span></div>
+          <div><strong>${data.agency.mean_prompt_tokens === null ? "—" : Math.round(data.agency.mean_prompt_tokens).toLocaleString()}</strong><span>Mean prompt tokens</span></div>
+          <div><strong>${data.agency.controller_issued_actions}</strong><span>Controller actions</span></div>
+        </div>
+      </section>
       <section class="panel benchmark-table-panel">
         <div class="panel-heading">
           <div><span class="eyebrow">ORDERED ENGINE PROGRESSION</span><h2>Scenario status</h2></div>

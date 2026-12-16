@@ -40,6 +40,7 @@ class Body(StrictModel):
 SkillMode = Literal["scenario", "npc_only"]
 TurnMode = Literal["round_robin", "shared_round"]
 DecisionMode = Literal["hybrid", "deterministic", "llm"]
+DecisionPolicy = Literal["directed", "agency", "strict_agency"]
 
 
 class AgentProfile(StrictModel):
@@ -1391,6 +1392,21 @@ class Scenario(StrictModel):
     mystery: MysteryConfig | None = None
 
     @property
+    def instruction_modules(self) -> list[str]:
+        modules = []
+        if len(self.agents) > 1:
+            modules.append("multi_agent")
+        if self.rps is not None:
+            modules.append("rps")
+        if self.village is not None:
+            modules.extend(("village", "clock"))
+        if self.skill_challenges:
+            modules.append("skill_challenges")
+        if self.bakery is not None and "clock" not in modules:
+            modules.append("clock")
+        return modules
+
+    @property
     def resolved_public_details(self) -> str:
         if self.public_details and self.public_details.strip():
             return self.public_details.strip()
@@ -1935,6 +1951,7 @@ class ProxyConfig(StrictModel):
     evaluation_message_perception_delta: bool | None = None
     action_context_mode: Literal["structured", "both", "narrative"] = "structured"
     use_memory_tiers: bool = False
+    enable_thinking: bool | None = None
 
     def model_for(self, task: Literal["text_generation", "decision", "reasoning", "evaluation"]) -> str | None:
         return {
@@ -2074,6 +2091,39 @@ class Decision(StrictModel):
     plan_steps: list[VillagePlanStep] = Field(default_factory=list, max_length=12)
 
 
+class AgencyChoice(StrictModel):
+    choice: str = Field(pattern=r"^[A-Z]$")
+    reason: str = Field(min_length=1, max_length=400)
+    notes: list[str] | None = Field(default=None, max_length=3)
+    plan_steps: list[VillagePlanStep] = Field(default_factory=list, max_length=5)
+
+
+class AgencyConfig(StrictModel):
+    temperature: float = Field(default=0.7, ge=0, le=2)
+    seed: int = Field(default=20261215, ge=0, le=4294967294, strict=True)
+    token_budget: int = Field(default=60_000, gt=0, strict=True)
+    shortlist_min: int = Field(default=3, ge=1, le=20, strict=True)
+    shortlist_max: int = Field(default=6, ge=1, le=20, strict=True)
+    notebook_lines: int = Field(default=10, ge=1, le=50, strict=True)
+    plan_steps_max: int = Field(default=5, ge=0, le=5, strict=True)
+    max_vetoes_per_turn: int = Field(default=2, ge=0, le=10, strict=True)
+    semantic_candidate_tags: bool = True
+    destructive_action_confirmation: bool = True
+    protect_required_items: bool = True
+    max_safety_confirmations: int = Field(default=1, ge=0, le=3, strict=True)
+    prompt_guardrails: bool = True
+    notebook_updates: bool = True
+    plan_steps: bool = True
+    record_solver_choice: bool = True
+    scenario_recoveries: bool = False
+
+    @model_validator(mode="after")
+    def valid_shortlist_bounds(self) -> "AgencyConfig":
+        if self.shortlist_min > self.shortlist_max:
+            raise ValueError("Agency shortlist_min cannot exceed shortlist_max")
+        return self
+
+
 class TurnLease(StrictModel):
     scenario_id: str | None = None
     protocol: Literal["npc-service/0.1"] = "npc-service/0.1"
@@ -2174,6 +2224,8 @@ class StartRequest(StrictModel):
     skill_mode: SkillMode | None = None
     turn_mode: TurnMode | None = None
     decision_mode: DecisionMode = "hybrid"
+    decision_policy: DecisionPolicy = "directed"
+    agency: AgencyConfig = Field(default_factory=AgencyConfig)
     decision_seed: int | None = Field(default=None, ge=0, le=4294967294, strict=True)
     generation_save_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     player_controlled: bool = False
@@ -2233,12 +2285,13 @@ class BudgetExtension(StrictModel):
     run_id: str = Field(min_length=1)
     add_actions: int = Field(default=0, ge=0, strict=True)
     add_model_calls: int = Field(default=0, ge=0, strict=True)
+    add_tokens: int = Field(default=0, ge=0, strict=True)
     add_seconds: float = Field(default=0, ge=0, strict=True, allow_inf_nan=False)
 
     @model_validator(mode="after")
     def positive_extension(self) -> "BudgetExtension":
-        if not (self.add_actions or self.add_model_calls or self.add_seconds):
-            raise ValueError("Add at least one action, model call, or second.")
+        if not (self.add_actions or self.add_model_calls or self.add_tokens or self.add_seconds):
+            raise ValueError("Add at least one action, model call, token, or second.")
         return self
 
 

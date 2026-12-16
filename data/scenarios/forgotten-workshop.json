@@ -56,7 +56,7 @@
     "workshop-key": {
       "name": "Iron key", "kind": "item", "description": "A small iron key with a square bow.",
       "location": "cabinet", "takable": true, "inventory_units": 1,
-      "damage": 1, "health": 20, "max_health": 20
+      "damage": 0, "health": null
     },
     "lunch-tin": {
       "name": "Lunch tin", "kind": "container", "description": "A broad metal lunch tin with an ordinary hinged lid.",

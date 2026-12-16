@@ -148,6 +148,12 @@ def normalize_attempt(payload: dict[str, Any], data: Path, path: Path) -> dict[s
         "successful": run.get("successful"),
         "reason": run.get("reason") or "",
         "source": path.relative_to(data).as_posix(),
+        "decision_policy": run.get("decision_policy") or "directed",
+        "tokens_used": int(run.get("tokens_used") or 0),
+        "agency_metrics": (
+            run.get("agency_metrics") if isinstance(run.get("agency_metrics"), dict) else None),
+        "agency_result": (
+            run.get("agency_result") if isinstance(run.get("agency_result"), dict) else None),
     }
 
 
@@ -200,6 +206,12 @@ def dashboard_overview(root: Path, data: Path) -> dict[str, Any]:
             "attempt_count": len(history),
             "status": latest["outcome"] if latest else "not_run",
         })
+    agency_attempts = [
+        attempt for attempt in attempts
+        if attempt.get("decision_policy") in {"agency", "strict_agency"}]
+    scored = [
+        attempt for attempt in agency_attempts
+        if (attempt.get("agency_metrics") or {}).get("solver_agreement") is not None]
     return {
         "scenarios": scenarios,
         "warnings": warnings,
@@ -209,5 +221,24 @@ def dashboard_overview(root: Path, data: Path) -> dict[str, Any]:
             "failed": sum(item["status"] == "fail" for item in scenarios),
             "incomplete": sum(item["status"] == "incomplete" for item in scenarios),
             "not_run": sum(item["status"] == "not_run" for item in scenarios),
+        },
+        "agency": {
+            "runs": len(agency_attempts),
+            "successes": sum(attempt["outcome"] == "pass" for attempt in agency_attempts),
+            "autonomous_runs": sum(
+                (attempt.get("agency_result") or {}).get("label") == "autonomous"
+                for attempt in agency_attempts),
+            "mean_solver_agreement": (
+                sum(attempt["agency_metrics"]["solver_agreement"] for attempt in scored) / len(scored)
+                if scored else None),
+            "mean_prompt_tokens": (
+                sum(attempt["agency_metrics"].get("prompt_tokens_mean") or 0
+                    for attempt in agency_attempts
+                    if isinstance(attempt.get("agency_metrics"), dict))
+                / max(1, len(agency_attempts))),
+            "controller_issued_actions": sum(
+                int((attempt.get("agency_result") or {}).get(
+                    "controller_issued_actions") or 0)
+                for attempt in agency_attempts),
         },
     }

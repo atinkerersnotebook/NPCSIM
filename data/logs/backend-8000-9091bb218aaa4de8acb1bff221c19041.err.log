@@ -806,3 +806,610 @@ Traceback (most recent call last):
   File "C:\Repos\NPCSIM\npc_sim\controller.py", line 476, in _command
     raise ValueError("Start a new episode first.")
 ValueError: Start a new episode first.
+Processing request of type ListToolsRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Pausing adventure: NPC model unavailable: ReadTimeout while contacting the NPC model
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 308, in _worker
+    if automatic:
+               ^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1869, in cycle
+    self.dungeon_master_ruling("episode", "defeat", result.get("reason") or
+        ^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2199, in _cycle
+    "scenario_id": self.run["scenario_id"],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+npc_sim.controller.LLMUnavailable: NPC model unavailable: ReadTimeout while contacting the NPC model
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Pausing adventure: NPC model unavailable: ReadTimeout while contacting the NPC model
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 308, in _worker
+    if automatic:
+               ^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1869, in cycle
+    self.dungeon_master_ruling("episode", "defeat", result.get("reason") or
+        ^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2199, in _cycle
+    "scenario_id": self.run["scenario_id"],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+npc_sim.controller.LLMUnavailable: NPC model unavailable: ReadTimeout while contacting the NPC model
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Pausing adventure: NPC model unavailable: ReadTimeout while contacting the NPC model
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 308, in _worker
+    if automatic:
+               ^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1869, in cycle
+    self.dungeon_master_ruling("episode", "defeat", result.get("reason") or
+        ^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2199, in _cycle
+    "scenario_id": self.run["scenario_id"],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+npc_sim.controller.LLMUnavailable: NPC model unavailable: ReadTimeout while contacting the NPC model
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Pausing adventure: NPC model unavailable: ReadTimeout while contacting the NPC model
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 308, in _worker
+    if automatic:
+               ^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1869, in cycle
+    self.dungeon_master_ruling("episode", "defeat", result.get("reason") or
+        ^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2199, in _cycle
+    "scenario_id": self.run["scenario_id"],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+npc_sim.controller.LLMUnavailable: NPC model unavailable: ReadTimeout while contacting the NPC model
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Pausing adventure: NPC model unavailable: ReadTimeout while contacting the NPC model
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 308, in _worker
+    if automatic:
+               ^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1869, in cycle
+    self.dungeon_master_ruling("episode", "defeat", result.get("reason") or
+        ^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2199, in _cycle
+    "scenario_id": self.run["scenario_id"],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+npc_sim.controller.LLMUnavailable: NPC model unavailable: ReadTimeout while contacting the NPC model
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Pausing adventure: NPC model unavailable: ReadTimeout while contacting the NPC model
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 308, in _worker
+    if automatic:
+               ^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1869, in cycle
+    self.dungeon_master_ruling("episode", "defeat", result.get("reason") or
+        ^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2199, in _cycle
+    "scenario_id": self.run["scenario_id"],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+npc_sim.controller.LLMUnavailable: NPC model unavailable: ReadTimeout while contacting the NPC model
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Pausing adventure: NPC model unavailable: ReadTimeout while contacting the NPC model
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 308, in _worker
+    if automatic:
+               ^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1869, in cycle
+    self.dungeon_master_ruling("episode", "defeat", result.get("reason") or
+        ^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2199, in _cycle
+    "scenario_id": self.run["scenario_id"],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+npc_sim.controller.LLMUnavailable: NPC model unavailable: ReadTimeout while contacting the NPC model
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Pausing adventure: NPC model unavailable: ReadTimeout while contacting the NPC model
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 308, in _worker
+    if automatic:
+               ^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1869, in cycle
+    self.dungeon_master_ruling("episode", "defeat", result.get("reason") or
+        ^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2199, in _cycle
+    "scenario_id": self.run["scenario_id"],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+npc_sim.controller.LLMUnavailable: NPC model unavailable: ReadTimeout while contacting the NPC model
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 308, in _worker
+    if automatic:
+               ^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2024, in _call_proxy
+    async def _capture_local_model_identity(self, role: str, agent: Any) -> None:
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1942, in _instrument_model_request
+    except Exception as error:
+                 ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1869, in cycle
+    self.dungeon_master_ruling("episode", "defeat", result.get("reason") or
+        ^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2437, in _cycle
+    break
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 5988, in review_team_progress
+    self.observation = observed_after
+                               ^^^^^^
+    self.remember(self.observation)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    if request["action_id"] in {"look", "read", "search"}:
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2031, in _call_proxy
+    identities[role] = {"status": "unavailable", "reason": "Inference endpoint is not local HTTP."}
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Pausing adventure: NPC model unavailable: ReadTimeout while contacting the NPC model
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 308, in _worker
+    if automatic:
+               ^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1869, in cycle
+    self.dungeon_master_ruling("episode", "defeat", result.get("reason") or
+        ^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2199, in _cycle
+    "scenario_id": self.run["scenario_id"],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+npc_sim.controller.LLMUnavailable: NPC model unavailable: ReadTimeout while contacting the NPC model
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Pausing adventure: NPC model unavailable: ReadTimeout while contacting the NPC model
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 308, in _worker
+    if automatic:
+               ^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1869, in cycle
+    self.dungeon_master_ruling("episode", "defeat", result.get("reason") or
+        ^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2199, in _cycle
+    "scenario_id": self.run["scenario_id"],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+npc_sim.controller.LLMUnavailable: NPC model unavailable: ReadTimeout while contacting the NPC model
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Pausing adventure: NPC model unavailable: ReadTimeout while contacting the NPC model
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 308, in _worker
+    if automatic:
+               ^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1869, in cycle
+    self.dungeon_master_ruling("episode", "defeat", result.get("reason") or
+        ^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2199, in _cycle
+    "scenario_id": self.run["scenario_id"],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+npc_sim.controller.LLMUnavailable: NPC model unavailable: ReadTimeout while contacting the NPC model
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Pausing adventure: NPC model unavailable: ReadTimeout while contacting the NPC model
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 308, in _worker
+    if automatic:
+               ^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1869, in cycle
+    self.dungeon_master_ruling("episode", "defeat", result.get("reason") or
+        ^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2199, in _cycle
+    "scenario_id": self.run["scenario_id"],
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+npc_sim.controller.LLMUnavailable: NPC model unavailable: ReadTimeout while contacting the NPC model
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Pausing adventure: LLM proxy returned HTTP 502; no direct-provider fallback.
+Traceback (most recent call last):
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 488, in wait_for
+    return await fut
+           ^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\queues.py", line 186, in get
+    await getter
+asyncio.exceptions.CancelledError
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 308, in _worker
+    if automatic:
+               ^^
+  File "C:\Program Files\Python314\Lib\asyncio\tasks.py", line 487, in wait_for
+    async with timeouts.timeout(timeout):
+               ~~~~~~~~~~~~~~~~^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\asyncio\timeouts.py", line 115, in __aexit__
+    raise TimeoutError from exc_val
+TimeoutError
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2024, in _call_proxy
+    async def _capture_local_model_identity(self, role: str, agent: Any) -> None:
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1942, in _instrument_model_request
+    except Exception as error:
+                 ^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 173, in review
+    result = await self._request("review", messages, request_id, timeout, config=config,
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                 evidence_ids=[event["id"] for event in evidence])
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\dungeon_master_service.py", line 163, in _request
+    response.raise_for_status()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Repos\NPCSIM\.venv\Lib\site-packages\httpx\_models.py", line 829, in raise_for_status
+    raise HTTPStatusError(message, request=request, response=self)
+httpx.HTTPStatusError: Server error '502 Bad Gateway' for url 'http://127.0.0.1:9104/tasks'
+For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/502
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 1869, in cycle
+    self.dungeon_master_ruling("episode", "defeat", result.get("reason") or
+        ^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2437, in _cycle
+    break
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 5988, in review_team_progress
+    self.observation = observed_after
+                               ^^^^^^
+    self.remember(self.observation)
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    if request["action_id"] in {"look", "read", "search"}:
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Repos\NPCSIM\npc_sim\controller.py", line 2031, in _call_proxy
+    identities[role] = {"status": "unavailable", "reason": "Inference endpoint is not local HTTP."}
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+npc_sim.controller.LLMUnavailable: LLM proxy returned HTTP 502; no direct-provider fallback.
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest
+Processing request of type CallToolRequest

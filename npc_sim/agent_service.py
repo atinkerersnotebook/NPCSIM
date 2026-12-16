@@ -467,6 +467,7 @@ def main() -> None:
     parser.add_argument("--model", default="text-helper")
     parser.add_argument("--scenario")
     parser.add_argument("--token-environment")
+    parser.add_argument("--enable-thinking", action=argparse.BooleanOptionalAction, default=None)
     args = parser.parse_args()
     token = os.environ.get(args.token_environment) if args.token_environment else None
     app = create_app(
@@ -474,7 +475,8 @@ def main() -> None:
         scenario_id=args.scenario,
         proxy_config=ProxyConfig(
             base_url=args.llm_url, decision_model=args.model,
-            token_environment=args.token_environment),
+            token_environment=args.token_environment,
+            enable_thinking=args.enable_thinking),
         service_token=token,
     )
     import uvicorn

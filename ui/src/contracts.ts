@@ -52,6 +52,30 @@ export const turnModeSchema = z.enum(["round_robin", "shared_round"]);
 export type TurnMode = z.infer<typeof turnModeSchema>;
 export const decisionModeSchema = z.enum(["hybrid", "deterministic", "llm"]);
 export type DecisionMode = z.infer<typeof decisionModeSchema>;
+export const decisionPolicySchema = z.enum(["directed", "agency", "strict_agency"]);
+export type DecisionPolicy = z.infer<typeof decisionPolicySchema>;
+export const agencyConfigSchema = z.strictObject({
+  temperature: z.number().min(0).max(2),
+  seed: z.number().int().min(0).max(4294967294),
+  token_budget: z.number().int().positive().default(60000),
+  shortlist_min: z.number().int().min(1).max(20),
+  shortlist_max: z.number().int().min(1).max(20),
+  notebook_lines: z.number().int().min(1).max(50),
+  plan_steps_max: z.number().int().min(0).max(5),
+  max_vetoes_per_turn: z.number().int().min(0).max(10),
+  semantic_candidate_tags: z.boolean().default(true),
+  destructive_action_confirmation: z.boolean().default(true),
+  protect_required_items: z.boolean().default(true),
+  max_safety_confirmations: z.number().int().min(0).max(3).default(1),
+  prompt_guardrails: z.boolean().default(true),
+  notebook_updates: z.boolean().default(true),
+  plan_steps: z.boolean().default(true),
+  record_solver_choice: z.boolean(),
+  scenario_recoveries: z.boolean()
+}).refine(value => value.shortlist_min <= value.shortlist_max, {
+  message: "Agency shortlist minimum cannot exceed its maximum."
+});
+export type AgencyConfig = z.infer<typeof agencyConfigSchema>;
 const localInferenceSchema = z.object({
   enabled: z.boolean(), executable: z.string(), model_path_environment: z.string(),
   model_path: z.string().nullable().default(null), lora_path: z.string().nullable().default(null),
@@ -74,6 +98,9 @@ export const dungeonMasterConfigSchema = z.strictObject({
   identity: z.string(), personality: z.string(),
   review_cadence: z.enum(["rounds", "events"]).default("rounds"),
   review_interval_rounds: z.number().int().min(1).max(100).default(1),
+  action_narration: z.enum(["all", "changed", "milestones", "off"]).default("all"),
+  cache_action_narration: z.boolean().default(true),
+  narration_model: z.string().min(1).nullable().default(null),
   highlight_current_evidence: z.boolean().default(false),
   capabilities: z.array(z.enum(["observe_team", "adjudicate_actions", "review_progress", "declare_defeat", "configure_village"])),
   operating_rules: z.array(z.string()).min(1), constraints: z.array(z.string()).min(1)
@@ -645,9 +672,10 @@ export const budgetExtensionSchema = z.strictObject({
   run_id: z.string().min(1),
   add_actions: z.number().int().nonnegative(),
   add_model_calls: z.number().int().nonnegative(),
+  add_tokens: z.number().int().nonnegative().default(0),
   add_seconds: z.number().nonnegative()
-}).refine(value => value.add_actions > 0 || value.add_model_calls > 0 || value.add_seconds > 0,
-  "Add at least one action, model call, or minute.");
+}).refine(value => value.add_actions > 0 || value.add_model_calls > 0 || value.add_tokens > 0 || value.add_seconds > 0,
+  "Add at least one action, model call, token, or minute.");
 export const runSchema = z.object({
   schema_version: z.literal("1.0"), id: z.string(), world_id: z.string(),
   session_id: z.string(), actor_id: z.string(), title: z.string(), scenario_id: z.string(),
@@ -660,6 +688,7 @@ export const runSchema = z.object({
   model: z.string().nullable(),
   observation: observationSchema.nullable().optional(),
   successful: z.boolean().nullable().optional(),
+  tokens_used: z.number().int().nonnegative().optional(),
   verification: z.object({status: z.string(), evidence: record.optional()}).passthrough().optional(),
   completion_analysis: completionAnalysisSchema.optional(),
   agent_assignments: z.record(z.string(), z.string()).optional(),
@@ -667,6 +696,8 @@ export const runSchema = z.object({
   skill_mode: skillModeSchema.optional(),
   turn_mode: turnModeSchema.optional(),
   decision_mode: decisionModeSchema.optional(),
+  decision_policy: decisionPolicySchema.optional(),
+  agency: agencyConfigSchema.optional(),
   dungeon_master: z.object({
     config: dungeonMasterConfigSchema, model_calls: z.number().int().nonnegative(),
     last_review_action: z.number().int().nonnegative()
@@ -759,6 +790,9 @@ const benchmarkAttemptSchema = z.object({
   elapsed_seconds: z.number().nonnegative(), created_at: z.string().nullable().optional(),
   verdict: z.string().nullable().optional(), verification_status: z.string().nullable().optional(),
   successful: z.boolean().nullable().optional(), reason: z.string(), source: z.string()
+  , decision_policy: z.string().default("directed"), tokens_used: z.number().nonnegative().default(0),
+  agency_metrics: z.record(z.string(), z.unknown()).nullable().default(null),
+  agency_result: z.record(z.string(), z.unknown()).nullable().default(null)
 });
 export const benchmarkOverviewSchema = z.object({
   scenarios: z.array(z.object({
@@ -778,6 +812,14 @@ export const benchmarkOverviewSchema = z.object({
     total: z.number().nonnegative(), passed: z.number().nonnegative(),
     failed: z.number().nonnegative(), incomplete: z.number().nonnegative(),
     not_run: z.number().nonnegative()
+  }),
+  agency: z.object({
+    runs: z.number().nonnegative(),
+    successes: z.number().nonnegative(),
+    autonomous_runs: z.number().nonnegative(),
+    mean_solver_agreement: z.number().nullable(),
+    mean_prompt_tokens: z.number().nullable(),
+    controller_issued_actions: z.number().nonnegative()
   })
 });
 export type BenchmarkOverview = z.infer<typeof benchmarkOverviewSchema>;

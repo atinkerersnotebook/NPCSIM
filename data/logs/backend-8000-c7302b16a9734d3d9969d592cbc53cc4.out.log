@@ -1,0 +1,4 @@
+INFO:     127.0.0.1:53719 - "GET /api/stream?compact=true&run_id=6963de2a9a444f97a753ac7a23ed3b62&after=234 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50128 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65342 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50134 - "GET /api/state HTTP/1.1" 200 OK

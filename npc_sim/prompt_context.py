@@ -234,6 +234,7 @@ def memory_context(value: dict[str, Any], tier: str = "long") -> dict[str, Any]:
     result.pop("interaction_state", None)
     result.pop("agent_profile", None)
     result.pop("scenario_details", None)
+    result.pop("scenario_instruction_modules", None)
     action_context_mode = result.pop("action_context_mode", "structured")
     if "recent" in result:
         result["recent"] = result["recent"][-RECENT_ACTIONS:]
@@ -300,6 +301,7 @@ def current_memory_context(value: dict[str, Any]) -> dict[str, Any]:
     result.pop("interaction_state", None)
     result.pop("agent_profile", None)
     result.pop("scenario_details", None)
+    result.pop("scenario_instruction_modules", None)
     result.pop("last_observation", None)
     result.pop("known_entities", None)
     result.pop("visited_locations", None)

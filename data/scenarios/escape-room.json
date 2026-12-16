@@ -31,7 +31,7 @@
         "splinters": {"name": "Wooden splinters", "kind": "item", "description": "Fragments of a broken wooden box.", "takable": true, "inventory_units": 1, "damage": 1, "health": 10, "max_health": 10}
       }
     },
-    "key": {"name": "Brass key", "kind": "item", "description": "A small brass key.", "location": "box", "takable": true, "inventory_units": 1, "damage": 1, "health": 20, "max_health": 20},
+    "key": {"name": "Brass key", "kind": "item", "description": "A small brass key.", "location": "box", "takable": true, "inventory_units": 1, "damage": 0, "health": null},
     "rock": {"name": "Rock", "kind": "item", "description": "A heavy, rough-edged rock on the floor.", "location": "room", "takable": true, "inventory_units": 1, "damage": 25, "health": 100, "max_health": 100}
   },
   "recovery": {

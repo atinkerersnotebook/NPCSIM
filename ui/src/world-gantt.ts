@@ -967,15 +967,19 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
         }).filter((value): value is string => value !== null);
       const minute = turns ? undefined : Math.floor(span.end);
       const clock = minute === undefined ? "" : `${villageClockText(villageClockTime(minute))}. `;
-      const mill = state.world?.village?.breakdown
-        ? "The mill is broken down."
-        : state.world?.village?.repaired ? "The mill is repaired." : "The mill is operational.";
+      const villageState = state.world?.village;
+      const systems = villageState ? [
+        clock.trim(),
+        villageState.breakdown
+          ? "The mill is broken down."
+          : villageState.repaired ? "The mill is repaired." : "The mill is operational.",
+      ].filter(Boolean).join(" ") : "";
       span.detail = [
-        "Global Supervisor state",
-        `${clock.trim()} ${mill}`.trim(),
+        villageState ? "Global Supervisor state" : "Authoritative world state",
+        systems,
         "Resident locations and current state:",
         ...residentStates.map(value => `• ${value}.`)
-      ].join("\n\n");
+      ].filter(Boolean).join("\n\n");
       span.label = span.label.replace(/World state \/ Round/, "World state / Turn");
     }
   }

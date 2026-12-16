@@ -32,8 +32,8 @@
       "damage": 5, "health": 50, "max_health": 50,
       "broken_name": "Broken box", "broken_description": "The shattered remains of the wooden box. Its contents are exposed."
     },
-    "silver-key": {"name": "Silver key", "kind": "item", "description": "A small silver key.", "location": "box", "takable": true, "inventory_units": 1, "damage": 1, "health": 20, "max_health": 20},
-    "brass-key": {"name": "Brass key", "kind": "item", "description": "A small brass key.", "location": "box", "takable": true, "inventory_units": 1, "damage": 1, "health": 20, "max_health": 20},
+    "silver-key": {"name": "Silver key", "kind": "item", "description": "A small silver key.", "location": "box", "takable": true, "inventory_units": 1, "damage": 0, "health": null},
+    "brass-key": {"name": "Brass key", "kind": "item", "description": "A small brass key.", "location": "box", "takable": true, "inventory_units": 1, "damage": 0, "health": null},
     "rock": {"name": "Rock", "kind": "item", "description": "A heavy, rough-edged rock.", "location": "room-one", "takable": true, "inventory_units": 1, "damage": 25, "health": 100, "max_health": 100}
   },
   "recovery": {

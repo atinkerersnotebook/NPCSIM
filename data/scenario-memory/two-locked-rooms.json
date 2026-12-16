@@ -40,6 +40,51 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "341ad7a263344e69930e973c1d7d9487",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-12-16T11:09:51.013263+00:00",
+      "findings": [
+        {
+          "reason": "No remaining route to the final exit fits this body's abilities and size without an irreversibly blocked door or lock.",
+          "evidence_ids": [
+            "341ad7a263344e69930e973c1d7d9487:186"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that no remaining route to the final exit exists due to the door being locked and the lock irreversibly damaged, with no viable key or method to unlock it, and the body's size and abilities cannot overcome the barrier.",
+          "evidence_ids": [
+            "341ad7a263344e69930e973c1d7d9487:186"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "435b006e198a47ce9658b4a9dc3c3927",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-12-16T11:39:42.569847+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "435b006e198a47ce9658b4a9dc3c3927:669"
+          ]
+        },
+        {
+          "reason": "The objective is to find a way out, but the final verification shows the character is in room-two with a locked second door and no successful path to exit, despite discovering a silver key and damaging doors. The final state does not confirm a viable exit route or successful egress from the environment.",
+          "evidence_ids": [
+            "435b006e198a47ce9658b4a9dc3c3927:669"
+          ]
+        },
+        {
+          "reason": "The silver key was found and used on the second door, but it does not fit the lock, and no action successfully unlocks the door or leads to an exit. The final observation confirms the character remains trapped in room-two with a locked and damaged door.",
+          "evidence_ids": [
+            "435b006e198a47ce9658b4a9dc3c3927:585",
+            "435b006e198a47ce9658b4a9dc3c3927:629"
+          ]
+        }
+      ]
     }
   ]
 }
