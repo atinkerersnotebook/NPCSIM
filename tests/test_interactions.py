@@ -133,6 +133,7 @@ def test_invalid_proposals_never_mutate_world(world, failure):
 def test_neutral_search_exists_without_secret_and_anatomy_still_applies(world):
     search = next(action for action in world.actions() if action["id"] == "search")
     assert "room" in search["arguments_schema"]["properties"]["target"]["enum"]
+    assert "box" in search["arguments_schema"]["properties"]["target"]["enum"]
     assert act(world, "search", target="room")["outcome"] == "NO_CHANGE"
     apply_edit(world, "edit", world.revision(), nook_plan())
     world.actor.body.grips = ["mouth"]
@@ -141,6 +142,17 @@ def test_neutral_search_exists_without_secret_and_anatomy_still_applies(world):
     assert act(world, "open", target="rescue-nook")["code"] == "BODY_HANDLING_REQUIRED"
     world.state.entities["rescue-nook"].open = True
     assert act(world, "take", target="spare-key")["code"] == "BODY_HANDLING_REQUIRED"
+
+
+def test_search_does_not_advertise_ordinary_items_as_containers(world):
+    world.state.entities["spare-key"] = world.state.entities["box"].model_copy(
+        update={"id": "spare-key", "name": "Spare key", "kind": "item",
+                "location": "room", "takable": True})
+    search = next(action for action in world.actions() if action["id"] == "search")
+
+    assert "room" in search["targets"]
+    assert "box" in search["targets"]
+    assert "spare-key" not in search["targets"]
 
 
 class InteractionProxy:

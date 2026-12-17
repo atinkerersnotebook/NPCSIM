@@ -8,9 +8,9 @@ export function savedEpisodesMarkup(saves: EpisodeSaveSummary[]): string {
     const clock = save.village_minute !== null ? ` · ${villageClockTime(save.village_minute)}` :
       save.simulation_seconds !== null ? ` · ${save.simulation_seconds.toFixed(1)} game seconds` : "";
     return `<button class="history-run" data-load-save="${escape(save.id)}">
-      <strong>${escape(save.name)}</strong>
+      <strong>${save.automatic ? "Rollback · " : ""}${escape(save.name.replace(/^\[auto rollback\]\s*/, ""))}</strong>
       <span>${escape(save.title)}${escape(clock)} · ${save.actions} actions · ${escape(save.status)}</span>
-      <small>${escape(new Date(save.saved_at).toLocaleString())} · ${save.resumable ? "Load paused copy to resume or ask NPCs" : "Load copy for NPC questions"}</small>
+      <small>${escape(new Date(save.saved_at).toLocaleString())} · ${save.automatic ? "Automatic safe-boundary snapshot · " : ""}${save.resumable ? "Load paused branch to resume" : "Load copy for NPC questions"}</small>
     </button>`;
   }).join("");
 }

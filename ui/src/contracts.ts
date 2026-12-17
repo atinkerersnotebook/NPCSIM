@@ -551,6 +551,7 @@ export const observationSchema = z.object({
   }).optional(),
   self: z.object({
     actor_id: z.string(), location_id: z.string(),
+    searched: z.array(z.string()).optional(),
     body: z.object({
       id: z.string(), description: z.string(), capabilities: z.array(z.string()),
       ...embodimentFields,
@@ -739,6 +740,7 @@ export const worldSchema = z.object({
     actor_id: z.string(), location_id: z.string(), start_location_id: z.string(), inventory: z.array(z.string()),
     visited_locations: z.array(z.string()).optional(),
     inspected: z.array(z.string()).optional(), examined: z.array(z.string()).optional(),
+    searched_states: z.record(z.string(), z.string()).optional(),
     read_entities: z.array(z.string()).optional(),
     body: z.object({ description: z.string(), capabilities: z.array(z.string()), capacity: z.number(), ...embodimentFields }),
     needs: z.record(z.string(), z.object({
@@ -837,7 +839,8 @@ export const episodeSaveSummarySchema = z.object({
   source_run_id: z.string(), title: z.string(), scenario_id: z.string(), status: z.string(),
   actions: z.number().int().nonnegative(), model_calls: z.number().int().nonnegative(),
   resumable: z.boolean(), village_minute: z.number().int().nonnegative().nullable(),
-  simulation_seconds: z.number().nonnegative().nullable()
+  simulation_seconds: z.number().nonnegative().nullable(),
+  automatic: z.boolean().default(false)
 });
 export const episodeSavesSchema = z.object({saves: z.array(episodeSaveSummarySchema)});
 export const episodeSaveResultSchema = z.object({save: episodeSaveSummarySchema, state: stateSchema});

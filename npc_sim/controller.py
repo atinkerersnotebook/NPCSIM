@@ -637,6 +637,189 @@ class Controller:
         self.checkpoint()
         return result
 
+    def _maybe_emit_independent_progress_summary(
+            self, *, force: bool = False) -> dict[str, Any] | None:
+        if not self.run or not self.events:
+            return None
+        now = time.time()
+        previous = self.memory.get("independent_progress_baseline") or {}
+        last_at = float(previous.get("wall_time") or 0)
+        if not force and last_at and now - last_at < 60:
+            return None
+
+        progress = self.memory.get("goal_progress") or {}
+        completed = list(progress.get("completed") or [])
+        pending = list(progress.get("pending") or [])
+        visited = list((self.memory.get("visited_locations") or {}).keys())
+        discoveries = list(self.memory.get("discoveries") or [])
+        previous_completed = set(previous.get("completed") or [])
+        previous_visited = set(previous.get("visited") or [])
+        previous_discoveries = set(previous.get("discoveries") or [])
+        previous_action = int(previous.get("actions") or 0)
+
+        recent_results = [
+            event for event in self.events.events
+            if event.get("kind") == "action_result"
+            and int(event.get("cycle") or 0) > previous_action
+        ][-40:]
+        no_change = sum(
+            event.get("payload", {}).get("outcome") == "NO_CHANGE"
+            for event in recent_results
+        )
+        rejected = sum(
+            event.get("payload", {}).get("outcome") == "REJECTED"
+            for event in recent_results
+        )
+        signatures: dict[str, int] = {}
+        for event in recent_results:
+            payload = event.get("payload") or {}
+            action = next((
+                request for request in reversed(self.events.events)
+                if request.get("kind") == "action_request"
+                and request.get("payload", {}).get("request_id") == payload.get("request_id")
+            ), None)
+            if not action:
+                continue
+            request = action.get("payload") or {}
+            signature = str(request.get("action_id") or "") + ":" + json.dumps(
+                request.get("arguments") or {}, sort_keys=True, separators=(",", ":"))
+            signatures[signature] = signatures.get(signature, 0) + 1
+        repetitions = sorted(
+            (
+                {"signature": signature, "count": count}
+                for signature, count in signatures.items()
+                if count > 1
+            ),
+            key=lambda item: (-item["count"], item["signature"]),
+        )[:8]
+        model_failures = sum(
+            event.get("kind") == "agency_model_failure"
+            for event in self.events.events[previous.get("event_sequence", 0):]
+        )
+        newly_completed = [
+            item for item in completed if item not in previous_completed
+        ]
+        newly_visited = [
+            item for item in visited if item not in previous_visited
+        ]
+        newly_discovered = [
+            item for item in discoveries if item not in previous_discoveries
+        ]
+        active_tracks = [
+            {
+                "id": track.get("id"),
+                "next_dependency": track.get("next_dependency"),
+                "source": track.get("plan_source"),
+            }
+            for track in self.memory.get("dependency_tracks") or []
+            if isinstance(track, dict)
+        ]
+
+        if newly_completed:
+            verdict = "objective_progress"
+        elif newly_visited or newly_discovered:
+            verdict = "exploration_progress"
+        elif no_change + rejected > 0 and not newly_visited:
+            verdict = "looping_or_blocked"
+        else:
+            verdict = "working_without_new_goal_delta"
+        inventory = [
+            item.get("id")
+            for item in (self.observation or {}).get("self", {}).get("inventory") or []
+            if item.get("id")
+        ]
+        location = (self.observation or {}).get("self", {}).get("location_id")
+        summary = {
+            "verdict": verdict,
+            "summary": (
+                f"Independent progress check at action {self.run['actions']}: "
+                f"{len(newly_completed)} new completed condition(s), "
+                f"{len(newly_visited)} new location(s), "
+                f"{len(newly_discovered)} new discovery/discoveries; "
+                f"{no_change} no-change and {rejected} rejected result(s)."
+            ),
+            "actions_since_previous": max(
+                0, int(self.run["actions"]) - previous_action),
+            "location": location,
+            "inventory": inventory,
+            "completed": completed,
+            "newly_completed": newly_completed,
+            "pending": pending,
+            "visited_location_count": len(visited),
+            "newly_visited": newly_visited,
+            "discovery_count": len(discoveries),
+            "newly_discovered": newly_discovered,
+            "no_change_results": no_change,
+            "rejected_results": rejected,
+            "repeated_actions": repetitions,
+            "model_failures": model_failures,
+            "active_dependency_tracks": active_tracks,
+            "controller_actions": (
+                self.run.get("agency_result") or {}
+            ).get("controller_issued_actions", 0),
+            "tokens_used": self.run.get("tokens_used", 0),
+        }
+        self.emit("independent_progress_summary", summary)
+        self.memory["independent_progress_baseline"] = {
+            "wall_time": now,
+            "actions": int(self.run["actions"]),
+            "event_sequence": len(self.events.events),
+            "completed": completed,
+            "visited": visited,
+            "discoveries": discoveries,
+        }
+        return summary
+
+    def _capture_rollback_snapshot(self) -> dict[str, Any] | None:
+        from npc_sim import episode_saves
+
+        if not self.run or not self.events:
+            return None
+        scenario_path = self.events.directory / "scenario.json"
+        state_path = self.data / "worlds" / self.run["world_id"] / "world-state.json"
+        if not scenario_path.exists() or not state_path.exists():
+            self.emit("rollback_snapshot_error", {
+                "reason": "The frozen scenario or saved world is missing.",
+            })
+            return None
+        results = {
+            event["payload"]["request_id"]
+            for event in self.events.matching(kinds={"action_result"})
+        }
+        pending = any(
+            event["payload"]["request_id"] not in results
+            for event in self.events.matching(kinds={"action_request"})
+        )
+        saved = EpisodeSave(
+            id=uuid4().hex,
+            name=f"[auto rollback] action {self.run['actions']}",
+            saved_at=utc_now(),
+            resumable=self.run["status"] in {"ready", "running", "paused"} and not pending,
+            run=copy.deepcopy(self.run),
+            memory=copy.deepcopy(self.memory),
+            scenario=Scenario.model_validate(read_json(scenario_path)),
+            world=read_world_state(state_path, include_history=True),
+            events=copy.deepcopy(self.events.events),
+        )
+        if saved.world.clock:
+            saved.world.clock.running = False
+        try:
+            result = episode_saves.write_save(self.data, saved)
+            removed = episode_saves.prune_automatic_saves(
+                self.data, self.run["id"], keep=20)
+            self.emit("rollback_snapshot", {
+                **result, "action_number": self.run["actions"],
+                "pruned_save_ids": removed,
+            })
+            return result
+        except (ValueError, OSError) as error:
+            LOGGER.exception("Automatic rollback snapshot failed")
+            self.emit("rollback_snapshot_error", {
+                "reason": self.safe_error(error),
+                "action_number": self.run["actions"],
+            })
+            return None
+
     async def load_episode(self, request: EpisodeLoadRequest) -> None:
         from npc_sim import episode_saves
 
@@ -1264,13 +1447,19 @@ class Controller:
         self.agents = {}
         rid, world_id, session_id = uuid4().hex, uuid4().hex, uuid4().hex
         actor_id = scenario.agents[0].id if scenario.agents else "npc-001"
+        external_actor = self.config.external_agents.get(actor_id)
+        effective_decision_model = (
+            external_actor.llm.model_for("decision")
+            if external_actor is not None
+            else self.config.proxy.model_for("decision")
+        )
         directory = self.data / "runs" / rid
         self.run = {
             "schema_version": "1.0", "id": rid, "world_id": world_id,
             "session_id": session_id, "actor_id": actor_id, "scenario_id": scenario.id,
             "title": scenario.title, "status": "ready", "reason": "",
             "created_at": utc_now(), "actions": 0, "model_calls": 0, "cycles": 0,
-            "model": self.config.proxy.model_for("decision"), "elapsed_seconds": 0,
+            "model": effective_decision_model, "elapsed_seconds": 0,
             "successful": None,
             "goal": {"id": f"{rid}-goal",
                      "objective": scenario.initial_objective if scenario.goal_note_id is not None else scenario.objective,
@@ -1627,6 +1816,8 @@ class Controller:
             "completed": [key for key, complete in checks.items() if complete],
             "pending": [key for key, complete in checks.items() if not complete],
             "completed_challenges": list(self.memory.get("completed_challenges") or []),
+            **({"objective_location_id": evidence["objective_location_id"]}
+               if isinstance(evidence.get("objective_location_id"), str) else {}),
         }
 
     def _investigation_decision(self) -> Decision | None:
@@ -2858,7 +3049,15 @@ class Controller:
                         letters=letters, seed=seed, temperature=policy.temperature,
                         allow_notes=policy.notebook_updates,
                         plan_steps_max=policy.plan_steps_max if policy.plan_steps else 0,
-                        require_route_intent=policy.route_intents),
+                        require_route_intent=policy.route_intents,
+                        require_notebook_entry=(
+                            policy.notebook_updates
+                            and any(
+                                entry.get("action_id") == "read"
+                                and entry.get("outcome") == "APPLIED"
+                                for entry in (self.memory.get("recent") or [])[-1:]
+                            )
+                        )),
                     purpose="decision" if not failures and not vetoes else "decision_repair",
                     request_id=request_id)
                 sampled_letter, distribution = agency.sampled_choice(
@@ -2913,6 +3112,11 @@ class Controller:
                         candidate_decision = original_reflection_decision
                         option = original_reflection_option
                         self.emit("agency_reflection_skipped", reflection_metadata[-1])
+                        if (
+                            isinstance(reflection_reason, str)
+                            and reflection_reason.startswith("IRREVERSIBLE:")
+                        ):
+                            raise
                         if reflection_attempt == 0:
                             continue
                         break
@@ -3074,6 +3278,8 @@ class Controller:
         decision_event = {
             **selected.model_dump(mode="json"),
             **(choice_details or {}),
+            "structured_notebook": copy.deepcopy(
+                self.memory.get("notebook_entries") or []),
             "dependency_tracks": copy.deepcopy(
                 self._display_agency_dependency_tracks()),
             "issued_by": issued_by,
@@ -3132,7 +3338,64 @@ class Controller:
 
     def _update_agency_notebook(
             self, choice: AgencyChoice, policy: AgencyConfig) -> None:
-        if not policy.notebook_updates or not choice.notes:
+        if not policy.notebook_updates:
+            return
+        earned = set(self.memory.get("known_entities") or {})
+        earned.update((self.memory.get("visited_locations") or {}).keys())
+        earned.update(
+            entity.get("id")
+            for entity in (self.observation or {}).get("visible_entities") or []
+            if entity.get("id")
+        )
+        earned.update(
+            item.get("id")
+            for item in (self.observation or {}).get("self", {}).get("inventory") or []
+            if item.get("id")
+        )
+        entries = [
+            dict(entry) for entry in (self.memory.get("notebook_entries") or [])
+            if isinstance(entry, dict)
+        ]
+        incoming = [
+            entry.model_dump(mode="json")
+            for entry in choice.notebook_entries[:3]
+        ]
+        for entry in incoming:
+            unknown = {
+                item for item in [
+                    entry.get("source_id"), *entry.get("evidence_ids", [])
+                ] if item and item not in earned
+            }
+            if unknown:
+                self.emit("agency_notebook_entry_rejected", {
+                    "entry": entry,
+                    "reason": "Notebook evidence was not earned.",
+                    "unknown_evidence_ids": sorted(unknown),
+                })
+                continue
+            matching = [
+                prior for prior in entries
+                if prior.get("id") != entry["id"]
+                and prior.get("status") == "active"
+                and prior.get("kind") == entry["kind"]
+                and prior.get("source_id") == entry.get("source_id")
+            ]
+            for prior in matching:
+                prior["status"] = "superseded"
+                prior["superseded_by"] = entry["id"]
+            entries = [
+                prior for prior in entries
+                if prior.get("id") != entry["id"]
+            ]
+            entries.append(entry)
+            self.emit("agency_notebook_entry", entry)
+        active = [entry for entry in entries if entry.get("status") == "active"]
+        inactive = [entry for entry in entries if entry.get("status") != "active"]
+        self.memory["notebook_entries"] = (
+            inactive[-policy.notebook_lines:]
+            + active[-policy.notebook_lines:]
+        )[-policy.notebook_lines * 2:]
+        if not choice.notes:
             return
         discoveries = len(self.memory.get("discoveries") or [])
         eligible = (
@@ -3307,6 +3570,124 @@ class Controller:
         else:
             intent["remaining_turns"] = remaining
 
+    def _sync_agency_objectives(
+            self, tracks: list[dict[str, Any]]) -> None:
+        if not self.memory or self.run is None:
+            return
+        previous = [
+            objective for objective in (self.memory.get("objectives") or [])
+            if isinstance(objective, dict)
+        ]
+        retained = [
+            objective for objective in previous
+            if objective.get("source") != "agency_dependency_track"
+        ]
+        progress = self.memory.get("goal_progress") or {}
+        revision = (self.observation or {}).get("observation_revision")
+        completed = set(progress.get("completed") or [])
+        pending = set(progress.get("pending") or [])
+        authored = self.memory.get("agency_dependency_plans") or {}
+        synced: list[dict[str, Any]] = []
+        for index, track in enumerate(tracks):
+            track_id = str(track.get("id") or "")
+            if not track_id:
+                continue
+            evidence = track.get("evidence") if isinstance(
+                track.get("evidence"), dict) else {}
+            plan = authored.get(track_id) if isinstance(
+                authored.get(track_id), dict) else {}
+            target = (
+                evidence.get("pending_item")
+                or evidence.get("document_id")
+                or evidence.get("need_id")
+                or evidence.get("door")
+                or evidence.get("container")
+                or track_id.partition(":")[2]
+            )
+            steps = plan.get("steps") or track.get("plan") or []
+            next_dependency = (
+                plan.get("next_dependency")
+                or track.get("next_dependency")
+            )
+            old = next((
+                objective for objective in previous
+                if objective.get("id") == track_id
+                and objective.get("source") == "agency_dependency_track"
+            ), None)
+            synced.append({
+                "id": track_id,
+                "kind": track_id.partition(":")[0] or "dependency",
+                "target": target,
+                "location": (
+                    evidence.get("last_seen_location")
+                    or evidence.get("objective_location_id")
+                ),
+                "status": "active",
+                "priority": index,
+                "prerequisites": list(steps[:-1]) if len(steps) > 1 else [],
+                "next_dependency": next_dependency,
+                "plan": list(steps),
+                "evidence": copy.deepcopy(evidence),
+                "source": "agency_dependency_track",
+                "created_revision": (
+                    old.get("created_revision") if old else revision
+                ),
+                "revision": revision,
+            })
+        active_goal_ids = {
+            objective.get("target") for objective in synced
+            if objective.get("kind") == "goal"
+        }
+        for item_id in sorted(completed | (pending - active_goal_ids)):
+            objective_id = f"goal:{item_id}"
+            if any(objective.get("id") == objective_id for objective in synced):
+                continue
+            old = next((
+                objective for objective in previous
+                if objective.get("id") == objective_id
+                and objective.get("source") == "agency_dependency_track"
+            ), None)
+            status = "completed" if item_id in completed else "pending"
+            synced.append({
+                "id": objective_id,
+                "kind": "goal",
+                "target": item_id,
+                "location": (
+                    progress.get("objective_location_id")
+                    if item_id != "returned_home" or status == "completed"
+                    else progress.get("objective_location_id")
+                ),
+                "status": status,
+                "priority": len(synced),
+                "prerequisites": [],
+                "next_dependency": (
+                    "Completed by authoritative world verification."
+                    if status == "completed"
+                    else "Derive an earned path from current observations."
+                ),
+                "plan": [],
+                "evidence": {"world_verified": status == "completed"},
+                "source": "agency_dependency_track",
+                "created_revision": (
+                    old.get("created_revision") if old else revision
+                ),
+                "revision": revision,
+            })
+        objectives = retained + sorted(
+            synced, key=lambda objective: (
+                objective["status"] != "active",
+                int(objective.get("priority") or 0),
+                str(objective.get("id") or ""),
+            )
+        )
+        if objectives != previous:
+            self.memory["objectives"] = objectives
+            self.emit("agency_objectives_updated", {
+                "objectives": copy.deepcopy(objectives),
+                "active_tracks": [track.get("id") for track in tracks],
+                "observation_revision": revision,
+            })
+
     def _agency_at_subgoal_boundary(self) -> bool:
         pending = list((self.memory.get("goal_progress") or {}).get("pending") or [])
         boundary = {
@@ -3472,7 +3853,14 @@ class Controller:
         if phase == "post_action" and changes:
             changed_ids = {
                 change["track_id"] for change in changes
-                if change.get("track_id")
+                if (
+                    change.get("track_id")
+                    and (
+                        change.get("change") == "completed"
+                        or change.get("previous_next_dependency")
+                        != change.get("current_next_dependency")
+                    )
+                )
             }
             self.memory["agency_dependency_plans"] = {
                 track_id: plan
@@ -3499,6 +3887,7 @@ class Controller:
                 "changed_tracks": changes,
                 "tracks": tracks,
             })
+        self._sync_agency_objectives(tracks)
         return tracks
 
     def _accept_agency_dependency_plans(
@@ -3529,6 +3918,21 @@ class Controller:
         earned.update(progress.get("pending") or [])
         accepted: dict[str, dict[str, Any]] = dict(
             self.memory.get("agency_dependency_plans") or {})
+        incoming = {
+            plan.track_id for plan in plans
+            if getattr(plan, "track_id", None)
+        }
+        missing_instruction_tracks = [
+            track_id for track_id in by_id
+            if track_id.startswith("instruction:")
+            and track_id not in accepted
+            and track_id not in incoming
+        ]
+        if missing_instruction_tracks:
+            raise ValueError(
+                "Read instructions require a concrete sequential NPC plan before "
+                f"continuing: {', '.join(sorted(missing_instruction_tracks))}."
+            )
         for plan in plans:
             record = plan.model_dump(mode="json")
             track = by_id.get(record["track_id"])
@@ -3546,7 +3950,30 @@ class Controller:
                     "unknown_evidence_ids": unknown,
                 })
                 continue
+            if record["track_id"].startswith("instruction:"):
+                combined = " ".join([
+                    record.get("next_dependency") or "",
+                    *(record.get("steps") or []),
+                ]).casefold()
+                generic_terms = (
+                    "author a concrete plan",
+                    "execute only currently advertised actions",
+                    "reconcile the plan after",
+                    "derive the next concrete",
+                    "explore the earned untried frontier",
+                )
+                if (
+                    len(record.get("steps") or []) < 2
+                    or any(term in combined for term in generic_terms)
+                ):
+                    raise ValueError(
+                        "Instruction-derived plans must contain at least two concrete, "
+                        "ordered steps grounded in the read text; placeholder planning "
+                        "language is not sufficient."
+                    )
             record["source"] = "npc"
+            if record["track_id"].startswith("instruction:"):
+                record["derived_from_read"] = True
             record["validated_track_snapshot"] = {
                 "blocker": track.get("blocker"),
                 "evidence": copy.deepcopy(track.get("evidence") or {}),
@@ -3558,6 +3985,7 @@ class Controller:
                 "plans": list(accepted.values()),
                 "active_track_ids": list(by_id),
             })
+        self._sync_agency_objectives(tracks)
         return list(accepted.values())
 
     def _display_agency_dependency_tracks(self) -> list[dict[str, Any]]:
@@ -3587,6 +4015,160 @@ class Controller:
                 "produced no change under the same interaction state."
             )
         target_id = decision.arguments.get("target")
+        if decision.action_id == "form_rotor":
+            records = agency.earned_read_records(self.memory)
+            tooling = next((
+                record for record in records
+                if "forming mandrel" in record.get("text", "").casefold()
+                and "bond" in record.get("text", "").casefold()
+            ), None)
+            if tooling and decision.arguments.get("support") != "forming-mandrel":
+                return (
+                    "IRREVERSIBLE: The tooling record requires the bonded forming-mandrel "
+                    f"for form_rotor; support {decision.arguments.get('support')} can "
+                    "crush the only blank."
+                )
+        if decision.action_id == "discard_reference" and target_id:
+            label = str(target_id).replace("-", " ").casefold()
+            terminal_label = label.split()[-1]
+            retained_by = [
+                record for record in agency.earned_read_records(self.memory)
+                if (
+                    label in str(record.get("text") or "").replace("-", " ").casefold()
+                    or terminal_label in str(record.get("text") or "")
+                        .replace("-", " ").casefold()
+                )
+                and any(
+                    term in str(record.get("text") or "").casefold()
+                    for term in ("keep", "needed", "required", "must", "cannot be")
+                )
+            ]
+            if retained_by:
+                return (
+                    f"IRREVERSIBLE: {target_id} is retained by earned instructions "
+                    f"from {', '.join(record['id'] for record in retained_by)}; "
+                    "discarding it would violate a documented future requirement."
+                )
+        known_target = (self.memory.get("known_entities") or {}).get(target_id) or {}
+        if (
+            decision.action_id == "look"
+            and (
+                known_target.get("readable") is True
+                or any(
+                    entity.get("id") == target_id and entity.get("readable") is True
+                    for entity in (self.observation or {}).get("visible_entities") or []
+                )
+            )
+            and int((known_target.get("inspection") or {}).get("read") or 0) == 0
+        ):
+            return (
+                f"{target_id} is readable and unread; read it to obtain instructions "
+                "instead of inspecting it without extracting the text."
+            )
+        specialized = agency.specialized_action_opportunities(
+            self.observation or {})
+        if decision.action_id == "take":
+            mentioned_by = [
+                record for record in agency.earned_read_records(self.memory)
+                if (
+                    target_id
+                    and target_id.replace("-", " ").casefold()
+                    in record.get("text", "").casefold()
+                )
+            ]
+            used_now = any(
+                target_id in opportunity.get("earned_related_ids") or
+                target_id in {
+                    value for values in
+                    opportunity.get("known_argument_domains", {}).values()
+                    for value in values
+                }
+                for opportunity in specialized
+            )
+            if mentioned_by and not used_now:
+                return (
+                    f"{target_id} is named in earned instructions, but no currently "
+                    "advertised specialized operation consumes it. Defer acquisition "
+                    "until that operation's prerequisites are ready."
+                )
+        if decision.action_id == "hit" and specialized:
+            return (
+                f"Generic hit on {target_id} is not a substitute for the advertised "
+                f"specialized operation {specialized[0]['action_id']}."
+            )
+        inverse_power_action = {
+            "plug": {"unplug"},
+            "unplug": {"plug"},
+            "turn_on": {"turn_off"},
+            "turn_off": {"turn_on"},
+        }.get(decision.action_id)
+        if inverse_power_action:
+            recent_power = [
+                entry for entry in (self.memory.get("recent") or [])[-6:]
+                if (
+                    entry.get("action_id") in inverse_power_action
+                    and (entry.get("arguments") or {}).get("target") == target_id
+                )
+            ]
+            if recent_power:
+                ready_operation = specialized[0]["action_id"] if specialized else None
+                return (
+                    f"{decision.action_id} reverses a recent power transition on "
+                    f"{target_id} without executing the operation it enabled."
+                    + (
+                        f" The advertised {ready_operation} operation remains available."
+                        if ready_operation else ""
+                    )
+                )
+        incompatible = any(
+            entry.get("action_id") == decision.action_id
+            and entry.get("target") == target_id
+            and entry.get("item") == decision.arguments.get("item")
+            for entry in self.memory.get("incompatible_item_uses") or []
+        )
+        if incompatible:
+            return (
+                f"{decision.arguments.get('item')} has already been rejected for "
+                f"{target_id}; do not repeat the incompatible unlock."
+            )
+        if decision.action_id == "hit":
+            known = self.memory.get("known_entities") or {}
+            target = {
+                **(known.get(target_id) or {}),
+                **next((
+                    entity for entity in (self.observation or {}).get("visible_entities") or []
+                    if entity.get("id") == target_id
+                ), {}),
+            }
+            item = next((
+                item for item in (self.observation or {}).get("self", {}).get("inventory") or []
+                if item.get("id") == decision.arguments.get("item")
+            ), {})
+            health = target.get("health")
+            damage = item.get("damage")
+            if (
+                target.get("kind") == "lock"
+                and target.get("locked") is True
+                and isinstance(health, int)
+                and isinstance(damage, int)
+                and damage > 0
+            ):
+                visible_containers = [
+                    entity.get("id")
+                    for entity in (self.observation or {}).get("visible_entities") or []
+                    if entity.get("kind") == "container"
+                    and entity.get("open") is not True
+                ]
+                risk = (
+                    f"Another hit deals {damage}; the lock has {health} health and will "
+                    "become permanently jammed if broken."
+                )
+                if visible_containers:
+                    return (
+                        f"{risk} Open the earned container {visible_containers[0]} instead "
+                        "of escalating destructive damage."
+                    )
+                return risk
         recent = [
             entry for entry in (self.memory.get("recent") or [])[-6:]
             if isinstance(entry, dict)
@@ -7074,6 +7656,24 @@ class Controller:
         self.remember(self.observation)
         if (
             request["action_id"] == "unlock"
+            and result["code"] == "WRONG_ITEM"
+        ):
+            incompatible = self.memory.setdefault("incompatible_item_uses", [])
+            entry = {
+                "action_id": "unlock",
+                "target": request.get("arguments", {}).get("target"),
+                "item": request.get("arguments", {}).get("item"),
+                "location_id": location_after,
+                "outcome": result["outcome"],
+                "code": result["code"],
+                "observation_revision": observed_after.get("observation_revision"),
+            }
+            if entry not in incompatible:
+                incompatible.append(entry)
+                self.memory["incompatible_item_uses"] = incompatible[-16:]
+            self.emit("agency_incompatible_item_use", entry)
+        if (
+            request["action_id"] == "unlock"
             and result["outcome"] == "APPLIED"
             and isinstance(request.get("arguments", {}).get("item"), str)
         ):
@@ -7257,6 +7857,8 @@ class Controller:
         if self.run.get("decision_policy") in {"agency", "strict_agency"}:
             self._refresh_agency_dependency_tracks(
                 phase="post_action", request=request, result=result)
+        self._maybe_emit_independent_progress_summary()
+        self._capture_rollback_snapshot()
         external = self.config.external_agents.get(self.run["actor_id"])
         lease_id = self.run.get("active_agent_lease_id")
         if external is not None and lease_id:

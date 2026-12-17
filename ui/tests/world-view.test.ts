@@ -4,6 +4,14 @@ import { resolve } from "node:path";
 import { test } from "node:test";
 import { observationSchema, stateSchema, worldSchema, worldEditProposalSchema, npcChatSchema } from "../src/contracts.ts";
 import { actorPerspective, agentPerspectives, discoveredEntities, goalPresentation, inventoryUnitsUsed, locationNetwork, nutritionLabel, teamLocationNetwork } from "../src/world-view.ts";
+import { recordedActionRequest } from "../src/world-gantt.ts";
+
+test("recorded action request names the item used to unlock", () => {
+  assert.equal(
+    recordedActionRequest("Unlock", "Target: Workshop door\nItem: Iron key"),
+    "I want to unlock Workshop door with Iron key.",
+  );
+});
 
 async function newSpeedometer(document: string) {
   const { actionSpeedometerMarkup } = await import(`../src/action-speedometer.ts?document=${document}`);

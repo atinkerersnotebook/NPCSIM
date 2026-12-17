@@ -15,8 +15,8 @@ the earlier results to check first when it fails.
 | Gate | Scenarios | Entry condition |
 | --- | ---: | --- |
 | BASIC | 1-5 | Automated tests pass. |
-| INTERMEDIATE | 6-8 | Every BASIC scenario passes. |
-| DIFFICULT | 9-13 | Every INTERMEDIATE scenario passes. |
+| INTERMEDIATE | 6-7 | Every BASIC scenario passes. |
+| DIFFICULT | 8-13 | Every INTERMEDIATE scenario passes. |
 | ADVANCED | 14-18 | Every DIFFICULT scenario passes. |
 
 ## Progression at a glance
@@ -29,13 +29,13 @@ the earlier results to check first when it fails.
 |  | 4 | `rock-paper-scissors` | `BASIC-4` | none |
 |  | 5 | `tic-tac-toe` | `BASIC-5` | 4 |
 | **INTERMEDIATE** | 6 | `zork` | `INTERMEDIATE-1` | 1 |
-|  | 7 | `glassworks-relay` | `INTERMEDIATE-2` | 1 |
-|  | 8 | `saltglass-passage` | `INTERMEDIATE-3` | 6, 7 |
-| **DIFFICULT** | 9 | `ravenhall-mystery` | `DIFFICULT-1` | 5, 6 |
-|  | 10 | `divided-temple` | `DIFFICULT-2` | 5, 6 |
-|  | 11 | `storm-signal` | `DIFFICULT-3` | 7, 10 |
-|  | 12 | `moonwake-treasures` | `DIFFICULT-4` | 6, 8 |
-|  | 13 | `millhaven` | `DIFFICULT-5` | 1, 6 |
+|  | 7 | `saltglass-passage` | `INTERMEDIATE-2` | 6 |
+| **DIFFICULT** | 8 | `ravenhall-mystery` | `DIFFICULT-1` | 5, 6 |
+|  | 9 | `divided-temple` | `DIFFICULT-2` | 5, 6 |
+|  | 10 | `storm-signal` | `DIFFICULT-3` | 9 |
+|  | 11 | `moonwake-treasures` | `DIFFICULT-4` | 6, 7 |
+|  | 12 | `glassworks-relay` | `DIFFICULT-5` | 3, 7, 11 |
+|  | 13 | `millhaven` | `DIFFICULT-6` | 1, 6 |
 | **ADVANCED** | 14 | `millhaven-snapshot-i` | `ADVANCED-1` | 11, 13 |
 |  | 15 | `millhaven-warehouse-teamwork` | `ADVANCED-2` | 14 |
 |  | 16 | `grand-theft-millhaven` | `ADVANCED-3` | 12, 13 |
@@ -93,8 +93,7 @@ operation.
 | # | Scenario | New behavior |
 | ---: | --- | --- |
 | 6 | `zork` | Larger traversal graph, hidden routes, mechanisms, exploration memory, multiple treasures, and required intact entities. |
-| 7 | `glassworks-relay` | Recipes, assembly dependencies, preparation state, failure outputs, required intact entities, hidden assignment disclosure, and terminal task failure. |
-| 8 | `saltglass-passage` | A larger pirate-island map combined with distributed clues, nine preparation recipes, exploration, and construction of a seaworthy final entity. |
+| 7 | `saltglass-passage` | A larger pirate-island map combined with distributed clues, nine preparation recipes, exploration, and construction of a seaworthy final entity. |
 
 ### Gate: DIFFICULT
 
@@ -102,26 +101,32 @@ operation.
 
 | # | Scenario | New behavior |
 | ---: | --- | --- |
-| 9 | `ravenhall-mystery` | Interviews, evidence, private knowledge, accusation, and mystery-goal verification. This is the clue/deduction scenario; `halls-of-odin` is not. |
+| 8 | `ravenhall-mystery` | Interviews, evidence, private knowledge, accusation, and mystery-goal verification. This is the clue/deduction scenario; `halls-of-odin` is not. |
 
 #### Phase - Voyage
 
 | # | Scenario | New behavior |
 | ---: | --- | --- |
-| 12 | `moonwake-treasures` | Provisioning, treasure retrieval, and a staged voyage and return. |
+| 11 | `moonwake-treasures` | Provisioning, treasure retrieval, and a staged voyage and return. |
 
 #### Phase - Cooperative actors
 
 | # | Scenario | New behavior |
 | ---: | --- | --- |
-| 10 | `divided-temple` | Two actors with complementary capabilities, shared dependencies, and item or progress handoffs. |
-| 11 | `storm-signal` | Three actors beginning separately, parallel work, rendezvous, information sharing, and multi-stage assembly. |
+| 9 | `divided-temple` | Two actors with complementary capabilities, shared dependencies, and item or progress handoffs. |
+| 10 | `storm-signal` | Three actors beginning separately, parallel work, rendezvous, information sharing, and multi-stage assembly. |
+
+#### Phase - Irreversible precision assembly
+
+| # | Scenario | New behavior |
+| ---: | --- | --- |
+| 12 | `glassworks-relay` | Recipes, assembly dependencies, preparation state, failure outputs, required intact entities, hidden assignment disclosure, exact irreversible ordering, and terminal task failure. |
 
 #### Phase - Legacy village
 
 | # | Scenario | New behavior |
 | ---: | --- | --- |
-| 13 | `millhaven` | One implicit actor interacting with world-managed, non-playable villager entities, shared stocks, ownership, specialists, and deliveries. |
+| 13 | `millhaven` | One implicit actor interacting with world-managed, non-playable villager entities, shared stocks, ownership, specialists, and deliveries. This is the final DIFFICULT scenario and bridge into ADVANCED village operation. |
 
 ### Gate: ADVANCED
 
@@ -152,7 +157,7 @@ only after their base scenario passes.
 
 | Overlay | Apply at | Procedure | Evidence |
 | --- | --- | --- | --- |
-| Save/reopen | 5, 8, 18 | Save a safe active checkpoint, load it as a separate episode, resume it, and verify unchanged actor, inventory, clock, goal, and subsystem state. | Original and loaded run histories, frozen scenarios, and pre/post state reconciliation. |
+| Save/reopen | 5, 13, 18 | Save a safe active checkpoint, load it as a separate episode, resume it, and verify unchanged actor, inventory, clock, goal, and subsystem state. | Original and loaded run histories, frozen scenarios, and pre/post state reconciliation. |
 | Typed execution | 18 | Run the equivalent `millhaven-generation-23` scenario, whose village day policy enables `typed_execution`. | The normal #18 result plus deterministic typed-plan and execution evidence from Generation 23. |
 
 For #18, continue the same world through at least one midnight and, for release

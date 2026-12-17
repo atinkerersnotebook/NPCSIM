@@ -69,9 +69,10 @@ def test_dashboard_marks_missing_scenarios_not_run(tmp_path):
         f"| {'**BASIC**' if index == 1 else ''} | {index} | `{scenario}` | `BASIC-{index}` | none |"
         for index, scenario in enumerate([
             "escape-room", "sleepy-room", "forgotten-workshop", "rock-paper-scissors",
-            "tic-tac-toe", "zork", "glassworks-relay", "saltglass-passage",
-            "ravenhall-mystery", "moonwake-treasures", "divided-temple", "storm-signal",
-            "millhaven", "millhaven-snapshot-i", "millhaven-warehouse-teamwork",
+            "tic-tac-toe", "zork", "saltglass-passage",
+            "ravenhall-mystery", "divided-temple", "storm-signal", "moonwake-treasures",
+            "glassworks-relay", "millhaven", "millhaven-snapshot-i",
+            "millhaven-warehouse-teamwork",
             "grand-theft-millhaven", "millhaven-generation-17", "halls-of-odin",
         ], start=1)
     )

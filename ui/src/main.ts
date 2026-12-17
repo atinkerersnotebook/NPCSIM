@@ -1460,6 +1460,12 @@ function eventSummary(event: RunEvent): { title: string; text: string; tone: str
     case "error": return { title: "Execution error", text: String(payload.message), tone: "red" };
     case "finished": return { title: String(payload.status), text: String(payload.reason), tone: payload.status === "succeeded" ? "teal" : "red" };
     case "verification": return { title: "Authoritative goal check", text: String(payload.status), tone: payload.status === "achieved" ? "teal" : "neutral" };
+    case "independent_progress_summary": return {
+      title: "Independent progress summary",
+      text: `${String(payload.summary ?? "")} ${String(payload.verdict ?? "").replaceAll("_", " ")}`,
+      tone: payload.verdict === "objective_progress" ? "teal"
+        : payload.verdict === "looping_or_blocked" ? "amber" : "neutral"
+    };
     case "secondary_goal_achieved": return { title: `Side goal completed: ${String(payload.title)}`, text: String(payload.reason), tone: "teal" };
     case "completion_verification": return { title: "Post-run world recheck", text: String(payload.status), tone: payload.status === "achieved" ? "teal" : "red" };
     case "assessment_result": return { title: `Completion grade: ${String(payload.verdict).toUpperCase()}`, text: completionAnalysisSchema.shape.findings.parse(payload.findings).map(finding => finding.reason).join(" "), tone: payload.verdict === "pass" ? "teal" : "red" };
@@ -1773,6 +1779,24 @@ function dependencyTracksMarkup(
   </section>`;
 }
 
+function structuredNotebookMarkup(payload: Record<string, unknown>): string {
+  const entries = payload.structured_notebook;
+  if (!Array.isArray(entries) || !entries.length) return "";
+  return `<section class="structured-notebook">
+    <span class="eyebrow">NPC STRUCTURED NOTEBOOK</span>
+    <div class="notebook-entry-list">${entries.map(value => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return "";
+      const entry = record(value);
+      if (entry.status !== "active") return "";
+      return `<article class="notebook-entry">
+        <strong>${escape(String(entry.kind ?? "note"))}${entry.source_id ? ` · ${escape(String(entry.source_id))}` : ""}</strong>
+        <p>${escape(String(entry.summary ?? ""))}</p>
+        <small>${escape(String(entry.confidence ?? "confirmed"))}${entry.evidence_revision ? ` · ${escape(String(entry.evidence_revision))}` : ""}</small>
+      </article>`;
+    }).join("")}</div>
+  </section>`;
+}
+
 function renderTimeline(updateStory = true): void {
   renderTriage();
   if (updateStory) {
@@ -1809,7 +1833,7 @@ function renderTimeline(updateStory = true): void {
       completionAnalysisSchema.shape.story.optional().parse(payload.story) ?? [] : [];
     return `<details class="event ${summary.tone}" data-event-id="${escape(event.id)}" ${expanded.has(event.id) ? "open" : ""}>
       <summary><span class="event-marker"></span><div class="event-body"><div class="event-meta">CYCLE ${event.cycle.toString().padStart(2, "0")} <span>${escape(villageTimeline(event, state?.run?.agent_profiles) ?? event.actor_name ?? event.actor_id)}</span>      ${event.free_action ? "<span>FREE MILESTONE</span>" : ""}<span>${new Date(event.timestamp).toLocaleTimeString()}</span><span>#${event.sequence}</span></div><strong>${escape(summary.title)}</strong><p>${escape(summary.text)}</p></div><span class="expand-icon">＋</span></summary>
-      <div class="event-detail">${event.kind === "world_state_context" ? worldStateDetailMarkup(payload) : ""}${event.kind === "decision" ? `<div class="expected"><span class="eyebrow">EXPECTED OUTCOME</span><p>${escape(payload.expected_outcome)}</p></div>${dependencyTracksMarkup(payload, timelineEvents, event.sequence)}` : ""}${evidence.length ? `<h4>Evidence explained</h4>${evidenceMarkup(evidence, timelineEvents, story)}` : ""}<details data-technical-id="${escape(event.id)}"><summary>Original technical JSON</summary><pre></pre></details></div>
+      <div class="event-detail">${event.kind === "world_state_context" ? worldStateDetailMarkup(payload) : ""}${event.kind === "decision" ? `<div class="expected"><span class="eyebrow">EXPECTED OUTCOME</span><p>${escape(payload.expected_outcome)}</p></div>${dependencyTracksMarkup(payload, timelineEvents, event.sequence)}${structuredNotebookMarkup(payload)}` : ""}${evidence.length ? `<h4>Evidence explained</h4>${evidenceMarkup(evidence, timelineEvents, story)}` : ""}<details data-technical-id="${escape(event.id)}"><summary>Original technical JSON</summary><pre></pre></details></div>
     </details>`;
   }).join("");
 }

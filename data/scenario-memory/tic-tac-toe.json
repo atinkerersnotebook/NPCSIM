@@ -117,6 +117,78 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "d29b0b8f712847d2ba37f9d2ec8fc0dc",
+      "objective": "Play a complete game of tic-tac-toe against your opponent. Try to win by making three of your marks in a row, column or diagonal, and block your opponent's threats. Nova is X and moves first; Atlas is O. Alternate turns placing marks in empty cells numbered 1-9, left to right, top to bottom. A full board without a winner is a draw. Completing the game is the verified episode goal, not both players winning.",
+      "recorded_at": "2026-12-17T12:49:08.133231+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "d29b0b8f712847d2ba37f9d2ec8fc0dc:23"
+          ]
+        },
+        {
+          "reason": "The game was never completed as no moves were made; the final verification shows zero moves played and the board remains empty, violating the objective of playing a complete game of tic-tac-toe.",
+          "evidence_ids": [
+            "d29b0b8f712847d2ba37f9d2ec8fc0dc:23"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "d3931687f8254319b9da4f55263a66db",
+      "objective": "Play a complete game of tic-tac-toe against your opponent. Try to win by making three of your marks in a row, column or diagonal, and block your opponent's threats. Nova is X and moves first; Atlas is O. Alternate turns placing marks in empty cells numbered 1-9, left to right, top to bottom. A full board without a winner is a draw. Completing the game is the verified episode goal, not both players winning.",
+      "recorded_at": "2026-12-17T13:01:00.955365+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "d3931687f8254319b9da4f55263a66db:41"
+          ]
+        },
+        {
+          "reason": "The game did not complete as Nova's first move was invalid and the board state shows only one move made (cell 3), with no subsequent moves by Atlas or Nova, and the final verification confirms the game is still active with no completion of the game.",
+          "evidence_ids": [
+            "d3931687f8254319b9da4f55263a66db:21",
+            "d3931687f8254319b9da4f55263a66db:38"
+          ]
+        },
+        {
+          "reason": "Nova's first move was in cell 3, which is not the optimal center move (cell 5), and the game progression is incomplete with only one move recorded, failing to meet the requirement of a complete game of tic-tac-toe with alternating turns and a verified conclusion.",
+          "evidence_ids": [
+            "d3931687f8254319b9da4f55263a66db:1",
+            "d3931687f8254319b9da4f55263a66db:21"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "81335e20008f4b178087b8e1fe72bf88",
+      "objective": "Play a complete game of tic-tac-toe against your opponent. Try to win by making three of your marks in a row, column or diagonal, and block your opponent's threats. Nova is X and moves first; Atlas is O. Alternate turns placing marks in empty cells numbered 1-9, left to right, top to bottom. A full board without a winner is a draw. Completing the game is the verified episode goal, not both players winning.",
+      "recorded_at": "2026-12-17T13:12:05.047345+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "81335e20008f4b178087b8e1fe72bf88:41"
+          ]
+        },
+        {
+          "reason": "The game did not complete as Nova's first move was invalid and the board state shows only one move made (cell 3), with no subsequent turns or progress toward a win or draw, violating the requirement to complete a full game of tic-tac-toe with alternating turns.",
+          "evidence_ids": [
+            "81335e20008f4b178087b8e1fe72bf88:21",
+            "81335e20008f4b178087b8e1fe72bf88:38"
+          ]
+        },
+        {
+          "reason": "Nova's first move in cell 3 is suboptimal and not the center, which is the standard first move for maximizing control and lines, and the game progression shows no valid turn sequence after that, failing to fulfill the objective of a complete game with alternating moves.",
+          "evidence_ids": [
+            "81335e20008f4b178087b8e1fe72bf88:21"
+          ]
+        }
+      ]
     }
   ]
 }

@@ -208,6 +208,10 @@ def evaluate_goal(world: "World") -> dict[str, Any]:
     return {
         "status": "achieved" if home and all(checks.values()) else "active",
         "reason": "",
-        "evidence": {"actor_id": world.actor_id, "checks": {"returned_home": home, **checks}},
+        "evidence": {
+            "actor_id": world.actor_id,
+            "objective_location_id": world.scenario.exit_location,
+            "checks": {"returned_home": home, **checks},
+        },
         "observation_revision": world.revision(),
     }

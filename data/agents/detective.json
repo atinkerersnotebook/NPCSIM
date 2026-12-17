@@ -17,8 +17,30 @@
   ],
   "body": {
     "description": "A human investigator able to walk, inspect, converse and carry one object.",
-    "capabilities": ["move", "manipulate"],
-    "capacity": 1
+    "capabilities": [
+      "move",
+      "manipulate"
+    ],
+    "capacity": 1,
+    "size": "medium",
+    "grips": [
+      "hand"
+    ],
+    "max_held_items": null
   },
-  "scenario_bodies": {}
+  "scenario_bodies": {
+    "ravenhall-mystery": {
+      "description": "A human investigator able to walk, inspect, converse and carry one object.",
+      "capabilities": [
+        "move",
+        "manipulate"
+      ],
+      "capacity": 1,
+      "size": "medium",
+      "grips": [
+        "hand"
+      ],
+      "max_held_items": null
+    }
+  }
 }

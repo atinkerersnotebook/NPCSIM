@@ -37,6 +37,154 @@ problems:
 
 Those are policy failures, not reasons to abort the episode.
 
+## Proposed cognition architecture
+
+Generation 31 separates stable interaction knowledge from the model passes
+that make decisions. This keeps learning reusable without turning the
+controller into a hidden solver.
+
+```text
+Current world observation
+        |
+        v
+Interaction-pattern retrieval
+  - generic learned patterns only
+  - earned applicability evidence
+        |
+        +---------------------------+
+        v                           v
+Decision LLM                    Reflection LLM
+- chooses advertised action     - optional review
+- authors/revises plan          - does not own world state
+- outputs constrained JSON      - bounded to one or two passes
+        |                           |
+        +-------------+-------------+
+                      v
+              World-law validation
+              - legal action
+              - earned identifiers
+              - valid schema
+                      |
+                      v
+                  World action
+                      |
+                      v
+           Authoritative result + state delta
+                      |
+                      v
+          NPC plan reconciliation and learning
+```
+
+### Interaction-pattern library
+
+An interaction pattern is reusable, generic knowledge such as:
+
+- a locked target may require an earned matching prerequisite;
+- an unopened ordinary container is a candidate source for a missing item;
+- a `WRONG_ITEM` result disproves that item/lock pairing;
+- a jam/damage warning changes the risk of further destructive actions;
+- a blocking body need should be considered before optional travel.
+
+A pattern may be retrieved and presented to the NPC, but it must never select
+an action. It contains:
+
+- stable pattern ID and display name;
+- observation-based applicability conditions;
+- suggested sequence or questions;
+- stop and invalidation conditions;
+- confidence, support, successes and failures;
+- provenance limited to outcome statistics and permitted evidence classes.
+
+Pattern learning must not retain scenario-specific claims such as a hidden
+item's exact location. Episode observations and entity IDs remain in episode
+memory; the retained library stores generic structure only.
+
+### Decision LLM
+
+The primary decision LLM:
+
+- receives the full policy-permitted action menu;
+- receives only earned observation, goal verification and retrieved patterns;
+- chooses exactly one advertised action;
+- authors/revises dependency plans;
+- may request reflection when uncertain or conflicted;
+- returns schema-constrained JSON.
+
+The decision role is the default location for structured action quality work.
+If Qwen 3 8B remains the baseline, a future specialized decision model should
+be benchmarked against it with identical observations, menus, seeds and
+policies.
+
+### Reflection LLM
+
+The reflection role is optional. It receives:
+
+- the proposal and its evidence;
+- the same complete legal menu;
+- relevant interaction patterns;
+- prior outcome evidence.
+
+It may approve the proposal or select a different advertised action and revised
+plan. Reflection failure is advisory: it is recorded, never converted into a
+controller action, and never terminates the episode.
+
+Practical reflective agency may use controller-detected triggers. A proposed
+closer-to-pure mode lets the decision LLM request review itself.
+
+### World engine and controller boundary
+
+The world remains authoritative. The controller may:
+
+- validate action schema and world legality;
+- verify cited evidence IDs;
+- enforce budgets and correlation;
+- persist NPC-authored plans and model metadata;
+- report authoritative post-action deltas.
+
+The controller may not:
+
+- choose an action;
+- rewrite an NPC plan;
+- select a hidden object;
+- fabricate a pattern match;
+- use retained scenario facts as current-world evidence.
+
+### Retained learning lifecycle
+
+1. Start with reviewed seed interaction patterns.
+2. Detect repeated outcome signatures during completed or failed episodes.
+3. Propose a generic pattern candidate without entity IDs or hidden state.
+4. Require repeated support before promotion.
+5. Track subsequent matches as success, no-change, rejection or harmful
+   outcome.
+6. Adjust confidence and suspend stale or harmful patterns.
+7. Expose provenance and provide operator reset/forget controls.
+
+### Evaluation gates
+
+- Pattern retrieval never changes the legal menu.
+- No learned pattern reveals an unseen identifier.
+- Pattern-supported strict agency has zero controller-issued actions.
+- A/B runs compare Qwen 3 8B, a specialized decision model and reflection on
+  completion, actions, invalid outputs, repeated-action loops, tokens and
+  latency.
+- The specialized model must beat the baseline on at least one primary quality
+  metric without regressing BASIC completion.
+
+### Operator rollback checkpoints
+
+Rollback is benchmark/operator tooling, never an NPC capability.
+
+- Capture a resumable save after every confirmed action-result boundary.
+- Retain only the latest 20 automatic checkpoints per source run.
+- Preserve the original failed timeline; loading always creates a new branched
+  run identity.
+- Require a request/result-safe boundary before a checkpoint is resumable.
+- Never expose alternate-branch history to the NPC.
+- Show automatic checkpoints in the existing saved-episodes UI as
+  `Rollback · action N`.
+- A failed restoration must leave the current run and original save untouched.
+
 ## Policy taxonomy
 
 ### Strict agency
@@ -468,6 +616,192 @@ Record:
 - A reviewer can distinguish “model chose repetition” from
   “reflection could not resolve repetition.”
 - Saved and live metrics use the same event definitions.
+
+## P7: Proposed closer-to-pure agency mode
+
+> Status: Proposal only. Do not implement until this section is reviewed and
+> approved.
+
+### Purpose
+
+Measure how much agency remains when the controller is reduced to world-law
+enforcement, persistence and protocol validation. The mode is intentionally
+more difficult than the current practical strict+reflection policy.
+
+The comparison must distinguish:
+
+- **practical strict agency**: deterministic earned summaries, dependency
+  scaffolding, controller-detected reflection triggers and post-action track
+  reconciliation;
+- **raw strict agency**: full legal menu and earned raw facts, but the NPC
+  derives and revises all plans;
+- **raw reflective agency**: raw strict agency plus NPC-requested
+  self-review, not controller-requested review.
+
+### Proposed policy contract
+
+Raw strict agency must retain:
+
+- the complete current world-legal menu;
+- current observation and authoritative result;
+- goal verification and pending/completed checklist;
+- earned memory: inventory, visited locations, personally observed entities,
+  prior results and route history;
+- capacity, body and capability facts;
+- protocol/schema validation;
+- persistent NPC-authored plans for replay and inspection.
+
+It must not receive:
+
+- controller-authored dependency plans;
+- controller-derived next dependency or recommended action;
+- action ranking, shortlist filtering or semantic candidate tags;
+- deterministic reflection triggers;
+- deterministic post-action plan mutation;
+- safety confirmation, veto, solver substitution or controller fallback;
+- a controller decision about which objective should receive attention.
+
+The controller may reject malformed or unearned output, but rejection must not
+become a different action.
+
+### NPC-authored planning loop
+
+Each proposal returns:
+
+```json
+{
+  "choice": "A",
+  "reason": "short earned reason",
+  "dependency_plans": [
+    {
+      "track_id": "npc-authored stable id",
+      "objective": "objective or active need",
+      "steps": ["earned dependency step"],
+      "next_dependency": "current blocker",
+      "invalidates_when": "authoritative world fact that disproves the plan",
+      "evidence_ids": ["personally earned ids"]
+    }
+  ],
+  "review_requested": false,
+  "review_reason": ""
+}
+```
+
+Rules:
+
+- The NPC creates, merges, suspends and retires its own plan tracks.
+- The controller validates evidence IDs only; it does not rewrite plan text.
+- A persisted plan remains until the NPC revises it from new world evidence or
+  world verification completes that objective.
+- A newly observed blocker may add a parallel objective track.
+- A rejected action, `NO_CHANGE` result, discovery or completed use is presented
+  back to the NPC for its next plan revision.
+
+### NPC-requested reflection
+
+Raw reflective agency adds an `review_requested` field to the proposal:
+
+1. The NPC chooses an action and plan update.
+2. The NPC decides whether its own proposal is uncertain, repetitive or
+   contradictory.
+3. If it requests review, one bounded second model pass sees the same complete
+   legal menu, the proposal, and earned evidence.
+4. The reviewer selects a final advertised action and revised plan.
+5. Failure or disagreement is recorded and the original NPC proposal remains
+   executable.
+
+The controller must not:
+
+- decide that the proposal is suspicious;
+- call reflection because an action matches a controller heuristic;
+- choose a reflection alternative;
+- terminate an episode because reflection failed.
+
+The only automatic reflection trigger in this mode is the NPC's explicit
+request.
+
+### Post-action reconciliation
+
+For raw modes, post-action processing is:
+
+1. Execute the NPC-selected action under world law.
+2. Record the authoritative result and complete observed-after state.
+3. Preserve the NPC's existing plans unchanged.
+4. On the next decision call, provide the result and the prior plans to the NPC.
+5. The NPC returns plan revisions, completions, suspensions and the next action.
+
+The controller may attach mechanical labels such as `APPLIED`, `NO_CHANGE`,
+`REJECTED`, inventory delta and newly visible IDs. It may not mark a plan step
+complete or obsolete on the NPC's behalf.
+
+### Minimal controller responsibilities
+
+Allowed:
+
+- advertise only actions the world currently supports;
+- validate JSON schemas and argument types;
+- verify cited evidence IDs are personally earned;
+- reject a forged or unseen route/item identifier;
+- execute the selected world action;
+- persist observations, results, plans and model metadata;
+- enforce budgets;
+- report world goal verification.
+
+Not allowed:
+
+- deriving the next dependency;
+- deciding which objective is highest priority;
+- forcing reflection;
+- filtering an action because a controller summary considers it redundant;
+- mutating NPC plans after an action;
+- substituting a controller or solver action.
+
+### Proposed benchmark matrix
+
+Use the same fixed seeds and 100-action/time guards:
+
+| Policy | Controller planning | Reflection trigger | Menu |
+|---|---|---|---|
+| strict_agency | current earned summaries | none | full |
+| practical reflective agency | current summaries/reconciliation | controller trigger | full |
+| raw_strict_agency | NPC-owned plans only | none | full |
+| raw_reflective_agency | NPC-owned plans only | NPC-requested | full |
+
+Record:
+
+- actions, tokens and model calls;
+- completion;
+- controller-issued actions;
+- plan revisions and invalidations;
+- reflection requests, successful alternatives and fallbacks;
+- repeated unchanged actions;
+- travel and search loops;
+- active-time and prompt-size changes;
+- number of controller-generated planning facts used by the NPC.
+
+### Acceptance gates
+
+1. Raw modes issue zero controller actions.
+2. Raw modes have no controller-authored plan text or next dependency.
+3. Raw reflection occurs only when `review_requested` is true.
+4. A reflection failure cannot block or end an episode.
+5. NPC plans cannot cite unseen evidence IDs.
+6. Raw and practical strict policies receive the same world-legal menu for
+   equivalent observations.
+7. Forgotten Workshop remains a correctness gate; Zork remains the quality
+   comparison.
+8. The benchmark reports any loss in efficiency explicitly rather than
+   compensating with hidden ranking or fallback.
+
+### Rollout
+
+1. Add contracts and replay fixtures without changing default behavior.
+2. Add UI labeling for controller-generated versus NPC-authored planning.
+3. Add raw strict mode behind a configuration flag.
+4. Run five fixed-seed comparisons on Forgotten Workshop.
+5. Run the Zork comparison only after BASIC scenarios remain stable.
+6. Decide, from measured evidence, whether raw mode becomes a separate default
+   policy, an experiment-only policy, or a benchmark baseline.
 
 ## Non-goals
 

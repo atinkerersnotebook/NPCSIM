@@ -68,7 +68,10 @@ def test_initial_kitchen_hides_contents_recipes_text_and_nutrition(world):
     assert not result["observation"]["opening"]
     assert world.actor.action_clock == 0
     assert world.actor.needs["food"].level == 0
-    assert act(world, "read", target="postit-note")["outcome"] == "NO_CHANGE"
+    read_actions = [
+        action for action in world.observe()["actions"] if action["id"] == "read"]
+    assert not read_actions or "postit-note" not in read_actions[0]["targets"]
+    assert act(world, "read", target="postit-note")["outcome"] == "REJECTED"
     act(world, "open", target="cupboard")
     assert "peanut-butter" not in world.visible_ids()
     assert "jelly" not in world.visible_ids()

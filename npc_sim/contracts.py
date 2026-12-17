@@ -14,7 +14,8 @@ OBSERVATION_SCHEMA = {
         "self": {"type": "object", "required": ["actor_id", "location_id", "body", "inventory", "needs"],
                  "properties": {"actor_id": {"type": "string"}, "location_id": {"type": "string"},
                                 "body": {"type": "object"}, "inventory": {"type": "array"},
-                                "needs": {"type": "array"}}},
+                                "needs": {"type": "array"},
+                                "searched": {"type": "array", "items": {"type": "string"}}}},
         "location": {"type": "object", "required": ["id", "description"]},
         "narrative": {"type": "string"},
         "secondary_goals": {"type": "array", "items": {

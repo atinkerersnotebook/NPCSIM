@@ -1,4 +1,6 @@
 import copy
+import hashlib
+import json
 import threading
 import time
 from pathlib import Path
@@ -391,6 +393,10 @@ class World:
                 "session_id": self.session_id, "observation_revision": self.revision(),
                 "self": {
                     "actor_id": actor.actor_id, "location_id": actor.location_id,
+                    "searched": [
+                        target for target, fingerprint in actor.searched_states.items()
+                        if fingerprint == self._search_fingerprint(target)
+                    ],
                     "body": {
                         "id": f"{actor.actor_id}-body", "description": actor.body.description,
                         "capabilities": actor.body.capabilities,
@@ -459,6 +465,32 @@ class World:
                 ]} if self.scenario.skill_challenges or self.scenario.recipe_actions else {}),
             }
 
+    def _search_fingerprint(self, target: str) -> str:
+        entity = self.state.entities.get(target)
+        if entity is None or entity.kind == "location":
+            visible = sorted(
+                entity_id for entity_id in self.visible_ids()
+                if self.state.entities[entity_id].location == target
+                and not self.state.entities[entity_id].hidden
+            )
+            state = {"location": target, "visible": visible}
+        else:
+            state = {
+                key: value for key, value in entity.model_dump(mode="json").items()
+                if key in {
+                    "open", "locked", "broken", "jammed", "status",
+                    "health", "location", "required_work",
+                }
+            }
+            state["hidden_children"] = sorted(
+                entity_id for entity_id, child in self.state.entities.items()
+                if not child.hidden and child.location == target
+            )
+        return hashlib.sha256(
+            json.dumps(state, sort_keys=True, separators=(",", ":"))
+            .encode("utf-8")
+        ).hexdigest()
+
     def actions(self) -> list[dict[str, Any]]:
         if self.scenario.bbq is not None:
             return bbq.actions(self)
@@ -477,11 +509,33 @@ class World:
                 "targets": targets, "availability": availability, "reason": reason,
             })
 
-        add("look", "Inspect a visible object, or observe your surroundings without a target.",
-            {"target": {"type": "string", "enum": visible}} if visible else {}, [], visible)
-        search_targets = [self.actor.location_id, *(eid for eid in visible if self.in_current_room(eid))]
-        add("search", "Search a local room, wall or visible object for concealed features. "
-            "Hidden features are not facts until a search reveals them; contents may need a separate opening action.",
+        look_targets = [
+            entity_id for entity_id in visible
+            if entity_id not in self.actor.examined
+        ]
+        add("look", "Inspect an unobserved visible object, or observe your surroundings without a target.",
+            {"target": {"type": "string", "enum": look_targets}} if look_targets else {},
+            [], look_targets)
+        room_search_targets = [
+            self.actor.location_id,
+            *(eid for eid in visible
+              if self.in_current_room(eid)
+              and (
+                  self.state.entities[eid].kind in {"location", "container"}
+                  or any(
+                      entity.hidden and entity.discovery_target == eid
+                      for entity in self.state.entities.values()
+                  )
+              )),
+        ]
+        search_targets = [
+            target for target in dict.fromkeys(room_search_targets)
+            if self.actor.searched_states.get(target)
+            != self._search_fingerprint(target)
+        ]
+        add("search", "Search a local room or searchable container/feature for concealed contents. "
+            "Ordinary items cannot conceal other items; hidden features are not facts until a "
+            "search reveals them, and exposed contents may need a separate opening action.",
             {"target": {"type": "string", "enum": search_targets}}, ["target"], search_targets)
         peers = [other.actor_id for other in self.state.actors.values()
                  if other.actor_id != self.actor_id and other.location_id == self.actor.location_id]
@@ -501,7 +555,8 @@ class World:
                      "recipient": {"type": "string", "enum": peers}},
                     ["target", "recipient"], self.actor.inventory)
         readable = [eid for eid in visible if self.state.entities[eid].readable_text is not None
-                    and self.in_current_room(eid) and not self.state.entities[eid].broken]
+                    and self.in_current_room(eid) and not self.state.entities[eid].broken
+                    and eid not in self.actor.read_entities]
         if readable:
             add("read", "Read the text on a visible local note or other readable object.",
                 {"target": {"type": "string", "enum": readable}}, ["target"], readable)
@@ -526,7 +581,10 @@ class World:
                            if self.state.entities[eid].kind in {"door", "lock"}
                            and self.lock_for(self.state.entities[eid]).locked is True]
             else:
-                targets = [eid for eid in visible if self.state.entities[eid].open is not None]
+                targets = [
+                    eid for eid in visible
+                    if self.state.entities[eid].open is False
+                ]
             if not targets:
                 continue
             properties: dict[str, Any] = {"target": {"type": "string", "enum": targets}}
@@ -910,6 +968,17 @@ class World:
             if expected_observation_revision != self.revision():
                 return self._record(identity, request, self._result(
                     request_id, "REJECTED", "STALE_OBSERVATION", "The world changed. Observe again."))
+            repeated_target = arguments.get("target")
+            repeated_entity = self.state.entities.get(repeated_target)
+            if (
+                action_id == "open"
+                and repeated_target in self.visible_ids()
+                and repeated_entity is not None
+                and repeated_entity.open is True
+            ):
+                return self._record(identity, request, self._result(
+                    request_id, "NO_CHANGE", "ALREADY_OPEN",
+                    f"{repeated_entity.name} is already open."))
             descriptor = next((action for action in self.actions() if action["id"] == action_id), None)
             if descriptor is None:
                 return self._record(identity, request, self._result(
@@ -1050,6 +1119,7 @@ class World:
                 if hidden.hidden and hidden.discovery_target == target and self.in_current_room(eid):
                     hidden.hidden = False
                     revealed.append(hidden.name)
+            self.actor.searched_states[target] = self._search_fingerprint(target)
             if not revealed:
                 return unchanged("You search carefully but find no new concealed features.")
             return "APPLIED", "FEATURE_DISCOVERED", "You search and discover " + ", ".join(revealed) + ".", None

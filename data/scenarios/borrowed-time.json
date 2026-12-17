@@ -1,0 +1,77 @@
+{
+  "schema_version": "1.0",
+  "id": "borrowed-time",
+  "title": "Borrowed Time: The Last Streetcar",
+  "public_details": "Port Meridian, 1937. Private investigator Kit Rowan finds a strip of coded typescript in his office: Nell Voss, his former partner and a harbor radio clerk, has been taken. Her captors plan to move her before dawn. Two small clues point toward the Black Gull freight yard and a locked boathouse. Trace the route, get Nell free, and bring both of you to the streetcar platform before the waterfront wakes.",
+  "private_details": "",
+  "start_location": "agency-office",
+  "exit_location": "streetcar-platform",
+  "objective": "Use the shift slip and pawn claim to find Nell Voss, free her from the boathouse, and bring both agents to the streetcar platform.",
+  "opening_narrative": "A wet strip of typescript waits on Kit Rowan's desk. It is in Nell Voss's shorthand, the same harbor radio clerk who once worked cases with him: 'Gull yard. Before first light.' The night is running short, and the men who took her are already moving their cargo. Search the nearby businesses for the rest of the trail, then get Nell out before the waterfront changes shifts.",
+  "goal_type": "all_actors_at_exit_location",
+  "body": {
+    "description": "A private investigator with practiced observation and lockpicking skills.",
+    "capabilities": ["move", "manipulate", "investigation", "lockpicking"],
+    "capacity": 3
+  },
+  "agents": [
+    {
+      "id": "detective",
+      "role": "Kit Rowan, a private investigator. Follow Nell's typescript through the nearby businesses, carry the two pieces of evidence to the office route board, then find and free Nell. You can investigate and pick ordinary locks. Bring her to the streetcar platform; do not guess at locations unsupported by evidence.",
+      "start_location": "agency-office"
+    },
+    {
+      "id": "nell-voss",
+      "role": "Nell Voss, a harbor radio clerk and Kit Rowan's former partner. You are being held in the boathouse after discovering that a freight crew is moving stolen radio parts. Keep calm, share only what you personally know when asked, and leave for the streetcar platform once the way out is open.",
+      "start_location": "tidal-boathouse"
+    }
+  ],
+  "needs": {},
+  "recovery": {},
+  "budgets": {
+    "max_actions": 85,
+    "max_model_calls": 110,
+    "max_seconds": 1200,
+    "repetition_window": 6
+  },
+  "entities": {
+    "agency-office": {"name": "Rowan Investigations", "kind": "location", "description": "A narrow office above a shuttered tailor. Nell's shorthand is on the desk; the wall route board can connect clues to a freight-yard address."},
+    "press-room": {"name": "Night press room", "kind": "location", "description": "A small newspaper press room that smells of hot ink. The night-shift slip was left beside the composing table."},
+    "pawn-counter": {"name": "Morrow's Pawn Counter", "kind": "location", "description": "A pawnshop kept open for dockworkers leaving the late shift. A claim ticket has slipped beneath the counter ledger."},
+    "freight-yard": {"name": "Black Gull freight yard", "kind": "location", "description": "A fenced freight yard near the inlet. A pair of lockpicks lies by the gatehouse; a narrow path leads down to the tidal boathouse."},
+    "tidal-boathouse": {"name": "Tidal boathouse", "kind": "location", "description": "Nell is being held here behind a stubborn inner lock. The only open route leads back to the freight yard; a second door reaches the streetcar platform once the lock is picked."},
+    "streetcar-platform": {"name": "Pier Streetcar Platform", "kind": "location", "description": "The first streetcar has not arrived yet, but the platform is beyond the captors' waterfront routes. Kit and Nell must both reach it to get clear."},
+
+    "office-press-door": {"name": "Press-room stairs", "kind": "door", "location": "agency-office", "destination": "press-room", "open": true, "description": "A short stairway connects the office to the newspaper press room.", "health": null},
+    "office-pawn-door": {"name": "Pawnshop alley door", "kind": "door", "location": "agency-office", "destination": "pawn-counter", "open": true, "description": "A rain-dark alley connects the office to Morrow's Pawn Counter.", "health": null},
+    "office-yard-gate": {"name": "Freight-yard gate", "kind": "door", "location": "agency-office", "destination": "freight-yard", "open": false, "required_challenges": ["trace_freight_route"], "description": "A chained service gate faces the freight yard. The address and shift must be confirmed before its route board will release the latch.", "health": null},
+    "yard-boathouse-path": {"name": "Inlet footpath", "kind": "door", "location": "freight-yard", "destination": "tidal-boathouse", "open": true, "description": "A slick path descends from the freight yard to the boathouse.", "health": null},
+    "boathouse-escape-door": {"name": "Boathouse street door", "kind": "door", "location": "tidal-boathouse", "destination": "streetcar-platform", "open": false, "required_challenges": ["free_nell"], "description": "A heavy door with a double-set lock. Picking it gives Nell a clear route out to the streetcar platform.", "health": null},
+
+    "coded-note": {"name": "Nell's coded note", "kind": "item", "description": "A wet strip of typescript left on Kit's desk.", "location": "agency-office", "readable_text": "Gull yard. Before first light.", "takable": false, "health": null},
+    "shift-slip": {"name": "Night-shift slip", "kind": "item", "description": "A carbon copy of the press crew's night-shift assignment.", "location": "press-room", "readable_text": "The late pressman notes an unlogged delivery to Black Gull Yard, shed 12, just after the second harbor whistle. The initials beside it are C.B.", "takable": true, "health": null},
+    "pawn-claim": {"name": "Pawn claim ticket", "kind": "item", "description": "A claim ticket tucked under the pawnshop ledger.", "location": "pawn-counter", "readable_text": "A set of wet work gloves was pawned under the name C. Bell. The return address is locker nine at the tidal boathouse, below Black Gull Yard.", "takable": true, "health": null},
+    "route-board": {"name": "Waterfront route board", "kind": "item", "description": "A wall map with a spring latch over the freight-yard service gate. It needs both the delivery shift and the return address to release the gate.", "location": "agency-office", "health": null},
+    "yard-lockpicks": {"name": "Lockpicks", "kind": "item", "description": "A compact set of picks dropped beside the freight-yard gatehouse.", "location": "freight-yard", "takable": true, "health": null},
+    "boathouse-lock": {"name": "Double-set boathouse lock", "kind": "item", "description": "A worn lock that secures the boathouse's street door. It can be picked with the lockpicks from the yard.", "location": "tidal-boathouse", "health": null}
+  },
+  "skill_challenges": [
+    {
+      "id": "trace_freight_route",
+      "description": "Cross-check the shift slip and pawn claim to release the freight-yard gate.",
+      "target": "route-board",
+      "capability": "investigation",
+      "carried": ["shift-slip", "pawn-claim"],
+      "opens": ["office-yard-gate"]
+    },
+    {
+      "id": "free_nell",
+      "description": "Pick the double-set lock and open Nell's route out of the boathouse.",
+      "target": "boathouse-lock",
+      "capability": "lockpicking",
+      "requires": ["trace_freight_route"],
+      "carried": ["yard-lockpicks"],
+      "opens": ["boathouse-escape-door"]
+    }
+  ]
+}

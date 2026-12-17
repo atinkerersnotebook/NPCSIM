@@ -1001,6 +1001,64 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "f192c5c6613d4e7986cc0a78b050aa27",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-17T12:43:56.562084+00:00",
+      "findings": [
+        {
+          "reason": "No remaining route to the final exit fits this body's abilities and size without an irreversibly blocked door or lock.",
+          "evidence_ids": [
+            "f192c5c6613d4e7986cc0a78b050aa27:446"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that no remaining route to the final exit fits the body's abilities and size, as the door is now permanently jammed and both the window and drain require a small body to traverse, which the medium-sized body cannot achieve.",
+          "evidence_ids": [
+            "f192c5c6613d4e7986cc0a78b050aa27:443",
+            "f192c5c6613d4e7986cc0a78b050aa27:446"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "997879588c99418bba5155fd8f270595",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-17T12:55:03.252377+00:00",
+      "findings": [
+        {
+          "reason": "No remaining route to the final exit fits this body's abilities and size without an irreversibly blocked door or lock.",
+          "evidence_ids": [
+            "997879588c99418bba5155fd8f270595:427"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that no route to the final exit exists due to the door being irreversibly blocked by a broken lock, and no alternative exit can be traversed by a medium-sized body.",
+          "evidence_ids": [
+            "997879588c99418bba5155fd8f270595:427"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "c19fc00f6ffc4c23bcaa135c5e55e6c7",
+      "objective": "Leave the room.",
+      "recorded_at": "2026-12-17T13:06:07.302847+00:00",
+      "findings": [
+        {
+          "reason": "No remaining route to the final exit fits this body's abilities and size without an irreversibly blocked door or lock.",
+          "evidence_ids": [
+            "c19fc00f6ffc4c23bcaa135c5e55e6c7:427"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that no route to the final exit exists due to the door being irreversibly blocked by a broken lock, and no alternative exit can be traversed by a medium-sized body.",
+          "evidence_ids": [
+            "c19fc00f6ffc4c23bcaa135c5e55e6c7:427"
+          ]
+        }
+      ]
     }
   ]
 }

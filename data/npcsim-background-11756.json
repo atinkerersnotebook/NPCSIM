@@ -1,0 +1,7 @@
+﻿{
+    "port":  8000,
+    "pid":  11756,
+    "stderr":  "C:\\Repos\\NPCSIM\\data\\logs\\backend-8000-36385709d3ec48a4932b7a61d29cde97.err.log",
+    "stdout":  "C:\\Repos\\NPCSIM\\data\\logs\\backend-8000-36385709d3ec48a4932b7a61d29cde97.out.log",
+    "start_ticks":  "639331451513284918"
+}

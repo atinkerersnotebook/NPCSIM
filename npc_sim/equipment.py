@@ -36,7 +36,10 @@ def actions(world: "World") -> list[dict[str, Any]]:
 
     if outlets:
         add("plug", "Connect a local switched-off appliance to a free outlet. Each outlet has one socket.",
-            appliances, {"outlet": {"type": "string", "enum": outlets}})
+            [eid for eid in appliances
+             if world.state.entities[eid].power == "off"
+             and world.state.entities[eid].plugged_into is None],
+            {"outlet": {"type": "string", "enum": outlets}})
     add("unplug", "Disconnect a local appliance after switching it off.",
         [eid for eid in all_appliances if world.state.entities[eid].plugged_into])
     off = [eid for eid in appliances if world.state.entities[eid].power == "off"]

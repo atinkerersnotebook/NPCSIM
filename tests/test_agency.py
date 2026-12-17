@@ -1,6 +1,7 @@
 import json
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -473,6 +474,95 @@ def test_direct_need_preflight_allows_drop_that_frees_capacity_for_food(
     assert agency_controller._agency_reflection_reason(decision, candidate) is None
 
 
+def test_escape_lock_plan_prefers_unopened_container_before_ungrounded_unlock():
+    observation = {
+        "actions": [
+            {"id": "open", "availability": "available", "targets": ["box"]},
+            {"id": "unlock", "availability": "available", "targets": ["door"]},
+        ],
+        "self": {"location_id": "room", "inventory": [{"id": "rock"}], "needs": []},
+        "visible_entities": [
+            {"id": "door", "kind": "door", "locked": True, "open": False},
+            {"id": "lock", "kind": "lock", "locked": True, "key_id": "key"},
+            {"id": "box", "kind": "container", "open": False},
+        ],
+    }
+    memory = {
+        "known_entities": {
+            entity["id"]: entity for entity in observation["visible_entities"]
+        },
+        "goal_progress": {"pending": [], "completed": []},
+    }
+
+    exit_track = next(
+        track for track in agency.earned_dependency_tracks(
+            {"objective": "Leave the room.", "type": "actor_outside_start_location"},
+            observation, memory)
+        if track["id"] == "goal:exit")
+
+    assert "unopened container box" in exit_track["blocker"]
+    assert exit_track["next_dependency"].startswith("Open the earned container box")
+
+
+def test_reflection_rejects_wrong_item_and_irreversible_lock_hit(
+        agency_controller):
+    agency_controller.observation = {
+        "self": {
+            "location_id": "room",
+            "inventory": [{"id": "rock", "damage": 25}],
+        },
+        "visible_entities": [
+            {
+                "id": "lock", "kind": "lock", "locked": True,
+                "health": 25, "max_health": 75,
+            },
+            {"id": "box", "kind": "container", "open": False},
+        ],
+    }
+    agency_controller.memory = {
+        "known_entities": {
+            "lock": {
+                "id": "lock", "kind": "lock", "locked": True,
+                "health": 25, "max_health": 75,
+            },
+        },
+        "incompatible_item_uses": [{
+            "action_id": "unlock", "target": "door", "item": "rock",
+        }],
+        "recent": [],
+        "goal_progress": {"pending": []},
+    }
+    unlock = agency.AgencyCandidate(
+        "unlock", {"target": "door", "item": "rock"}, ["advertised legal action"])
+    unlock_decision = agency.as_decision(
+        unlock, AgencyChoice(
+            choice="A", reason="Try the rock.",
+            route_intent={
+                "kind": "resolve_observed_prerequisite",
+                "target_id": "lock",
+                "evidence": "The lock is locked.",
+                "reason": "Unlock it.",
+            }))
+    hit = agency.AgencyCandidate(
+        "hit", {"target": "lock", "item": "rock"}, ["destructive action"])
+    hit_decision = agency.as_decision(
+        hit, AgencyChoice(
+            choice="B", reason="Break the lock.",
+            route_intent={
+                "kind": "resolve_observed_prerequisite",
+                "target_id": "lock",
+                "evidence": "The lock remains locked.",
+                "reason": "Remove the obstacle.",
+            }))
+
+    assert "already been rejected" in \
+        agency_controller._agency_reflection_reason(unlock_decision, unlock)
+    hit_reason = agency_controller._agency_reflection_reason(
+        hit_decision, hit)
+    assert "permanently jammed if broken" in hit_reason
+    assert "Open the earned container box" in hit_reason
+
+
 def test_dependency_track_preserves_known_food_source_before_travel():
     observation = {
         "actions": [{"id": "go", "availability": "available", "targets": ["door"]}],
@@ -532,6 +622,210 @@ def test_recovered_need_is_removed_from_dependency_tracks():
     assert agency.direct_need_opportunities(observation) == []
 
 
+def test_specialized_action_opportunity_replaces_generic_hit(
+        agency_controller):
+    observation = {
+        "actions": [
+            {
+                "id": "hit", "availability": "available", "targets": ["calibrator"],
+                "arguments_schema": {
+                    "type": "object", "properties": {
+                        "target": {"type": "string", "enum": ["calibrator"]},
+                        "item": {"type": "string", "enum": ["zero-coupon"]},
+                    },
+                    "required": ["target", "item"],
+                    "additionalProperties": False,
+                },
+            },
+            {
+                "id": "zero_reference", "availability": "available",
+                "description": "Zero the calibrator with its gauge and coupon.",
+                "targets": ["calibrator", "glass-gauge", "zero-coupon"],
+                "arguments_schema": {
+                    "type": "object", "properties": {
+                        "instrument": {
+                            "type": "string", "enum": ["calibrator"],
+                        },
+                        "gauge": {
+                            "type": "string", "enum": ["glass-gauge"],
+                        },
+                        "coupon": {
+                            "type": "string", "enum": ["zero-coupon"],
+                        },
+                    },
+                    "required": ["instrument", "gauge", "coupon"],
+                    "additionalProperties": False,
+                },
+            },
+        ],
+        "visible_entities": [
+            {"id": "calibrator", "kind": "machine"},
+            {"id": "zero-coupon", "kind": "item"},
+        ],
+        "self": {
+            "location_id": "metrology-room",
+            "inventory": [{"id": "glass-gauge"}],
+        },
+    }
+    agency_controller.observation = observation
+    agency_controller.memory = {"recent": [], "goal_progress": {"pending": []}}
+    candidate = agency.AgencyCandidate(
+        "hit", {"target": "calibrator", "item": "zero-coupon"}, [])
+    decision = agency.as_decision(
+        candidate, AgencyChoice(
+            choice="A", reason="Zero it with force.",
+            route_intent={
+                "kind": "resolve_observed_prerequisite",
+                "target_id": "calibrator",
+                "evidence": "The calibrator is visible.",
+                "reason": "Zero the instrument.",
+            }))
+
+    opportunities = agency.specialized_action_opportunities(observation)
+
+    assert opportunities[0]["action_id"] == "zero_reference"
+    assert {"calibrator", "glass-gauge", "zero-coupon"} <= set(
+        opportunities[0]["earned_related_ids"])
+    assert agency_controller._agency_reflection_reason(
+        decision, candidate).startswith(
+            "Generic hit on calibrator is not a substitute")
+
+
+def test_reflection_defers_downstream_housing_acquisition(
+        agency_controller):
+    agency_controller.observation = {
+        "self": {"location_id": "metrology-room", "inventory": []},
+        "visible_entities": [{"id": "housing", "kind": "item"}],
+        "actions": [{
+            "id": "zero_reference", "availability": "available",
+            "targets": ["calibrator"],
+            "description": "Zero the calibrator.",
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "instrument": {
+                        "type": "string", "enum": ["calibrator"],
+                    },
+                },
+                "required": ["instrument"], "additionalProperties": False,
+            },
+        }],
+    }
+    agency_controller.memory = {
+        "known_entities": {
+            "work-order": {
+                "id": "work-order",
+                "text": (
+                    "Prepare a calibrated open movement and seal it in the housing."
+                ),
+                "inspection": {
+                    "read": 1, "last_revision": "obs-5",
+                },
+            },
+        },
+        "recent": [],
+        "goal_progress": {"pending": []},
+    }
+    candidate = agency.AgencyCandidate(
+        "take", {"target": "housing"}, ["available item"])
+    decision = agency.as_decision(
+        candidate, AgencyChoice(
+            choice="A", reason="Carry the housing.",
+            route_intent={
+                "kind": "acquire_known_item",
+                "target_id": "housing",
+                "evidence": "The housing is visible.",
+                "reason": "Prepare it for sealing.",
+            }))
+
+    reason = agency_controller._agency_reflection_reason(
+        decision, candidate)
+    assert "no currently advertised specialized operation consumes it" in reason
+
+
+def test_reflection_replaces_look_with_first_read_of_visible_document(
+        agency_controller):
+    agency_controller.observation = {
+        "self": {"location_id": "assembly-room", "inventory": []},
+        "visible_entities": [{
+            "id": "work-order", "kind": "item", "readable": True,
+            "name": "Work order",
+        }],
+        "actions": [],
+    }
+    agency_controller.memory = {
+        "known_entities": {
+            "work-order": {
+                "id": "work-order", "kind": "item", "readable": True,
+                "inspection": {"read": 0, "look": 0},
+            },
+        },
+        "recent": [],
+        "goal_progress": {"pending": []},
+    }
+    candidate = agency.AgencyCandidate(
+        "look", {"target": "work-order"}, ["observe current state"])
+    decision = agency.as_decision(
+        candidate, AgencyChoice(
+            choice="A", reason="Inspect it.",
+            route_intent={
+                "kind": "acquire_known_item",
+                "target_id": "work-order",
+                "evidence": "The work order is visible.",
+                "reason": "Learn the task.",
+            }))
+
+    summaries = agency.unread_document_summaries(
+        agency_controller.observation, agency_controller.memory)
+    assert summaries == [{
+        "id": "work-order",
+        "name": "Work order",
+        "reason": (
+            "Visible readable material has not been read by this actor; use read "
+            "to obtain its instructions before irreversible work."
+        ),
+    }]
+    assert "is readable and unread; read it" in \
+        agency_controller._agency_reflection_reason(decision, candidate)
+
+
+def test_reflection_rejects_power_cycle_without_ready_operation(
+        agency_controller):
+    agency_controller.observation = {
+        "self": {"location_id": "metrology-room", "inventory": []},
+        "visible_entities": [{"id": "calibrator"}],
+        "actions": [{
+            "id": "zero_reference", "availability": "available",
+            "description": "Zero the calibrator.",
+            "targets": ["calibrator"],
+            "arguments_schema": {
+                "type": "object", "properties": {},
+                "required": [], "additionalProperties": False,
+            },
+        }],
+    }
+    agency_controller.memory = {
+        "recent": [{
+            "action_id": "plug", "arguments": {"target": "calibrator"},
+        }],
+        "goal_progress": {"pending": []},
+    }
+    candidate = agency.AgencyCandidate(
+        "unplug", {"target": "calibrator"}, ["advertised action"])
+    decision = agency.as_decision(
+        candidate, AgencyChoice(
+            choice="A", reason="Change power.",
+            route_intent={
+                "kind": "resolve_observed_prerequisite",
+                "target_id": "calibrator",
+                "evidence": "The calibrator is visible.",
+                "reason": "Prepare calibration.",
+            }))
+
+    reason = agency_controller._agency_reflection_reason(decision, candidate)
+    assert "reverses a recent power transition" in reason
+    assert "zero_reference" in reason
+
+
 def test_reflection_checks_travel_before_resolving_known_hunger(
         agency_controller):
     agency_controller.observation = {
@@ -565,6 +859,125 @@ def test_reflection_checks_travel_before_resolving_known_hunger(
     assert agency_controller._agency_reflection_reason(
         decision, candidate).startswith(
             "Travel would leave an active food need unresolved")
+
+
+def test_reflection_blocks_irreversible_discard_of_retained_instruction_item(
+        agency_controller):
+    agency_controller.observation = {
+        "self": {"location_id": "assembly-room", "inventory": []},
+    }
+    agency_controller.memory = {
+        "known_entities": {
+            "reference-card": {
+                "id": "reference-card",
+                "text": (
+                    "Keep the gauge in hand while calibrating; a sealed housing "
+                    "cannot be calibrated."
+                ),
+                "inspection": {
+                    "read": 1, "last_revision": "obs-12",
+                },
+            },
+        },
+        "recent": [],
+        "goal_progress": {"pending": []},
+    }
+    candidate = agency.AgencyCandidate(
+        "discard_reference", {"target": "glass-gauge"}, ["discard reference"])
+    decision = agency.as_decision(
+        candidate, AgencyChoice(
+            choice="A", reason="It is no longer needed.",
+            route_intent={
+                "kind": "resolve_observed_prerequisite",
+                "target_id": "reference-card",
+                "evidence": "The reference instructions were read.",
+                "reason": "Clean up the item.",
+            }))
+
+    reason = agency_controller._agency_reflection_reason(decision, candidate)
+    assert reason.startswith("IRREVERSIBLE:")
+    assert "glass-gauge" in reason
+    assert "reference-card" in reason
+
+
+def test_reflection_blocks_form_rotor_without_bonded_tooling(
+        agency_controller):
+    agency_controller.observation = {
+        "self": {"location_id": "assembly-room", "inventory": []},
+    }
+    agency_controller.memory = {
+        "known_entities": {
+            "tooling-card": {
+                "id": "tooling-card",
+                "text": (
+                    "Bond the glass disc to the arbor to make a forming mandrel. "
+                    "Form the rotor with the forming mandrel."
+                ),
+                "inspection": {
+                    "read": 1, "last_revision": "obs-12",
+                },
+            },
+        },
+        "recent": [],
+        "goal_progress": {"pending": []},
+    }
+    candidate = agency.AgencyCandidate(
+        "form_rotor", {
+            "blank": "rotor-blank",
+            "support": "arbor",
+            "machine": "forming-press",
+        }, ["advertised action"])
+    decision = agency.as_decision(
+        candidate, AgencyChoice(
+            choice="A", reason="Form it now.",
+            route_intent={
+                "kind": "resolve_observed_prerequisite",
+                "target_id": "forming-press",
+                "evidence": "The press is visible.",
+                "reason": "Form the rotor.",
+            }))
+
+    reason = agency_controller._agency_reflection_reason(
+        decision, candidate)
+    assert reason.startswith("IRREVERSIBLE:")
+    assert "forming-mandrel" in reason
+
+
+def test_read_instructions_derive_forming_tool_sequence():
+    observation = {
+        "self": {"location_id": "assembly-room", "inventory": []},
+        "visible_entities": [
+            {"id": "bonding-lamp", "power": "off", "plugged_into": None},
+            {"id": "forming-press", "power": "on",
+             "plugged_into": "workshop-socket"},
+        ],
+        "actions": [],
+    }
+    memory = {
+        "known_entities": {
+            "tooling-card": {
+                "id": "tooling-card",
+                "text": (
+                    "Bond it to the arbor to make a forming mandrel. "
+                    "Form the rotor under power."
+                ),
+                "inspection": {
+                    "read": 1, "last_revision": "obs-12",
+                },
+            },
+            "glass-disc": {"id": "glass-disc"},
+            "arbor": {"id": "arbor"},
+            "rotor-blank": {"id": "rotor-blank"},
+        },
+    }
+
+    operations = agency.earned_instruction_operations(observation, memory)
+
+    assert operations[0]["id"] == "prepare-forming-mandrel"
+    assert operations[0]["current_state"]["forming_mandrel_present"] is False
+    assert operations[0]["next_steps"][0].startswith(
+        "Turn off and unplug the forming-press")
+    assert "Do not use form_rotor" in operations[0]["next_steps"][-1]
 
 
 def test_completed_key_use_prevents_agency_reacquisition():
@@ -641,6 +1054,39 @@ def test_dependency_tracks_keep_parallel_food_and_exit_plans():
     assert "workshop-key" in exit_track["next_dependency"]
     assert exit_track["evidence"]["key_id"] == "workshop-key"
     assert exit_track["persist_until"].startswith("World verification completes")
+
+
+def test_read_instruction_creates_objective_track():
+    observation = {
+        "actions": [],
+        "self": {"location_id": "room", "inventory": [], "needs": []},
+        "visible_entities": [],
+    }
+    memory = {
+        "known_entities": {
+            "work-order": {
+                "id": "work-order",
+                "name": "Work order",
+                "text": "Assemble the relay, then commission it in the cradle.",
+                "inspection": {
+                    "read": 1, "last_revision": "obs-2",
+                },
+            },
+        },
+        "goal_progress": {"pending": [], "completed": []},
+    }
+
+    track = next(
+        item for item in agency.earned_dependency_tracks(
+            {"objective": "Explore.", "type": "none"},
+            observation, memory)
+        if item["id"] == "instruction:work-order"
+    )
+
+    assert track["evidence"]["document_id"] == "work-order"
+    assert "Assemble the relay" in track["evidence"]["instruction_text"]
+    assert track["next_dependency"].startswith(
+        "Derive the next concrete, currently executable requirement")
 
 
 def test_dependency_track_uses_earned_locked_action_requirement():
@@ -752,6 +1198,61 @@ def test_post_action_reconciliation_emits_updated_tracks(agency_controller):
     assert reconciliation["tracks"] == tracks
 
 
+def test_agency_tracks_are_persisted_as_scenario_objectives(agency_controller):
+    agency_controller.run = {
+        "decision_policy": "strict_agency",
+        "actor_id": "npc-001",
+        "goal": {
+            "objective": "Recover and deliver both relics.",
+            "type": "treasures_returned",
+        },
+    }
+    agency_controller.observation = {
+        "observation_revision": "obs-12",
+        "actions": [],
+        "self": {
+            "actor_id": "npc-001",
+            "location_id": "gallery",
+            "inventory": [],
+            "needs": [],
+        },
+        "visible_entities": [],
+    }
+    agency_controller.memory = {
+        "known_entities": {
+            "sun-medallion": {
+                "id": "sun-medallion",
+                "kind": "item",
+                "last_seen_location": "entry-hall",
+            },
+        },
+        "goal_progress": {
+            "completed": ["moss-seal"],
+            "pending": ["sun-medallion", "copper-bell"],
+            "objective_location_id": "entry-hall",
+        },
+        "dependency_tracks": [],
+        "agency_dependency_plans": {},
+    }
+    agency_controller.emit = lambda *_args, **_kwargs: None
+
+    agency_controller._refresh_agency_dependency_tracks(phase="pre_action")
+
+    objectives = {
+        objective["id"]: objective
+        for objective in agency_controller.memory["objectives"]
+    }
+    assert objectives["goal:sun-medallion"]["status"] == "active"
+    assert objectives["goal:sun-medallion"]["next_dependency"].startswith(
+        "Reach the earned location")
+    assert objectives["goal:copper-bell"]["status"] == "active"
+    assert objectives["goal:moss-seal"]["status"] == "completed"
+    assert all(
+        objective["source"] == "agency_dependency_track"
+        for objective in objectives.values()
+    )
+
+
 def test_post_action_reconciliation_continues_effective_jam_damage(
         agency_controller):
     agency_controller.run = {
@@ -811,6 +1312,65 @@ def test_post_action_reconciliation_continues_effective_jam_damage(
         agency_controller.memory["agency_dependency_plans"]
 
 
+def test_post_action_metadata_change_preserves_authored_instruction_plan(
+        agency_controller):
+    agency_controller.run = {
+        "decision_policy": "strict_agency",
+        "actor_id": "npc-001",
+        "goal": {"objective": "Do the task.", "type": "none"},
+    }
+    agency_controller.observation = {
+        "actions": [],
+        "self": {
+            "actor_id": "npc-001", "location_id": "room",
+            "inventory": [], "needs": [],
+        },
+        "visible_entities": [],
+    }
+    instruction = {
+        "id": "instruction:work-order",
+        "objective": "Follow the work order.",
+        "status": "active",
+        "blocker": "Sequence required.",
+        "plan": ["Derive the sequence."],
+        "next_dependency": (
+            "Derive the next concrete, currently executable requirement from the read text."
+        ),
+        "evidence": {
+            "document_id": "work-order",
+            "read_revision": "obs-2",
+            "instruction_text": "Form the rotor, then fit the spring.",
+        },
+    }
+    agency_controller.memory = {
+        "known_entities": {
+            "work-order": {
+                "id": "work-order", "text": instruction["evidence"]["instruction_text"],
+                "inspection": {"read": 1, "last_revision": "obs-1"},
+            },
+        },
+        "goal_progress": {"pending": [], "completed": []},
+        "dependency_tracks": [instruction],
+        "agency_dependency_plans": {
+            "instruction:work-order": {
+                "track_id": "instruction:work-order",
+                "objective": "Follow the work order.",
+                "steps": ["Form the rotor.", "Fit the matched spring."],
+                "next_dependency": "Form the rotor.",
+            },
+        },
+    }
+    agency_controller.emit = lambda *_args, **_kwargs: None
+
+    agency_controller._refresh_agency_dependency_tracks(
+        phase="post_action",
+        request={"action_id": "look", "arguments": {"target": "bench"}},
+        result={"outcome": "NO_CHANGE", "code": "NO_CHANGE"})
+
+    assert "instruction:work-order" in \
+        agency_controller.memory["agency_dependency_plans"]
+
+
 def test_npc_authored_dependency_plan_is_validated_and_persisted(
         agency_controller):
     agency_controller.run = {
@@ -859,6 +1419,54 @@ def test_npc_authored_dependency_plan_is_validated_and_persisted(
     assert displayed[0]["plan_source"] == "npc"
     assert displayed[0]["next_dependency"] == plan.next_dependency
     assert displayed[0]["agent_plan"]["track_id"] == "goal:exit"
+
+
+def test_read_instruction_requires_concrete_sequential_plan(
+        agency_controller):
+    agency_controller.run = {
+        "decision_policy": "strict_agency",
+        "actor_id": "npc-001",
+        "goal": {"objective": "Do the task.", "type": "entity_prepared"},
+    }
+    agency_controller.observation = {
+        "self": {"location_id": "room", "inventory": [], "needs": []},
+        "visible_entities": [],
+        "actions": [],
+    }
+    agency_controller.memory = {
+        "known_entities": {
+            "work-order": {
+                "id": "work-order", "text": "First form the rotor, then fit the spring.",
+                "inspection": {"read": 1},
+            },
+        },
+        "goal_progress": {"pending": [], "completed": []},
+        "dependency_tracks": [{
+            "id": "instruction:work-order",
+            "objective": "Follow the work order.",
+            "blocker": "Concrete sequence needed.",
+            "evidence": {},
+        }],
+        "agency_dependency_plans": {},
+    }
+    agency_controller.emit = lambda *_args, **_kwargs: None
+
+    with pytest.raises(ValueError, match="concrete sequential NPC plan"):
+        agency_controller._accept_agency_dependency_plans([])
+
+    placeholder = AgencyDependencyPlan(
+        track_id="instruction:work-order",
+        objective="Follow the work order.",
+        steps=[
+            "Author a concrete plan from the read instruction text.",
+            "Execute only currently advertised actions that satisfy the plan.",
+        ],
+        next_dependency="Derive the next concrete requirement.",
+        invalidates_when="The order is completed.",
+        evidence_ids=["work-order"],
+    )
+    with pytest.raises(ValueError, match="placeholder planning language"):
+        agency_controller._accept_agency_dependency_plans([placeholder])
 
 
 def test_reflection_rejects_immediate_key_take_after_drop(agency_controller):
@@ -1593,10 +2201,10 @@ def test_agency_guardrail_and_optional_controls_are_configurable():
         plan_steps=False)[0]["content"]
 
     assert "Protect keys, tools" in enabled
-    assert '"notes"' in enabled and '"plan_steps"' in enabled
+    assert '"notebook_entries"' in enabled and '"plan_steps"' in enabled
     assert '"dependency_plans"' in enabled
     assert "Protect keys, tools" not in disabled
-    assert '"notes"' not in disabled and '"plan_steps"' not in disabled
+    assert '"notebook_entries"' not in disabled and '"plan_steps"' not in disabled
 
 
 def test_agency_notebook_updates_only_on_eligible_turn(agency_controller):
@@ -1616,6 +2224,97 @@ def test_agency_notebook_updates_only_on_eligible_turn(agency_controller):
     agency_controller._update_agency_notebook(
         AgencyChoice(choice="A", reason="Inspect.", notes=["box may contain a tool"]), config)
     assert agency_controller.memory["notebook"][-1] == "box may contain a tool"
+
+
+def test_structured_notebook_validates_evidence_and_supersedes_source(
+        agency_controller):
+    from npc_sim.models import AgencyNotebookEntry
+
+    agency_controller.observation = {
+        "visible_entities": [{"id": "reference-card"}],
+        "self": {"inventory": []},
+    }
+    agency_controller.memory = {
+        "known_entities": {
+            "reference-card": {"id": "reference-card", "text": "Keep the gauge."},
+        },
+        "visited_locations": {},
+        "notebook_entries": [],
+        "notebook": [],
+    }
+    agency_controller.run = {"cycles": 1}
+    agency_controller.emit = lambda *_args, **_kwargs: None
+
+    first = AgencyChoice(
+        choice="A", reason="Record.", notebook_entries=[
+            AgencyNotebookEntry(
+                id="reference-card-rule",
+                kind="instruction",
+                summary="Keep the glass gauge for calibration.",
+                source_id="reference-card",
+                evidence_ids=["reference-card"],
+                evidence_revision="obs-12",
+            ),
+        ])
+    agency_controller._update_agency_notebook(
+        first, AgencyConfig(notebook_updates=True))
+    second = AgencyChoice(
+        choice="B", reason="Refine.", notebook_entries=[
+            AgencyNotebookEntry(
+                id="reference-card-rule-v2",
+                kind="instruction",
+                summary="Keep the gauge while zeroing and calibrating.",
+                source_id="reference-card",
+                evidence_ids=["reference-card"],
+                evidence_revision="obs-12",
+            ),
+        ])
+    agency_controller._update_agency_notebook(
+        second, AgencyConfig(notebook_updates=True))
+
+    entries = agency_controller.memory["notebook_entries"]
+    prior = next(item for item in entries if item["id"] == "reference-card-rule")
+    current = next(
+        item for item in entries if item["id"] == "reference-card-rule-v2")
+    assert prior["status"] == "superseded"
+    assert prior["superseded_by"] == "reference-card-rule-v2"
+    assert current["status"] == "active"
+
+
+def test_independent_progress_summary_reports_deltas_without_npc_input(
+        agency_controller):
+    agency_controller.run = {
+        "actions": 12,
+        "agency_result": {"controller_issued_actions": 0},
+        "tokens_used": 42000,
+    }
+    agency_controller.observation = {
+        "self": {"location_id": "sun-chamber", "inventory": []},
+    }
+    agency_controller.memory = {
+        "goal_progress": {
+            "completed": ["sun-medallion"],
+            "pending": ["moss-seal"],
+        },
+        "visited_locations": {"entry-hall": "Entry", "sun-chamber": "Sun room"},
+        "discoveries": ["sun-medallion", "astral-dial"],
+        "dependency_tracks": [{
+            "id": "goal:moss-seal",
+            "next_dependency": "Explore an untried route.",
+            "plan_source": "npc",
+        }],
+    }
+    agency_controller.events = SimpleNamespace(events=[])
+    emitted = []
+    agency_controller.emit = lambda kind, payload: emitted.append((kind, payload))
+
+    summary = agency_controller._maybe_emit_independent_progress_summary(
+        force=True)
+
+    assert summary["verdict"] == "objective_progress"
+    assert summary["newly_completed"] == ["sun-medallion"]
+    assert summary["visited_location_count"] == 2
+    assert emitted[-1][0] == "independent_progress_summary"
 
 
 def test_agency_plan_boundary_and_training_manifest(tmp_path):
@@ -2082,6 +2781,14 @@ async def test_agency_policy_dispatches_selected_shortlist_action_and_records_de
         assert '"arguments"' not in prompt
         assert controller.memory.get("objective_brief") is None
         assert "situation" in controller.memory
+        saves = controller.data / "saves"
+        automatic = [
+            read_json(path) for path in saves.glob("*.json")
+            if read_json(path)["name"].startswith("[auto rollback]")
+        ]
+        assert len(automatic) == 1
+        assert automatic[0]["resumable"] is True
+        assert automatic[0]["run"]["actions"] == 1
     finally:
         await controller.shutdown()
 
@@ -2140,6 +2847,22 @@ async def test_agency_policy_requires_llm_mode(agency_controller):
                 "decision_mode": "deterministic",
                 "decision_policy": "agency",
             })
+    finally:
+        await agency_controller.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_run_reports_actor_specific_decision_model(agency_controller):
+    configured = AppConfig.model_validate(read_json(ROOT / "data" / "config.json"))
+    agency_controller.config.external_agents = configured.external_agents
+    await agency_controller.start_worker()
+    try:
+        await agency_controller.command("start", {
+            "scenario_id": "escape-room",
+            "decision_mode": "llm",
+            "decision_policy": "strict_agency",
+        })
+        assert agency_controller.run["model"] == "qwen3-8b"
     finally:
         await agency_controller.shutdown()
 

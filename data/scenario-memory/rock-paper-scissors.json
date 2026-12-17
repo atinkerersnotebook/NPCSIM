@@ -84,6 +84,63 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "0c4141495dfa490b9c85c130c4c7501b",
+      "objective": "Play all five rounds of rock-paper-scissors against your opponent. Try to earn the most round wins. A draw earns no points and still counts as a round; the match can end tied. Commit one private move each round with play_rps, without announcing it. The world reveals both moves together and keeps the score. Completing the match is the verified episode goal, not both players winning.",
+      "recorded_at": "2026-12-17T12:49:00.762423+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "0c4141495dfa490b9c85c130c4c7501b:23"
+          ]
+        },
+        {
+          "reason": "The match has not completed any rounds; rounds_completed is 0 out of 5, and the final verification confirms no rounds have been played.",
+          "evidence_ids": [
+            "0c4141495dfa490b9c85c130c4c7501b:23"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "0aa3c87a02a24693867f5df8ae4e8bec",
+      "objective": "Play all five rounds of rock-paper-scissors against your opponent. Try to earn the most round wins. A draw earns no points and still counts as a round; the match can end tied. Commit one private move each round with play_rps, without announcing it. The world reveals both moves together and keeps the score. Completing the match is the verified episode goal, not both players winning.",
+      "recorded_at": "2026-12-17T13:00:14.600787+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "0aa3c87a02a24693867f5df8ae4e8bec:23"
+          ]
+        },
+        {
+          "reason": "The match has not completed any rounds; rounds_completed is 0 out of 5, and the final verification confirms no rounds have been played.",
+          "evidence_ids": [
+            "0aa3c87a02a24693867f5df8ae4e8bec:23"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "cb4ae5353d0d40a1971e72971de24f21",
+      "objective": "Play all five rounds of rock-paper-scissors against your opponent. Try to earn the most round wins. A draw earns no points and still counts as a round; the match can end tied. Commit one private move each round with play_rps, without announcing it. The world reveals both moves together and keeps the score. Completing the match is the verified episode goal, not both players winning.",
+      "recorded_at": "2026-12-17T13:11:19.308467+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "cb4ae5353d0d40a1971e72971de24f21:23"
+          ]
+        },
+        {
+          "reason": "The match has not completed any rounds; rounds_completed is 0 out of 5, and the final verification confirms no rounds have been played.",
+          "evidence_ids": [
+            "cb4ae5353d0d40a1971e72971de24f21:23"
+          ]
+        }
+      ]
     }
   ]
 }

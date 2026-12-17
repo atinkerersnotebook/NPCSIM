@@ -1320,6 +1320,29 @@ test("world timeline shows completed current and upcoming scenario milestones", 
   assert.match(markup, /timeline-milestone-progress-item upcoming[\s\S]*Build the cutter/);
 });
 
+test("world timeline checks off recovered and delivered objective sub-goals", () => {
+  const state = expanded();
+  state.world!.exit_location = "entry-hall";
+  state.world!.entities["moss-seal"] = {
+    name: "Moss seal", kind: "item", description: "A recovered relic.",
+    location: null,
+  } as any;
+  state.world!.actors.torvin.inventory.push("moss-seal");
+  state.memory = {
+    goal_progress: {
+      completed: [],
+      pending: ["returned_home", "moss-seal"],
+    },
+  } as any;
+  state.observation = timelineObservation(480);
+
+  const markup = worldGanttMarkup(state, [], monitoredAgents(state));
+
+  assert.match(markup, /timeline-milestone-progress-item complete[\s\S]*Recover Moss seal/);
+  assert.match(markup, /timeline-milestone-progress-item current[\s\S]*Deliver Moss seal/);
+  assert.match(markup, /timeline-milestone-progress-item upcoming[\s\S]*Return to the objective location/);
+});
+
 test("timeline condenses unchanged supervisor reviews but keeps latest popup detail", () => {
   const state = expanded();
   state.world!.village!.minute = 500;

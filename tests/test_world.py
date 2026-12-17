@@ -33,7 +33,29 @@ def test_hidden_key_and_schemas(world):
     for action in visible["actions"]:
         Draft202012Validator.check_schema(action["arguments_schema"])
     assert act(world, "look", target="box")["outcome"] == "APPLIED"
+    look = next(action for action in world.observe()["actions"]
+                if action["id"] == "look")
+    assert "box" not in look["targets"]
+    assert act(world, "look")["outcome"] == "NO_CHANGE"
     assert "key" not in [entity["id"] for entity in world.observe()["visible_entities"]]
+
+
+def test_search_target_disappears_until_state_changes(world):
+    search = next(action for action in world.observe()["actions"]
+                  if action["id"] == "search")
+    assert "box" in search["targets"]
+
+    assert act(world, "search", target="box")["outcome"] == "NO_CHANGE"
+    assert "box" in world.observe()["self"]["searched"]
+    search = next(action for action in world.observe()["actions"]
+                  if action["id"] == "search")
+    assert "box" not in search["targets"]
+
+    assert act(world, "open", target="box")["outcome"] == "APPLIED"
+    assert "box" not in world.observe()["self"]["searched"]
+    search = next(action for action in world.observe()["actions"]
+                  if action["id"] == "search")
+    assert "box" in search["targets"]
 
 
 def test_escape_rules_and_deduplication(world):
@@ -44,6 +66,9 @@ def test_escape_rules_and_deduplication(world):
     assert act(world, "unlock", target="door", item="key")["code"] == "NOT_CARRIED"
     assert act(world, "go", target="door")["outcome"] == "REJECTED"
     assert act(world, "open", target="box")["outcome"] == "APPLIED"
+    open_action = next(action for action in world.observe()["actions"]
+                       if action["id"] == "open")
+    assert "box" not in open_action["targets"]
     assert act(world, "open", target="box")["outcome"] == "NO_CHANGE"
     request = ("take-key", world.revision(), "take", {"target": "key"})
     result = world.act(*request)

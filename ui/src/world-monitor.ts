@@ -570,6 +570,13 @@ export function startWorldMonitor(app: HTMLDivElement): void {
         element("p", "", text("observation")));
       bubble.append(observation);
     }
+    if (text("object-state")) {
+      const state = element("div", "gantt-tooltip-result", "");
+      state.append(
+        element("small", "", "Visible objects and action history"),
+        element("p", "", text("object-state")));
+      bubble.append(state);
+    }
     if (text("context-description")) {
       const contextual = element("div", "gantt-tooltip-result", "");
       contextual.classList.add("gantt-context-description");
@@ -599,6 +606,18 @@ export function startWorldMonitor(app: HTMLDivElement): void {
       const reasoning = element("div", "gantt-tooltip-result", "");
       reasoning.append(element("small", "", "Why this action"), element("p", "", text("reasoning")));
       bubble.append(reasoning);
+    }
+    if (text("plan") && !text("dependency-plans")) {
+      const plan = element("div", "gantt-tooltip-result", "");
+      plan.append(element("small", "", "Objective plan / thought track"));
+      const list = document.createElement("ol");
+      for (const step of text("plan").split("\n").filter(Boolean)) {
+        const row = document.createElement("li");
+        row.textContent = step;
+        list.append(row);
+      }
+      plan.append(list);
+      bubble.append(plan);
     }
     if (text("dependency-plans")) {
       let plans: {

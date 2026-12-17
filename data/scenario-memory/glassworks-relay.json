@@ -280,6 +280,372 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "6574b567dde348c98d45f818512a49b7",
+      "objective": "Assemble, calibrate, seal and commission a phase relay in the acceptance cradle. A loose assembly or an untested relay does not count.",
+      "recorded_at": "2026-12-17T15:00:05.664722+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "6574b567dde348c98d45f818512a49b7:955"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "6574b567dde348c98d45f818512a49b7:955"
+          ]
+        },
+        {
+          "reason": "The objective requires assembling, calibrating, sealing, and commissioning a phase relay in the acceptance cradle, with a loose assembly or untested relay not counting. The final verification shows the prepared_item and served_on_target checks are both false, indicating the relay was never assembled, calibrated, sealed, or commissioned. All required steps\u2014forming the rotor, using a reference-matched spring, calibrating an open movement, and sealing the housing\u2014were not completed. The final state shows the acceptance cradle is open and unoccupied, and no evidence exists of a sealed relay being placed there or tested.",
+          "evidence_ids": [
+            "6574b567dde348c98d45f818512a49b7:955"
+          ]
+        },
+        {
+          "reason": "The reference card and work order specify that a sealed housing cannot be calibrated and that the calibrated movement must be returned to assembly for sealing. However, no action is recorded that involves forming the rotor, staking the spring, sealing the housing, or placing the sealed relay into the acceptance cradle for commissioning. The final verification confirms the relay is not prepared or served on target, violating the core conditions of the objective.",
+          "evidence_ids": [
+            "6574b567dde348c98d45f818512a49b7:955"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "406d5c9a8d9944e78e1b4317a94c491d",
+      "objective": "Assemble, calibrate, seal and commission a phase relay in the acceptance cradle. A loose assembly or an untested relay does not count.",
+      "recorded_at": "2026-12-17T16:20:01.792967+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "406d5c9a8d9944e78e1b4317a94c491d:1774"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "406d5c9a8d9944e78e1b4317a94c491d:1774"
+          ]
+        },
+        {
+          "reason": "The objective requires assembling, calibrating, sealing, and commissioning a phase relay in the acceptance cradle, with all steps verified as completed. However, the final verification confirms that neither the prepared item nor the served on target condition is met, indicating the relay was not assembled or commissioned as required. The final observation shows the work order and tooling card were read, components were gathered, and actions like hitting the glass disc or forming press were attempted, but no evidence exists of forming the rotor, calibrating the movement, or sealing the housing. The acceptance cradle is open, and no action to commission the relay is recorded or verified.",
+          "evidence_ids": [
+            "406d5c9a8d9944e78e1b4317a94c491d:1774"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "58f9e422ef2a47a19b2acf20b885901d",
+      "objective": "Assemble, calibrate, seal and commission a phase relay in the acceptance cradle. A loose assembly or an untested relay does not count.",
+      "recorded_at": "2026-12-17T18:25:54.467239+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "58f9e422ef2a47a19b2acf20b885901d:1967"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "58f9e422ef2a47a19b2acf20b885901d:1967"
+          ]
+        },
+        {
+          "reason": "The objective requires assembling, calibrating, sealing, and commissioning a phase relay in the acceptance cradle, with a loose assembly or untested relay not counting. The final verification shows the prepared_item and served_on_target checks are both false, indicating the relay was not assembled, calibrated, or commissioned. Although the work order, tooling card, and calibration actions were read and attempted, no evidence exists of forming the rotor, fitting the spring, calibrating the movement, or sealing the housing. The final state shows the copper housing is unsealed, the rotor blank remains unformed, and no action to complete the relay assembly or commissioning occurred. The actions taken (e.g., hitting coupons, plugging machines) do not constitute a completed assembly or calibration process as required by the objective.",
+          "evidence_ids": [
+            "58f9e422ef2a47a19b2acf20b885901d:1967"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "4520e609e26842549d4ec04a3a0e2a79",
+      "objective": "Assemble, calibrate, seal and commission a phase relay in the acceptance cradle. A loose assembly or an untested relay does not count.",
+      "recorded_at": "2026-12-17T18:40:00.643230+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "4520e609e26842549d4ec04a3a0e2a79:1731"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "4520e609e26842549d4ec04a3a0e2a79:1731"
+          ]
+        },
+        {
+          "reason": "The phase relay was not assembled, calibrated, sealed, or commissioned as required. The final verification shows the prepared_item and served_on_target checks are false, indicating the relay was not completed. The work order specifies that the relay must have a formed rotor, a reference-matched spring, a calibrated open movement, and a sealed housing, all of which are missing in the final state. The bonding lamp is powered, but no evidence exists of rotor forming, spring staking, calibration, or sealing the housing. The forming mandrel is present but used as tooling, not as part of the relay. The acceptance cradle is open but no relay is in it. The objective requires a complete, tested, and sealed relay in the acceptance cradle, which has not been fulfilled.",
+          "evidence_ids": [
+            "4520e609e26842549d4ec04a3a0e2a79:1731"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "898844d2911248d789eb227354349f22",
+      "objective": "Assemble, calibrate, seal and commission a phase relay in the acceptance cradle. A loose assembly or an untested relay does not count.",
+      "recorded_at": "2026-12-17T18:52:07.534096+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "898844d2911248d789eb227354349f22:1658"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "898844d2911248d789eb227354349f22:1658"
+          ]
+        },
+        {
+          "reason": "The objective requires assembling, calibrating, sealing, and commissioning a phase relay in the acceptance cradle, with a loose assembly or untested relay not counting. The final verification shows the prepared_item and served_on_target checks are both false, indicating the phase relay was never assembled, calibrated, sealed, or commissioned. All actions described involve attempts to power, zero, and prepare components, but no evidence exists of actual assembly, calibration of the relay movement, sealing under the bonding lamp, or commissioning the relay in the acceptance cradle. The zero coupon was used in failed impact attempts, and the calibrator was repeatedly powered and zeroed but no movement was calibrated or the housing sealed. The acceptance cradle remains unoccupied and uncommissioned.",
+          "evidence_ids": [
+            "898844d2911248d789eb227354349f22:1658"
+          ]
+        },
+        {
+          "reason": "The final verification explicitly states that the prepared_item and served_on_target conditions are false, which directly contradicts the objective's requirement that a phase relay be assembled, calibrated, sealed, and commissioned. The absence of any action that results in a sealed relay being placed in the acceptance cradle confirms that the objective was not fulfilled.",
+          "evidence_ids": [
+            "898844d2911248d789eb227354349f22:1658"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "378dd3fe43bd4e1fb495a572d9213778",
+      "objective": "Assemble, calibrate, seal and commission a phase relay in the acceptance cradle. A loose assembly or an untested relay does not count.",
+      "recorded_at": "2026-12-17T19:04:43.331583+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "378dd3fe43bd4e1fb495a572d9213778:1345"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "378dd3fe43bd4e1fb495a572d9213778:1345"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that the prepared_item and served_on_target conditions are both false, meaning the phase relay was not assembled, calibrated, sealed, or commissioned as required. The objective mandates a complete sequence: assemble, calibrate, seal, and commission the relay in the acceptance cradle, with a loose assembly or untested relay failing to count. The final state shows the copper housing is in inventory but no evidence of a calibrated movement, sealing, or commissioning in the acceptance cradle.",
+          "evidence_ids": [
+            "378dd3fe43bd4e1fb495a572d9213778:1345"
+          ]
+        },
+        {
+          "reason": "The reference card and work order instructions are followed in principle, but the actions taken do not culminate in the commissioning of a sealed relay in the acceptance cradle. The movement is not calibrated, the housing is not sealed, and the acceptance cradle is not used to commission the relay. The final observation shows no evidence of sealing under the bonding lamp or commissioning in the cradle.",
+          "evidence_ids": [
+            "378dd3fe43bd4e1fb495a572d9213778:1345"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "bd2900a01dca458e80e10a660ba01d31",
+      "objective": "Explore the unfamiliar workshop and discover your assignment.",
+      "recorded_at": "2026-12-17T19:04:57.972494+00:00",
+      "findings": [
+        {
+          "reason": "The assigned task was not discovered by reading its note.",
+          "evidence_ids": [
+            "bd2900a01dca458e80e10a660ba01d31:21"
+          ]
+        },
+        {
+          "reason": "The objective requires discovering the assignment by exploring the workshop and reading the work order, but the final verification confirms that the assigned task has not been discovered, as objective_discovered is false.",
+          "evidence_ids": [
+            "bd2900a01dca458e80e10a660ba01d31:21"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "d762a31f5fc5438c82e3b2226d5487f7",
+      "objective": "Assemble, calibrate, seal and commission a phase relay in the acceptance cradle. A loose assembly or an untested relay does not count.",
+      "recorded_at": "2026-12-17T19:20:55.908104+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "d762a31f5fc5438c82e3b2226d5487f7:1202"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "d762a31f5fc5438c82e3b2226d5487f7:1202"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that the prepared_item check is false, indicating the phase relay has not been assembled, calibrated, sealed, or commissioned as required. The objective requires a formed rotor, a reference-matched spring, a calibrated open movement, and a sealed housing\u2014all of which are not evidenced in the final state. The acceptance cradle is open and contains no sealed relay, and no action is recorded that completes the commissioning step. The test coupon is in inventory but not used in the required sequence. The work order and reference card instructions are read, but no irreversible actions (such as sealing or commissioning) are performed.",
+          "evidence_ids": [
+            "d762a31f5fc5438c82e3b2226d5487f7:1202"
+          ]
+        },
+        {
+          "reason": "The final verification shows that the objective_discovered is true, but the required conditions for success\u2014such as a prepared item, a served relay on target, and a completed commissioning\u2014are not met. The relay is not assembled, calibrated, sealed, or tested. The housing is empty and the open movement is not calibrated before sealing. The bonding lamp is noted but not used. The acceptance cradle is not used to commission the relay. No evidence exists of a sealed relay being placed in the cradle or tested.",
+          "evidence_ids": [
+            "d762a31f5fc5438c82e3b2226d5487f7:1202"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "75a1ef7ac56045f8bc0d73be01ab07b8",
+      "objective": "Assemble, calibrate, seal and commission a phase relay in the acceptance cradle. A loose assembly or an untested relay does not count.",
+      "recorded_at": "2026-12-17T19:23:22.323120+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "75a1ef7ac56045f8bc0d73be01ab07b8:194"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "75a1ef7ac56045f8bc0d73be01ab07b8:194"
+          ]
+        },
+        {
+          "reason": "The objective requires assembling, calibrating, sealing, and commissioning a phase relay in the acceptance cradle, with all steps verified as irreversible and mandatory. The final verification shows no evidence of a prepared item or serving it on target, and the relay was never tested or commissioned. The calibrator was zeroed and a movement was calibrated, but the calibrated open movement was not brought back to assembly to seal it, and no sealing or commissioning occurred in the acceptance cradle. The final state confirms the relay remains unsealed and untested, failing the requirement that a loose assembly or untested relay does not count.",
+          "evidence_ids": [
+            "75a1ef7ac56045f8bc0d73be01ab07b8:194"
+          ]
+        },
+        {
+          "reason": "The final verification explicitly states that 'prepared_item' and 'served_on_target' are both false, indicating that the required assembly and commissioning steps were not completed. The narrative ends before the sealed relay is returned to the acceptance cradle for commissioning, and no action is recorded to seal the housing or test the relay.",
+          "evidence_ids": [
+            "75a1ef7ac56045f8bc0d73be01ab07b8:194"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "8383997bdcb14a85ac86dd353fcb4386",
+      "objective": "Assemble, calibrate, seal and commission a phase relay in the acceptance cradle. A loose assembly or an untested relay does not count.",
+      "recorded_at": "2026-12-17T20:49:54.164182+00:00",
+      "findings": [
+        {
+          "reason": "The recovered glass gauge was discarded. Reference calibration is now impossible.",
+          "evidence_ids": [
+            "8383997bdcb14a85ac86dd353fcb4386:4291"
+          ]
+        },
+        {
+          "reason": "The objective requires assembling, calibrating, sealing, and commissioning a phase relay, with reference calibration being a mandatory prerequisite. The attempt ended with the discarded glass gauge, which is essential for calibration, and the final verification confirms that reference calibration is now impossible due to the loss of the gauge. This directly violates the objective's requirement for calibration before sealing or commissioning.",
+          "evidence_ids": [
+            "8383997bdcb14a85ac86dd353fcb4386:4288",
+            "8383997bdcb14a85ac86dd353fcb4386:4291"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "40d1be484fd248e5bd24d7b233470aab",
+      "objective": "Assemble, calibrate, seal and commission a phase relay in the acceptance cradle. A loose assembly or an untested relay does not count.",
+      "recorded_at": "2026-12-17T21:26:33.429099+00:00",
+      "findings": [
+        {
+          "reason": "The press crushed the only rotor blank without supporting tooling. No replacement stock exists.",
+          "evidence_ids": [
+            "40d1be484fd248e5bd24d7b233470aab:1999"
+          ]
+        },
+        {
+          "reason": "The press crushed the only rotor blank without supporting tooling, as required by the tooling card instructions, and no replacement stock exists. The objective mandates a formed rotor, which was not achieved due to the uncalibrated and unsupported forming process. This failure directly violates the requirement for a formed rotor in the phase relay assembly.",
+          "evidence_ids": [
+            "40d1be484fd248e5bd24d7b233470aab:1989",
+            "40d1be484fd248e5bd24d7b233470aab:1996"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "708b74a68f9e43649c2f575ceebfa7ab",
+      "objective": "Assemble, calibrate, seal and commission a phase relay in the acceptance cradle. A loose assembly or an untested relay does not count.",
+      "recorded_at": "2026-12-17T21:28:47.352718+00:00",
+      "findings": [
+        {
+          "reason": "The press crushed the only rotor blank without supporting tooling. No replacement stock exists.",
+          "evidence_ids": [
+            "708b74a68f9e43649c2f575ceebfa7ab:2001"
+          ]
+        },
+        {
+          "reason": "The press crushed the only rotor blank without supporting tooling, and no replacement stock exists, violating the requirement for a formed rotor in the phase relay assembly.",
+          "evidence_ids": [
+            "708b74a68f9e43649c2f575ceebfa7ab:1991",
+            "708b74a68f9e43649c2f575ceebfa7ab:1998"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "f633e78521a8400283d17cd1b814ccc2",
+      "objective": "Assemble, calibrate, seal and commission a phase relay in the acceptance cradle. A loose assembly or an untested relay does not count.",
+      "recorded_at": "2026-12-17T21:33:23.481074+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "f633e78521a8400283d17cd1b814ccc2:2004"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "f633e78521a8400283d17cd1b814ccc2:2004"
+          ]
+        },
+        {
+          "reason": "The objective requires assembling, calibrating, sealing, and commissioning a phase relay in the acceptance cradle, with all specified conditions met; however, the final verification confirms that 'prepared_item' and 'served_on_target' are both false, indicating the relay was not assembled, calibrated, sealed, or commissioned as required. The work order and tooling card provide instructions, but no evidence exists of forming the rotor, calibrating the open movement, or sealing the housing. The final state shows the actor has gathered components and read instructions, but no action was taken to perform the required assembly or calibration steps, and the acceptance cradle remains unoccupied and uncommissioned.",
+          "evidence_ids": [
+            "f633e78521a8400283d17cd1b814ccc2:2004"
+          ]
+        },
+        {
+          "reason": "The actor attempted to perform actions such as plugging in machines, reading work orders, and gathering components, but no actual assembly, calibration, or sealing of the relay occurred. The forming press was switched on, but there is no record of using it to form the rotor. The bonding lamp was not powered, and the glass disc was not bonded to the arbor as instructed in the tooling card. The spring was not fitted, and no calibration step was executed. The acceptance cradle was not used to commission the relay.",
+          "evidence_ids": [
+            "f633e78521a8400283d17cd1b814ccc2:1754",
+            "f633e78521a8400283d17cd1b814ccc2:1894"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "3cb304a0bba2451ebb29e58275f77b28",
+      "objective": "Assemble, calibrate, seal and commission a phase relay in the acceptance cradle. A loose assembly or an untested relay does not count.",
+      "recorded_at": "2026-12-17T21:39:44.622492+00:00",
+      "findings": [
+        {
+          "reason": "The required finished item was not produced intact.",
+          "evidence_ids": [
+            "3cb304a0bba2451ebb29e58275f77b28:1984"
+          ]
+        },
+        {
+          "reason": "The required finished item is not on the designated intact serving surface.",
+          "evidence_ids": [
+            "3cb304a0bba2451ebb29e58275f77b28:1984"
+          ]
+        },
+        {
+          "reason": "The objective requires assembling, calibrating, sealing, and commissioning a phase relay in the acceptance cradle, with all components meeting specific technical requirements (formed rotor, reference-matched spring, calibrated open movement, sealed housing). The final verification shows that the prepared_item check is false, indicating the relay was not fully assembled or calibrated. Additionally, no evidence confirms that the relay was tested, calibrated, or sealed, nor that it was commissioned in the acceptance cradle. The work order and tooling card instructions were read, but actions such as forming the rotor, calibrating the movement, or sealing the housing are absent from the narrative or final state. The final verification explicitly states prepared_item is false, which directly violates the objective.",
+          "evidence_ids": [
+            "3cb304a0bba2451ebb29e58275f77b28:1984"
+          ]
+        }
+      ]
     }
   ]
 }

@@ -25,7 +25,7 @@ const timeSchema = z.object({
   bbq: z.object({ elapsed_seconds: z.number().nonnegative() }).nullish()
 });
 const observedSchema = timeSchema.extend({
-  self: observationSchema.shape.self.pick({ actor_id: true, location_id: true })
+  self: observationSchema.shape.self.pick({ actor_id: true, location_id: true, searched: true })
 });
 const resultObservedSchema = observedSchema.extend({
   self: observedSchema.shape.self.extend({
@@ -49,6 +49,12 @@ const dependencyTrackSchema = z.object({
   next_dependency: z.string().optional(),
   persist_until: z.string().optional(),
   plan_source: z.string().optional(),
+}).passthrough();
+const authoredDependencyPlanSchema = z.object({
+  track_id: z.string(),
+  objective: z.string().optional(),
+  steps: z.array(z.string()).optional(),
+  next_dependency: z.string().optional(),
 }).passthrough();
 const decisionSchema = z.object({
   action_id: z.string(), justification: z.string(), arguments: z.record(z.string(), z.unknown()).optional(),
@@ -186,6 +192,7 @@ export interface GanttSpan {
   contextualPromptFormat?: string;
   contextualDebugFlags?: string[];
   observation?: string;
+  objectState?: string;
   fromLocation?: string;
   toLocation?: string;
   dmVerdict?: string;
@@ -287,7 +294,33 @@ function actionLabel(action: string, args: Record<string, unknown>, state: State
 }
 
 function milestoneProgressMarkup(state: State, events: readonly RunEvent[]): string {
-  const milestones = state.observation?.scenario_milestones ?? [];
+  const scenarioMilestones = state.observation?.scenario_milestones ?? [];
+  const progress = state.memory.goal_progress as {
+    completed?: string[];
+    pending?: string[];
+  } | undefined;
+  const goalItems = [...new Set([...(progress?.completed ?? []), ...(progress?.pending ?? [])])]
+    .filter(id => id !== "returned_home" && Boolean(state.world?.entities[id]));
+  const actor = state.world?.actors[state.run?.actor_id ?? ""];
+  const inventory = new Set(actor?.inventory ?? []);
+  const exitLocation = state.world?.exit_location;
+  const completedGoals = new Set(progress?.completed ?? []);
+  const milestones: Array<{ id: string; label: string; completed?: boolean }> = [
+    ...scenarioMilestones,
+    ...goalItems.flatMap(id => {
+      const name = state.world?.entities[id]?.name ?? id.replaceAll("-", " ");
+      const recovered = inventory.has(id) || state.world?.entities[id]?.location === exitLocation;
+      const delivered = completedGoals.has(id);
+      return [
+        { id: `recover:${id}`, label: `Recover ${name}`, completed: recovered },
+        { id: `deliver:${id}`, label: `Deliver ${name}`, completed: delivered },
+      ];
+    }),
+    ...(goalItems.length || completedGoals.has("returned_home") ? [
+      { id: "returned_home", label: "Return to the objective location",
+        completed: completedGoals.has("returned_home") },
+    ] : []),
+  ];
   if (!milestones.length) return "";
   const requests = new Map<string, string>();
   for (const event of events) {
@@ -305,6 +338,9 @@ function milestoneProgressMarkup(state: State, events: readonly RunEvent[]): str
       if (action) completed.add(action);
     }
   }
+  milestones.forEach(item => {
+    if (item.completed) completed.add(item.id);
+  });
   const current = milestones.find(item => !completed.has(item.id))?.id;
   return `<div class="timeline-milestone-progress" aria-label="Scenario milestone progress">
     ${milestones.map((item, index) => `<div class="timeline-milestone-progress-item ${completed.has(item.id)
@@ -332,11 +368,14 @@ function persistedWalkingPlan(value: unknown): {
 export function recordedActionRequest(title: string, details: string): string {
   const message = details.match(/^Message:\s*([\s\S]+)$/m)?.[1]?.trim();
   const target = details.match(/^Target:\s*(.+)$/m)?.[1]?.trim();
+  const item = details.match(/^Item:\s*(.+)$/m)?.[1]?.trim();
   const recipient = details.match(/^Recipient:\s*(.+)$/m)?.[1]?.trim();
   const intention = /^Talk$/i.test(title) && message
     ? `say “${message}”`
     : /^Give:/i.test(title) || /^Give$/i.test(title)
       ? `give ${target ?? "the item"}${recipient ? ` to ${recipient}` : ""}`
+      : /^(Unlock|Hit|Use|Install|Place|Feed|Slice)$/i.test(title) && item
+        ? `${title.replace(/:/g, "").trim().replace(/^./, character => character.toLowerCase())} ${target ?? "the target"} with ${item}`
       : `${title.replace(/:/g, "").trim().replace(/^./, character => character.toLowerCase())}${target ? ` ${target}` : ""}`;
   return `I want to ${intention}.`;
 }
@@ -527,6 +566,10 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
   const requests = new Map<string, { event: RunEvent; request: z.infer<typeof requestSchema>;
     decision?: z.infer<typeof decisionSchema>; observation?: string }>();
   const decisions = new Map<string, z.infer<typeof decisionSchema>>();
+  const authoredPlans = new Map<
+    string,
+    Map<string, z.infer<typeof authoredDependencyPlanSchema>>
+  >();
   const observations = new Map<string, string>();
   const observedEntityIds = new Map<string, Set<string>>();
   const currentObjectives = new Map<string, string>();
@@ -576,6 +619,7 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
     adjudicationContexts.set(context.ruling_event_id, context);
   }
   const completedRequests = new Set<string>();
+  const interactionHistory = new Map<string, Map<string, Set<string>>>();
   const worldStateContexts = new Map(source.filter(event => event.kind === "world_state_context").map(event => {
     const context = worldStateContextSchema.parse(event.payload);
     return [context.source_observation_event_id, context] as const;
@@ -614,8 +658,34 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
         ...(diagnostics.debugFlags.length ? { debugFlags: diagnostics.debugFlags } : {})
       });
     }
-    if (event.kind === "decision") {
-      decisions.set(event.actor_id, decisionSchema.parse(event.payload));
+    if (event.kind === "agency_dependency_plans_updated") {
+      const payload = event.payload as {
+        plans?: z.infer<typeof dependencyTrackSchema>[];
+      };
+      const plans = Array.isArray(payload.plans)
+        ?         payload.plans.flatMap(plan =>
+          authoredDependencyPlanSchema.safeParse(plan).success
+            ? [authoredDependencyPlanSchema.parse(plan)] : [])
+        : [];
+      authoredPlans.set(
+        event.actor_id,
+        new Map(plans.map(plan => [plan.track_id, plan] as const)));
+    } else if (event.kind === "decision") {
+      const decision = decisionSchema.parse(event.payload);
+      const actorPlans = authoredPlans.get(event.actor_id);
+      if (actorPlans && decision.dependency_tracks?.length) {
+        decision.dependency_tracks = decision.dependency_tracks.map(track => {
+          const authored = actorPlans.get(track.id);
+          return authored ? {
+            ...track,
+            plan: authored.steps ?? track.plan,
+            next_dependency:
+              authored.next_dependency ?? track.next_dependency,
+            plan_source: "npc",
+          } : track;
+        });
+      }
+      decisions.set(event.actor_id, decision);
     } else if (event.kind === "action_request") {
       const request = requestSchema.parse(event.payload);
       const decision = decisions.get(event.actor_id);
@@ -794,6 +864,8 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
       const newlyVisible = afterEntities.filter(entity => !beforeIds.has(entity.id));
       const entityName = (entity: { id: string; name?: string }) =>
         state.world?.entities[entity.id]?.name ?? entity.name ?? entity.id.replaceAll("-", " ");
+      const entityIdName = (entityId: string) =>
+        state.world?.entities[entityId]?.name ?? entityId.replaceAll("-", " ");
       const visibleAfter = afterEntities.map(entityName);
       const observedAfter = [
         result.observation.location?.description ?? "",
@@ -811,6 +883,35 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
           : "",
       ].filter(Boolean).join("\n\n");
       observedEntityIds.set(event.actor_id, afterIds);
+      const actorHistory = interactionHistory.get(event.actor_id)
+        ?? new Map<string, Set<string>>();
+      interactionHistory.set(event.actor_id, actorHistory);
+      const actedTarget = typeof args.target === "string" ? args.target : null;
+      const completedSearch = action === "search"
+        && ["APPLIED", "NO_CHANGE"].includes(result.outcome);
+      if ((result.outcome === "APPLIED" || completedSearch) && actedTarget) {
+        const completed = actorHistory.get(actedTarget) ?? new Set<string>();
+        completed.add(action);
+        actorHistory.set(actedTarget, completed);
+      }
+      const searchedAfter = new Set(result.observation.self.searched ?? []);
+      const objectState = afterEntities.map(entity => {
+        const completed = actorHistory.get(entity.id) ?? new Set<string>();
+        const badges = [
+          completed.has("look") ? "looked at" : "",
+          completed.has("read") ? "read" : "",
+          completed.has("search") || searchedAfter.has(entity.id) ? "searched" : "",
+          completed.has("open") ? "opened" : "",
+          completed.has("unlock") ? "unlocked" : "",
+          completed.has("take") ? "taken" : "",
+          entity.open === true ? "open" : entity.open === false ? "closed" : "",
+          entity.locked === true ? "locked" : entity.locked === false ? "unlocked" : "",
+          entity.power ? `${entity.power === "on" ? "powered on" : "powered off"}` : "",
+          typeof entity.plugged_into === "string"
+            ? `plugged into ${entityIdName(entity.plugged_into)}` : "",
+        ].filter(Boolean);
+        return `${entityName(entity)} — ${badges.length ? badges.join(", ") : "observed only"}`;
+      }).join("\n");
       const recordedDetail = action === "look" && /\b(?:when|until|after|once)\b/i.test(result.explanation)
         ? `Inspection only; this is a future condition, not a completed outcome: ${result.explanation}`
         : [
@@ -891,6 +992,7 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
         } : {}),
         arguments: actionArguments(action, args, state, cast),
         observation: observedAfter,
+        objectState,
         ...(action === "go" && result.observation.self.location_id !== prior?.location ? {
           fromLocation: prior?.location ?? "",
           toLocation: result.observation.self.location_id
@@ -905,7 +1007,14 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
         ...(contextDiagnostics?.debugFlags.length ? { contextualDebugFlags: contextDiagnostics.debugFlags } : {}),
         ...(linked.decision?.expected_outcome?.trim() ? { expectedOutcome: linked.decision.expected_outcome.trim() } : {}),
         ...(linked.decision?.subgoal?.trim() ? { subgoal: linked.decision.subgoal.trim() } : {}),
-        ...(linked.decision?.plan?.length ? { plan: linked.decision.plan } : {}),
+        ...((linked.decision?.plan?.length || linked.decision?.dependency_tracks?.length)
+          ? {
+            plan: [
+              ...(linked.decision?.plan ?? []),
+              ...(linked.decision?.dependency_tracks?.flatMap(track =>
+                track.plan ?? []) ?? []),
+            ],
+          } : {}),
         ...(linked.decision?.dependency_tracks?.length
           ? { dependencyPlans: linked.decision.dependency_tracks } : {})
       });
@@ -978,7 +1087,14 @@ export function buildWorldTimeline(state: State, events: readonly RunEvent[], ag
       arguments: actionArguments(action, linked.request.arguments, state, cast),
       ...(linked.decision?.justification.trim() ? { reasoning: linked.decision.justification.trim() } : {}),
       ...(linked.decision?.subgoal?.trim() ? { subgoal: linked.decision.subgoal.trim() } : {}),
-      ...(linked.decision?.plan?.length ? { plan: linked.decision.plan } : {}),
+      ...((linked.decision?.plan?.length || linked.decision?.dependency_tracks?.length)
+        ? {
+          plan: [
+            ...(linked.decision?.plan ?? []),
+            ...(linked.decision?.dependency_tracks?.flatMap(track =>
+              track.plan ?? []) ?? []),
+          ],
+        } : {}),
       ...(linked.decision?.dependency_tracks?.length
         ? { dependencyPlans: linked.decision.dependency_tracks } : {})
     });
@@ -1335,6 +1451,7 @@ export function worldGanttMarkup(state: State, events: readonly RunEvent[], agen
             data-gantt-detail="${escape(item.detail)}" data-gantt-arguments="${escape(item.arguments ?? "")}" data-gantt-expected="${escape(item.expectedOutcome ?? "")}"
             data-gantt-subgoal="${escape(item.subgoal ?? "")}" data-gantt-plan="${escape(item.plan?.join("\n") ?? "")}" data-gantt-reasoning="${escape(item.reasoning ?? "")}"
             data-gantt-dependency-plans="${escape(JSON.stringify(item.dependencyPlans ?? []))}"
+            data-gantt-object-state="${escape(item.objectState ?? "")}"
             data-gantt-agent-name="${escape(row.name)}" class="timeline-grid-cell-card ${item.kind}${item.kind === "rejected" ? " rejected" : ""}${item.status === "LOCATION" ? " location-chip" : ""}${worldView ? " world-state-card" : ""}"
             ${item.status === "LOCATION" && item.location ? `style="--location-color:${locationColour(item.location)}"` : ""}>${displayed}</article>`;
         }).join("")}</td>`).join("")}</tr>`).join("")}
@@ -1377,6 +1494,7 @@ export function worldGanttMarkup(state: State, events: readonly RunEvent[], agen
               data-gantt-detail="${escape(item.detail)}" data-gantt-arguments="${escape(item.arguments ?? "")}" data-gantt-expected="${escape(item.expectedOutcome ?? "")}"
               data-gantt-subgoal="${escape(item.subgoal ?? "")}" data-gantt-plan="${escape(item.plan?.join("\n") ?? "")}" data-gantt-reasoning="${escape(item.reasoning ?? "")}"
               data-gantt-dependency-plans="${escape(JSON.stringify(item.dependencyPlans ?? []))}"
+              data-gantt-object-state="${escape(item.objectState ?? "")}"
               data-gantt-agent-name="${escape(row.name)}" class="timeline-vertical-entry ${item.kind}${item.kind === "rejected" ? " rejected" : ""}">
             <div class="timeline-vertical-time">${escape(range)}</div><div class="timeline-vertical-marker">${escape(activityIcon(item))}</div>
             <div class="timeline-vertical-body"><strong>${escape(row.name)}</strong><span>${escape(item.label)}</span><p>${escape(item.detail)}</p></div>
@@ -1507,7 +1625,7 @@ export function worldGanttMarkup(state: State, events: readonly RunEvent[], agen
       const npcRequestLines = !row.id.startsWith("__dungeon_master")
         ? wrap(summary, Math.max(18, detailCharacters), 2) : [];
       const movementSplit = "";
-      return `<g tabindex="0" role="img" data-gantt-focus="${escape(`${row.id}:${item.kind}:${item.start}:${item.label}`)}" aria-label="${escape(detail)}"             aria-describedby="gantt-tooltip"             data-gantt-kind="${row.id === "__dungeon_master_review__" ? "dm-review" : row.id === "__dungeon_master__" ? "dm-state" : "npc"}" data-gantt-title="${escape(item.label)}" data-gantt-icon="${icon}" data-gantt-status="${escape(status)}" data-gantt-duration="${escape(duration)}" data-gantt-range="${escape(range)}" data-gantt-place="${escape(location)}" data-gantt-model="${escape(item.model ?? "engine")}" data-gantt-prompt="${escape(item.promptFormat ?? "deterministic")}" data-gantt-flags="${escape(item.debugFlags?.join(",") ?? "none")}" data-gantt-context-description="${escape(item.contextualDescription ?? "")}" data-gantt-context-model="${escape(item.contextualModel ?? "")}"       data-gantt-context-prompt="${escape(item.contextualPromptFormat ?? "")}" data-gantt-context-flags="${escape(item.contextualDebugFlags?.join(",") ?? "")}" data-gantt-findings="${escape(JSON.stringify(item.dmFindings ?? []))}" data-gantt-detail="${escape(item.detail)}" data-gantt-original-detail="${escape(item.originalDetail ?? "")}" data-gantt-observation="${escape(item.observation ?? "")}" data-gantt-dm-verdict="${escape(item.dmVerdict ?? "")}" data-gantt-dm-comment="${escape(item.dmComment ?? "")}" data-gantt-arguments="${escape(item.arguments ?? "")}" data-gantt-expected="${escape(item.expectedOutcome ?? "")}" data-gantt-subgoal="${escape(item.subgoal ?? "")}" data-gantt-plan="${escape(item.plan?.join("\n") ?? "")}" data-gantt-dependency-plans="${escape(JSON.stringify(item.dependencyPlans ?? []))}" data-gantt-reasoning="${escape(item.reasoning ?? "")}" data-gantt-agent-name="${escape(row.name)}" class="gantt-bar ${item.kind}${item.activity === "planning" ? " activity-planning" : ""}${matches(item) ? "" : " is-filtered-out"}">
+      return `<g tabindex="0" role="img" data-gantt-focus="${escape(`${row.id}:${item.kind}:${item.start}:${item.label}`)}" aria-label="${escape(detail)}"             aria-describedby="gantt-tooltip"             data-gantt-kind="${row.id === "__dungeon_master_review__" ? "dm-review" : row.id === "__dungeon_master__" ? "dm-state" : "npc"}" data-gantt-title="${escape(item.label)}" data-gantt-icon="${icon}" data-gantt-status="${escape(status)}" data-gantt-duration="${escape(duration)}" data-gantt-range="${escape(range)}" data-gantt-place="${escape(location)}" data-gantt-model="${escape(item.model ?? "engine")}" data-gantt-prompt="${escape(item.promptFormat ?? "deterministic")}" data-gantt-flags="${escape(item.debugFlags?.join(",") ?? "none")}" data-gantt-context-description="${escape(item.contextualDescription ?? "")}" data-gantt-context-model="${escape(item.contextualModel ?? "")}"       data-gantt-context-prompt="${escape(item.contextualPromptFormat ?? "")}" data-gantt-context-flags="${escape(item.contextualDebugFlags?.join(",") ?? "")}" data-gantt-findings="${escape(JSON.stringify(item.dmFindings ?? []))}" data-gantt-detail="${escape(item.detail)}" data-gantt-original-detail="${escape(item.originalDetail ?? "")}" data-gantt-observation="${escape(item.observation ?? "")}" data-gantt-object-state="${escape(item.objectState ?? "")}" data-gantt-dm-verdict="${escape(item.dmVerdict ?? "")}" data-gantt-dm-comment="${escape(item.dmComment ?? "")}" data-gantt-arguments="${escape(item.arguments ?? "")}" data-gantt-expected="${escape(item.expectedOutcome ?? "")}" data-gantt-subgoal="${escape(item.subgoal ?? "")}" data-gantt-plan="${escape(item.plan?.join("\n") ?? "")}" data-gantt-dependency-plans="${escape(JSON.stringify(item.dependencyPlans ?? []))}" data-gantt-reasoning="${escape(item.reasoning ?? "")}" data-gantt-agent-name="${escape(row.name)}" class="gantt-bar ${item.kind}${item.activity === "planning" ? " activity-planning" : ""}${matches(item) ? "" : " is-filtered-out"}">
         <clipPath id="${id}"><rect x="${left + inset + 6}" y="${y + 19}" width="${Math.max(0, tileWidth - 12)}" height="${primaryHeight}"/></clipPath>
         <rect x="${left + inset}" y="${y + 19}" width="${tileWidth}" height="${primaryHeight}" rx="7"/>
         ${movementSplit}
@@ -1538,7 +1656,7 @@ export function worldGanttMarkup(state: State, events: readonly RunEvent[], agen
       const subgoal = items.map(item => item.subgoal).filter(Boolean).join("; ");
       const plan = items.flatMap(item => item.plan ?? []).join("\n");
       const observation = items.map(item => item.observation).filter(Boolean).join("\n");
-      return `<g tabindex="0" role="img" data-gantt-focus="${escape(`${row.id}:marker:${at}`)}" aria-label="${escape(detail + (reasoning ? ` Reason: ${reasoning}` : ""))}" aria-describedby="gantt-tooltip" data-gantt-title="${escape(items.length === 1 ? items[0].label : `${items.length} events`)}" data-gantt-icon="●" data-gantt-status="${escape(items.some(item => item.kind === "rejected") ? "REJECTED" : "Recorded")}" data-gantt-range="${escape(format(chart.turns ? at + 1 : at))}" data-gantt-place="${escape(items[0].location ? placeName(items[0].location) : "")}" data-gantt-model="${escape(items.find(item => item.model)?.model ?? "engine")}" data-gantt-prompt="${escape(items.find(item => item.promptFormat)?.promptFormat ?? "deterministic")}" data-gantt-flags="${escape(items.flatMap(item => item.debugFlags ?? []).filter((value, index, values) => values.indexOf(value) === index).join(",") || "none")}" data-gantt-detail="${escape(items.map(item => `${item.label}: ${item.detail}`).join("\n"))}" data-gantt-observation="${escape(observation)}" data-gantt-arguments="${escape(argumentsText)}" data-gantt-expected="${escape(expected)}" data-gantt-subgoal="${escape(subgoal)}" data-gantt-plan="${escape(plan)}" data-gantt-dependency-plans="${escape(JSON.stringify(items.flatMap(item => item.dependencyPlans ?? []).filter((track, index, all) => all.findIndex(other => other.id === track.id) === index)))}" data-gantt-reasoning="${escape(reasoning)}" data-gantt-agent-name="${escape(row.name)}" class="gantt-marker ${items.some(item => item.kind === "rejected") ? "rejected" : ""}${items.some(item => item.activity === "planning") ? " activity-planning" : ""}${items.some(matches) ? "" : " is-filtered-out"}">
+      return `<g tabindex="0" role="img" data-gantt-focus="${escape(`${row.id}:marker:${at}`)}" aria-label="${escape(detail + (reasoning ? ` Reason: ${reasoning}` : ""))}" aria-describedby="gantt-tooltip" data-gantt-title="${escape(items.length === 1 ? items[0].label : `${items.length} events`)}" data-gantt-icon="●" data-gantt-status="${escape(items.some(item => item.kind === "rejected") ? "REJECTED" : "Recorded")}" data-gantt-range="${escape(format(chart.turns ? at + 1 : at))}" data-gantt-place="${escape(items[0].location ? placeName(items[0].location) : "")}" data-gantt-model="${escape(items.find(item => item.model)?.model ?? "engine")}" data-gantt-prompt="${escape(items.find(item => item.promptFormat)?.promptFormat ?? "deterministic")}" data-gantt-flags="${escape(items.flatMap(item => item.debugFlags ?? []).filter((value, index, values) => values.indexOf(value) === index).join(",") || "none")}" data-gantt-detail="${escape(items.map(item => `${item.label}: ${item.detail}`).join("\n"))}" data-gantt-observation="${escape(observation)}" data-gantt-object-state="${escape(items.map(item => item.objectState).filter(Boolean).join("\n"))}" data-gantt-arguments="${escape(argumentsText)}" data-gantt-expected="${escape(expected)}" data-gantt-subgoal="${escape(subgoal)}" data-gantt-plan="${escape(plan)}" data-gantt-dependency-plans="${escape(JSON.stringify(items.flatMap(item => item.dependencyPlans ?? []).filter((track, index, all) => all.findIndex(other => other.id === track.id) === index)))}" data-gantt-reasoning="${escape(reasoning)}" data-gantt-agent-name="${escape(row.name)}" class="gantt-marker ${items.some(item => item.kind === "rejected") ? "rejected" : ""}${items.some(item => item.activity === "planning") ? " activity-planning" : ""}${items.some(matches) ? "" : " is-filtered-out"}">
         <path d="M ${x(at)} ${y + 88} l 4 4 l -4 4 l -4 -4 Z"/>
         ${items.length > 1 ? `<text x="${x(at) + 6}" y="${y + 95}">${items.length}</text>` : ""}</g>`;
     }).join("");

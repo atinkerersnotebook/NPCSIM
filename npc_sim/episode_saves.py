@@ -1,5 +1,6 @@
 import copy
 import math
+import re
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -87,6 +88,7 @@ def summary(save: EpisodeSave) -> dict[str, Any]:
         "resumable": save.resumable,
         "village_minute": save.world.village.minute if save.world.village else None,
         "simulation_seconds": save.world.clock.seconds if save.world.clock else None,
+        "automatic": bool(re.match(r"^\[auto rollback\]", save.name)),
     }
 
 
@@ -97,6 +99,23 @@ def write_save(data: Path, save: EpisodeSave) -> dict[str, Any]:
         raise ValueError("This save point already exists.")
     write_json(path, save.model_dump(mode="json"))
     return summary(save)
+
+
+def prune_automatic_saves(data: Path, source_run_id: str, keep: int = 20) -> list[str]:
+    automatic = []
+    for path in (data / "saves").glob("*.json"):
+        try:
+            saved = read_save(data, path.stem)
+        except (ValueError, OSError):
+            continue
+        if saved.run["id"] == source_run_id and saved.name.startswith("[auto rollback]"):
+            automatic.append((saved.saved_at, path))
+    automatic.sort(reverse=True, key=lambda item: item[0])
+    removed = []
+    for _, path in automatic[max(0, keep):]:
+        path.unlink()
+        removed.append(path.stem)
+    return removed
 
 
 def read_save(data: Path, save_id: str) -> EpisodeSave:

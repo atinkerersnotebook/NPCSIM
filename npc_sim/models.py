@@ -1821,6 +1821,7 @@ class Actor(StrictModel):
     inspected: list[str] = Field(default_factory=list)
     examined: list[str] = Field(default_factory=list)
     read_entities: list[str] = Field(default_factory=list)
+    searched_states: dict[str, str] = Field(default_factory=dict)
     visited_locations: list[str] = Field(default_factory=list)
     action_clock: int = 0
     messages: list[dict[str, str]] = Field(default_factory=list)
@@ -2108,7 +2109,8 @@ class AgencyChoice(StrictModel):
     notes: list[str] | None = Field(default=None, max_length=3)
     plan_steps: list[VillagePlanStep] = Field(default_factory=list, max_length=5)
     route_intent: AgencyRouteIntent | None = None
-    dependency_plans: list["AgencyDependencyPlan"] = Field(default_factory=list, max_length=6)
+    dependency_plans: list["AgencyDependencyPlan"] = Field(default_factory=list, max_length=2)
+    notebook_entries: list["AgencyNotebookEntry"] = Field(default_factory=list, max_length=3)
 
 
 class AgencyReflection(StrictModel):
@@ -2116,16 +2118,32 @@ class AgencyReflection(StrictModel):
     choice: str = Field(pattern=r"^[A-Z]$")
     reason: str = Field(min_length=1, max_length=400)
     route_intent: AgencyRouteIntent | None = None
-    dependency_plans: list["AgencyDependencyPlan"] = Field(default_factory=list, max_length=6)
+    dependency_plans: list["AgencyDependencyPlan"] = Field(default_factory=list, max_length=2)
+    notebook_entries: list["AgencyNotebookEntry"] = Field(default_factory=list, max_length=3)
 
 
 class AgencyDependencyPlan(StrictModel):
     track_id: str = Field(min_length=1, max_length=120)
-    objective: str = Field(min_length=1, max_length=240)
-    steps: list[str] = Field(min_length=1, max_length=6)
-    next_dependency: str = Field(min_length=1, max_length=240)
-    invalidates_when: str = Field(min_length=1, max_length=240)
+    objective: str = Field(min_length=1, max_length=180)
+    steps: list[str] = Field(min_length=1, max_length=4)
+    next_dependency: str = Field(min_length=1, max_length=180)
+    invalidates_when: str = Field(min_length=1, max_length=180)
     evidence_ids: list[str] = Field(default_factory=list, max_length=12)
+
+
+class AgencyNotebookEntry(StrictModel):
+    id: str = Field(min_length=1, max_length=120)
+    kind: Literal[
+        "instruction", "plan", "relationship", "failure",
+        "inventory", "reservation", "observation",
+    ]
+    summary: str = Field(min_length=1, max_length=360)
+    source_id: str | None = Field(default=None, max_length=120)
+    evidence_ids: list[str] = Field(default_factory=list, max_length=12)
+    evidence_revision: str | None = Field(default=None, max_length=120)
+    status: Literal["active", "stale", "superseded"] = "active"
+    confidence: Literal["confirmed", "inferred"] = "confirmed"
+    superseded_by: str | None = Field(default=None, max_length=120)
 
 
 class FrontierExit(StrictModel):

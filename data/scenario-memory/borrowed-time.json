@@ -1,0 +1,57 @@
+{
+  "schema_version": "1.0",
+  "scenario_id": "borrowed-time",
+  "failures": [
+    {
+      "run_id": "531bf98814e048189eab521e410807f8",
+      "objective": "Use the shift slip and pawn claim to find Nell Voss, free her from the boathouse, and bring both agents to the streetcar platform.",
+      "recorded_at": "2026-12-17T23:03:11.614066+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "531bf98814e048189eab521e410807f8:23"
+          ]
+        },
+        {
+          "reason": "The objective requires freeing Nell Voss from the boathouse and bringing both agents to the streetcar platform, but the final verification shows Nell is still at the tidal boathouse and no action to free her or transport her to the platform has been completed. The required cooperative work 'free_nell' and 'trace_freight_route' are missing, and no evidence exists of either agent moving beyond the agency office or interacting with the boathouse.",
+          "evidence_ids": [
+            "531bf98814e048189eab521e410807f8:23"
+          ]
+        },
+        {
+          "reason": "The shift slip and pawn claim were not used to locate or free Nell Voss, as no action involving these elements is recorded in the story or final verification. The objective specifically mandates using the shift slip and pawn claim as tools to find Nell, but no such action or outcome is present in the narrative or final state.",
+          "evidence_ids": [
+            "531bf98814e048189eab521e410807f8:1",
+            "531bf98814e048189eab521e410807f8:3"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "7c4a0cda94f64b10a08b5c0896a6a20c",
+      "objective": "Use the shift slip and pawn claim to find Nell Voss, free her from the boathouse, and bring both agents to the streetcar platform.",
+      "recorded_at": "2026-12-17T23:04:44.045918+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "7c4a0cda94f64b10a08b5c0896a6a20c:23"
+          ]
+        },
+        {
+          "reason": "The objective requires freeing Nell Voss from the boathouse and bringing both agents to the streetcar platform, but the final verification shows Nell is still at the tidal boathouse and no action to free her or transport her to the platform has been completed. The required cooperative work 'free_nell' and 'trace_freight_route' are null, and the missing item 'yard-lockpicks' is not obtained or used.",
+          "evidence_ids": [
+            "7c4a0cda94f64b10a08b5c0896a6a20c:23"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that the agents are not at the streetcar platform, and the cooperative work to free Nell and bring her to the platform has not occurred. The agency mode failed to obtain a valid NPC or solver decision, indicating no successful agent action was taken to fulfill the objective.",
+          "evidence_ids": [
+            "7c4a0cda94f64b10a08b5c0896a6a20c:20"
+          ]
+        }
+      ]
+    }
+  ]
+}

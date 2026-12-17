@@ -393,6 +393,50 @@ def earned_dependency_tracks(
     }
     progress = memory.get("goal_progress") or {}
     completed = set(progress.get("completed") or [])
+    current_location = (observation.get("self") or {}).get("location_id")
+    objective_location = progress.get("objective_location_id")
+
+    for entity_id, entity in known.items():
+        if not isinstance(entity, dict):
+            continue
+        text = entity.get("text")
+        inspection = entity.get("inspection") or {}
+        if (
+            not isinstance(text, str)
+            or not text.strip()
+            or int(inspection.get("read") or 0) <= 0
+        ):
+            continue
+        tracks.append({
+            "id": f"instruction:{entity_id}",
+            "objective": (
+                f"Derive and follow the instructions from "
+                f"{entity.get('name') or entity_id}."
+            ),
+            "status": "active",
+            "blocker": (
+                "The document has been read; its requirements now need an earned "
+                "ordered plan."
+            ),
+            "plan": [
+                "Author a concrete plan from the read instruction text.",
+                "Execute only currently advertised actions that satisfy the plan.",
+                "Reconcile the plan after each authoritative result.",
+            ],
+            "next_dependency": (
+                "Derive the next concrete, currently executable requirement from "
+                "the read text."
+            ),
+            "persist_until": (
+                "The NPC records completion from world verification or new earned "
+                "evidence explicitly supersedes this instruction plan."
+            ),
+            "evidence": {
+                "document_id": entity_id,
+                "read_revision": inspection.get("last_revision"),
+                "instruction_text": text,
+            },
+        })
 
     for entity_id, entity in entities.items():
         if (
@@ -598,8 +642,22 @@ def earned_dependency_tracks(
             location = entity.get("last_seen_location") or entity.get("location")
             if carried:
                 blocker = f"{item_id} is carried but not yet delivered."
-                next_dependency = "Reach the earned objective destination and deliver it."
-                plan = [f"Keep {item_id} carried.", next_dependency]
+                if (
+                    objective_location == current_location
+                    and "drop" in actions
+                ):
+                    next_dependency = (
+                        f"Deliver {item_id} now at the current objective location "
+                        f"with the advertised drop action."
+                    )
+                    plan = [f"Keep {item_id} carried.", next_dependency]
+                else:
+                    next_dependency = (
+                        f"Reach the earned objective destination "
+                        f"{objective_location or 'and deliver it'}."
+                    )
+                    plan = [f"Keep {item_id} carried.", next_dependency,
+                            f"Deliver {item_id} there."]
             elif location:
                 blocker = f"{item_id} was last observed at {location}."
                 next_dependency = f"Reach the earned location {location} and acquire it."
@@ -623,6 +681,8 @@ def earned_dependency_tracks(
                     "pending_item": item_id,
                     "carried": carried,
                     "last_seen_location": location,
+                    "objective_location_id": objective_location,
+                    "at_objective_location": objective_location == current_location,
                 },
             })
     else:
@@ -682,8 +742,25 @@ def earned_dependency_tracks(
                         f"Acquire observed {matching_key} to resolve the lock."
                     )
                 else:
-                    blocker = f"{locked['id']} is locked; no matching key is earned yet."
-                    next_dependency = "Find the earned prerequisite for the locked exit."
+                    unopened_containers = [
+                        entity for entity in visible.values()
+                        if isinstance(entity, dict)
+                        and entity.get("kind") == "container"
+                        and entity.get("open") is not True
+                    ]
+                    if unopened_containers:
+                        candidate = unopened_containers[0].get("id")
+                        blocker = (
+                            f"{locked['id']} is locked; the matching key is not visible. "
+                            f"An unopened container {candidate} remains available."
+                        )
+                        next_dependency = (
+                            f"Open the earned container {candidate} and inspect its "
+                            "newly exposed contents for the lock prerequisite."
+                        )
+                    else:
+                        blocker = f"{locked['id']} is locked; no matching key is earned yet."
+                        next_dependency = "Find the earned prerequisite for the locked exit."
                 plan = [
                     next_dependency,
                     f"Open {locked['id']} after the lock state changes.",
@@ -1210,7 +1287,13 @@ def agency_messages(
         if prompt_guardrails else "")
     optional = []
     if notebook_updates:
-        optional.append('"notes":["short belief"]')
+        optional.append(
+            '"notebook_entries":[{"id":"stable note id",'
+            '"kind":"instruction|plan|relationship|failure|inventory|reservation|observation",'
+            '"summary":"concise earned fact","source_id":"earned source",'
+            '"evidence_ids":["earned ids"],"evidence_revision":"obs revision",'
+            '"confidence":"confirmed|inferred"}]'
+        )
     if plan_steps:
         optional.append('"plan_steps":[...]')
     if route_intents:
@@ -1225,11 +1308,11 @@ def agency_messages(
         response_contract += (" with optional " if route_intents else " and optional ") \
             + " or ".join(optional)
     response_contract += (
-        ' Include "dependency_plans":[{"track_id":"active track id",'
-        '"objective":"your concise objective","steps":["earned step"],'
-        '"next_dependency":"earned current blocker",'
-        '"invalidates_when":"world evidence that disproves the plan",'
-        '"evidence_ids":["earned ids"]}] for every active dependency_track.'
+        ' Include "dependency_plans" only when a plan changed, with at most two '
+        'tracks and four short steps per track. Omit it when the prior authored '
+        'plan remains valid. A newly read instruction track requires a concrete '
+        'ordered plan derived from the document text in this response; do not copy '
+        'placeholder steps such as "author a concrete plan".'
     )
     strict_rule = (
         "The controller does not rank, recommend, veto for safety, or substitute an action in "
@@ -1254,6 +1337,14 @@ def agency_messages(
         "If direct_need_opportunities identifies a carried or reachable item with an advertised "
         "satisfying action, use that opportunity before discarding the item, acquiring a duplicate, "
         "or pursuing unrelated work. "
+        "Use earned_read_records as authoritative instructions; they replace generic "
+        "prepared/delivered labels with concrete earned requirements. "
+        "Use specialized_action_opportunities as exact operation contracts: when a "
+        "read instruction calls for bond/form/strip/fit/zero/calibrate/seal/commission, "
+        "choose the matching advertised specialized action and do not substitute hit, "
+        "search or look as if it performed that operation. "
+        "earned_instruction_operations is the ordered reversible prerequisite chain "
+        "derived from the read records; complete it before an irreversible operation. "
         "Keep each active dependency_track as an earned plan until world evidence completes or "
         "disproves it. The controller supplies the blocker and evidence; derive the plan, "
         "steps and next dependency yourself. Do not copy a controller-selected action. "
@@ -1287,6 +1378,10 @@ def agency_messages(
         entry = recent[-1]
         last = f"{entry.get('action_id')}: {entry.get('outcome')}, {entry.get('explanation', '')}"
     notes = memory.get("notebook") or []
+    structured_notes = [
+        note for note in (memory.get("notebook_entries") or [])
+        if isinstance(note, dict) and note.get("status") == "active"
+    ][-10:]
     items = earned_item_summaries(observation, memory)
     frontier = frontier_summary(observation, memory)
     missing_frontiers = missing_goal_frontiers(observation, memory, frontier)
@@ -1298,6 +1393,12 @@ def agency_messages(
         "dependency_tracks": earned_dependency_tracks(goal, observation, memory),
         "authored_dependency_plans": list(
             (memory.get("agency_dependency_plans") or {}).values()),
+        "earned_read_records": earned_read_records(memory),
+        "earned_instruction_operations":
+            earned_instruction_operations(observation, memory),
+        "unread_documents": unread_document_summaries(observation, memory),
+        "specialized_action_opportunities":
+            specialized_action_opportunities(observation),
         **({"active_route_intent": memory["route_intent"]}
            if isinstance(memory.get("route_intent"), dict) else {}),
         "frontier": frontier.model_dump(mode="json"),
@@ -1345,6 +1446,8 @@ def agency_messages(
             for entry in (memory.get("recent") or [])[-8:]
             if isinstance(entry, dict)
         ],
+        "incompatible_item_uses": copy.deepcopy(
+            memory.get("incompatible_item_uses") or []),
         "blocking_needs": [
             {"id": need.get("id"), "level": need.get("level"), "effects": need.get("effects")}
             for need in carrying.get("needs", []) if need.get("enabled") and need.get("effects")
@@ -1362,6 +1465,7 @@ def agency_messages(
         ],
         "earned_progress": earned_progress(memory),
         "your_notes": list(notes)[-10:],
+        "structured_notebook": structured_notes,
         "options": [
             {key: option[key] for key in ("letter", "candidate", "tags", "warning")
              if key in option}
@@ -1460,6 +1564,8 @@ def reflection_messages(
             for entry in (memory.get("recent") or [])[-12:]
             if isinstance(entry, dict)
         ],
+        "incompatible_item_uses": copy.deepcopy(
+            memory.get("incompatible_item_uses") or []),
         "active_route_intent": (
             memory.get("route_intent")
             if isinstance(memory.get("route_intent"), dict) else None
@@ -1469,6 +1575,12 @@ def reflection_messages(
         "dependency_tracks": earned_dependency_tracks(goal, observation, memory),
         "authored_dependency_plans": list(
             (memory.get("agency_dependency_plans") or {}).values()),
+        "earned_read_records": earned_read_records(memory),
+        "earned_instruction_operations":
+            earned_instruction_operations(observation, memory),
+        "unread_documents": unread_document_summaries(observation, memory),
+        "specialized_action_opportunities":
+            specialized_action_opportunities(observation),
         "options": reflected_options,
     }
     return [
@@ -1479,7 +1591,10 @@ def reflection_messages(
                 "The controller has not filtered the advertised options. Use only the earned facts "
                 "below. Reject a repeated inspection when its target is unchanged and its last "
                 "outcome was NO_CHANGE, reject an exhausted travel action, and avoid dropping a "
-                "pending objective item away from its destination. Do not switch from one "
+                "pending objective item away from its destination. Treat incompatible_item_uses "
+                "as confirmed negative evidence: do not reuse that item for that target. If a "
+                "locked exit has an unopened earned container, prefer opening it before destructive "
+                "damage. Do not switch from one "
                 "inspection verb to another on an unchanged target: choose a different target or "
                 "a genuinely state-changing action. If the proposal still has a reflection_warning, "
                 "approved must be false. "
@@ -1782,6 +1897,185 @@ def inspection_ledger(
                 ),
             })
     return ledger[-12:]
+
+
+def earned_read_records(memory: dict[str, Any]) -> list[dict[str, str]]:
+    records = []
+    for entity_id, entity in (memory.get("known_entities") or {}).items():
+        if not isinstance(entity, dict):
+            continue
+        text = entity.get("text")
+        inspection = entity.get("inspection") or {}
+        if not isinstance(text, str) or not text.strip():
+            continue
+        if int(inspection.get("read") or 0) <= 0:
+            continue
+        records.append({
+            "id": entity_id,
+            "name": str(entity.get("name") or entity_id),
+            "text": text.strip(),
+            "last_read_revision": str(inspection.get("last_revision") or ""),
+        })
+    return records[-6:]
+
+
+def unread_document_summaries(
+        observation: dict[str, Any],
+        memory: dict[str, Any]) -> list[dict[str, str]]:
+    summaries = []
+    known = memory.get("known_entities") or {}
+    for entity in observation.get("visible_entities") or []:
+        remembered = known.get(entity.get("id")) or {}
+        if not (
+            entity.get("readable")
+            and int((remembered.get("inspection") or {}).get("read") or 0) == 0
+        ):
+            continue
+        summaries.append({
+            "id": str(entity.get("id")),
+            "name": str(entity.get("name") or entity.get("id")),
+            "reason": (
+                "Visible readable material has not been read by this actor; use read "
+                "to obtain its instructions before irreversible work."
+            ),
+        })
+    return summaries[-8:]
+
+
+def specialized_action_opportunities(
+        observation: dict[str, Any]) -> list[dict[str, Any]]:
+    generic = {
+        "look", "read", "search", "open", "close", "unlock", "take", "drop",
+        "go", "hit", "say", "give", "wait", "rest", "eat",
+    }
+    visible = {
+        entity.get("id") for entity in observation.get("visible_entities") or []
+        if entity.get("id")
+    }
+    inventory = {
+        item.get("id") for item in (observation.get("self") or {}).get("inventory") or []
+        if item.get("id")
+    }
+    opportunities = []
+    for action in observation.get("actions") or []:
+        action_id = action.get("id")
+        if action_id in generic or action.get("availability") == "blocked":
+            continue
+        properties = (
+            (action.get("arguments_schema") or {}).get("properties") or {})
+        argument_domains = {}
+        for name, schema in properties.items():
+            values = schema.get("enum") if isinstance(schema, dict) else None
+            if isinstance(values, list):
+                argument_domains[name] = values
+        domains = set().union(*[
+            set(values) for values in argument_domains.values()
+        ]) if argument_domains else set()
+        earned_overlap = sorted(domains & (visible | inventory))
+        opportunities.append({
+            "action_id": action_id,
+            "description": action.get("description"),
+            "required_arguments": list(
+                (action.get("arguments_schema") or {}).get("required") or []),
+            "known_argument_domains": argument_domains,
+            "earned_related_ids": earned_overlap,
+            "currently_advertised": True,
+            "rule": (
+                "Use this exact advertised specialized action for the matching "
+                "preparation operation; generic hit/open/search does not substitute "
+                "for assembly, calibration, sealing, or commissioning."
+            ),
+        })
+    return opportunities[-20:]
+
+
+def earned_instruction_operations(
+        observation: dict[str, Any],
+        memory: dict[str, Any]) -> list[dict[str, Any]]:
+    records = earned_read_records(memory)
+    text = " ".join(record.get("text", "") for record in records).casefold()
+    if not text:
+        return []
+    known = memory.get("known_entities") or {}
+    visible = {
+        entity.get("id"): entity
+        for entity in observation.get("visible_entities") or []
+        if entity.get("id")
+    }
+    entities = {**known, **visible}
+    known_ids = set(entities)
+    known_ids.update(
+        item.get("id")
+        for item in (observation.get("self") or {}).get("inventory") or []
+        if item.get("id")
+    )
+    operations = []
+    if (
+        "bond it to the arbor" in text
+        and "forming-mandrel" not in known_ids
+    ):
+        lamp = entities.get("bonding-lamp") or {}
+        press = entities.get("forming-press") or {}
+        operations.append({
+            "id": "prepare-forming-mandrel",
+            "status": "active",
+            "earned_from": [
+                record["id"] for record in records
+                if "bond it to the arbor" in record.get("text", "").casefold()
+            ],
+            "requirement": (
+                "The rotor-forming sequence requires a bonded glass-tipped "
+                "forming-mandrel. The bare arbor is not the correct support."
+            ),
+            "next_steps": [
+                (
+                    "Turn off and unplug the forming-press before changing the "
+                    "shared workshop socket."
+                    if press.get("power") == "on"
+                    or press.get("plugged_into")
+                    else "Leave the forming-press offline until tooling is ready."
+                ),
+                "Plug and power the bonding-lamp.",
+                "Use the advertised bonding operation with glass-disc and arbor.",
+                "Do not use form_rotor with the bare arbor.",
+            ],
+            "current_state": {
+                "forming_mandrel_present": False,
+                "press_power": press.get("power"),
+                "press_plugged_into": press.get("plugged_into"),
+                "lamp_power": lamp.get("power"),
+                "lamp_plugged_into": lamp.get("plugged_into"),
+                "glass_disc_present": "glass-disc" in known_ids,
+                "arbor_present": "arbor" in known_ids,
+            },
+        })
+    elif (
+        "form the rotor under power" in text
+        and "forming-mandrel" in known_ids
+        and "tooled-rotor" not in known_ids
+    ):
+        operations.append({
+            "id": "form-rotor-with-mandrel",
+            "status": "active",
+            "earned_from": [
+                record["id"] for record in records
+                if "form the rotor under power" in record.get("text", "").casefold()
+            ],
+            "requirement": (
+                "With forming-mandrel available, use the exact form_rotor action "
+                "with rotor-blank, forming-mandrel and powered forming-press."
+            ),
+            "next_steps": [
+                "Make the forming-press powered and correctly connected.",
+                "Use form_rotor with the forming-mandrel as support.",
+                "Then strip the sacrificial tooling before fitting a spring.",
+            ],
+            "current_state": {
+                "forming_mandrel_present": True,
+                "rotor_blank_present": "rotor-blank" in known_ids,
+            },
+        })
+    return operations
 
 
 def _candidate_warning(

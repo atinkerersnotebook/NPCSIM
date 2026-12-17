@@ -32,3 +32,4 @@ INFO:     127.0.0.1:58158 - "GET /api/events?compact=true&limit=200 HTTP/1.1" 20
 INFO:     127.0.0.1:58158 - "GET /api/stream?compact=true&run_id=371d05ea64a146338e2417f1a1debaaa&after=513 HTTP/1.1" 200 OK
 INFO:     127.0.0.1:52824 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
 INFO:     127.0.0.1:52824 - "GET /api/story/371d05ea64a146338e2417f1a1debaaa?after=0&format=narrative&actor=npc-001 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60211 - "GET /api/state HTTP/1.1" 200 OK

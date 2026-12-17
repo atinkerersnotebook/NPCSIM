@@ -373,7 +373,8 @@ class Proxy:
             *, letters: list[str], seed: int, temperature: float,
             allow_notes: bool = True,
             plan_steps_max: int = 5,
-            require_route_intent: bool = True) -> tuple[AgencyChoice, dict[str, Any]]:
+            require_route_intent: bool = True,
+            require_notebook_entry: bool = False) -> tuple[AgencyChoice, dict[str, Any]]:
         schema = AgencyChoice.model_json_schema()
         schema["properties"]["choice"] = {"type": "string", "enum": letters}
         if not allow_notes:
@@ -384,11 +385,12 @@ class Proxy:
             schema["properties"]["plan_steps"]["maxItems"] = plan_steps_max
         if require_route_intent:
             schema.setdefault("required", [])
+            if require_notebook_entry and allow_notes:
+                if "notebook_entries" not in schema["required"]:
+                    schema["required"].append("notebook_entries")
             if "route_intent" not in schema["required"]:
                 schema["required"].append("route_intent")
         schema.setdefault("required", [])
-        if "dependency_plans" not in schema["required"]:
-            schema["required"].append("dependency_plans")
         text, metadata = await self._completion(
             model, messages, correlation_id, timeout,
             response_schema=schema, schema_name="npcsim_agency_choice",
@@ -409,8 +411,6 @@ class Proxy:
             if "route_intent" not in schema["required"]:
                 schema["required"].append("route_intent")
         schema.setdefault("required", [])
-        if "dependency_plans" not in schema["required"]:
-            schema["required"].append("dependency_plans")
         text, metadata = await self._completion(
             model, messages, correlation_id, timeout,
             response_schema=schema, schema_name="npcsim_agency_reflection",
