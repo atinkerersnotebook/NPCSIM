@@ -8,7 +8,10 @@ from typing import Any
 
 from jsonschema import ValidationError, validate
 
-from npc_sim.models import AgencyChoice, Decision
+from npc_sim.models import (
+    AgencyChoice, CapacitySummary, Decision, EarnedItemSummary,
+    FrontierExit, FrontierSummary, MissingGoalFrontier,
+)
 
 
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -48,6 +51,11 @@ def decision_candidates(
     known_entities = memory.get("known_entities") or {}
     progress = memory.get("goal_progress") or {}
     pending = set(progress.get("pending") or [])
+    completed = set(progress.get("completed") or [])
+    need_opportunities = direct_need_opportunities(observation)
+    need_opportunities_by_target = {
+        item["target_id"]: item for item in need_opportunities
+    }
     preferences = persona_preferences(memory.get("agent_profile"))
     candidates: list[AgencyCandidate] = []
     for descriptor in observation.get("actions", []):
@@ -59,6 +67,8 @@ def decision_candidates(
             except (KeyError, ValidationError):
                 continue
             target = arguments.get("target")
+            if not law_only and descriptor["id"] == "take" and target in completed:
+                continue
             if (descriptor.get("target_requirements") or {}).get(target):
                 continue
             if descriptor["id"] == "play_tic_tac_toe":
@@ -68,6 +78,15 @@ def decision_candidates(
                     continue
             if not law_only and _candidate_is_futile(
                     descriptor["id"], arguments, visible, inventory, known_entities):
+                continue
+            if not law_only and _candidate_has_exhausted_key_use(
+                    descriptor["id"], arguments, known_entities, memory):
+                continue
+            if not law_only and _candidate_exhausted_travel(
+                    descriptor["id"], arguments, memory):
+                continue
+            if not law_only and not _candidate_matches_route_intent(
+                    descriptor["id"], arguments, observation, memory):
                 continue
             signature = _signature(descriptor["id"], arguments)
             if signature in failed_signatures:
@@ -80,6 +99,23 @@ def decision_candidates(
             tags = _candidate_tags(
                 descriptor["id"], target, target_known, pending, memory, arguments,
                 blocking_needs, observation.get("visible_entities") or [])
+            opportunity = need_opportunities_by_target.get(target)
+            if (
+                opportunity is not None
+                and descriptor["id"] == opportunity["action_id"]
+            ):
+                tags.append("direct blocking-need action")
+            unresolved_key_use = (
+                descriptor["id"] == "drop"
+                and any(
+                    isinstance(entity, dict)
+                    and entity.get("key_id") == target
+                    and entity.get("locked") is True
+                    for entity in known_entities.values()
+                )
+            )
+            if unresolved_key_use:
+                tags.append("carried key still has an observed locked use")
             if preferences:
                 joined = " ".join((descriptor.get("description", ""), *tags)).casefold()
                 if any(term and (term in joined or term.rstrip("s") in joined)
@@ -107,6 +143,7 @@ def decision_candidates(
                         entity for entity in known_entities.values()
                         if isinstance(entity, dict) and (
                             entity.get("kind") == "lock" or entity.get("locked") is True)
+                        and entity.get("key_id") == target
                     ]
                     if locked_obstacles:
                         tags.extend(("key for locked obstacle", "possible goal prerequisite"))
@@ -116,6 +153,21 @@ def decision_candidates(
             if not law_only:
                 warning = _candidate_warning(
                     descriptor["id"], arguments, memory, list(inventory.values()))
+                if (
+                    opportunity is not None
+                    and descriptor["id"] in {"drop", "give", "place"}
+                ):
+                    warning = (
+                        f"{target} can currently satisfy the active "
+                        f"{opportunity['need_id']} need via {opportunity['action_id']}; "
+                        "use it first instead of discarding it."
+                    )
+                if unresolved_key_use:
+                    warning = (
+                        f"{target} is still matched to an observed locked obstacle; "
+                        "avoid dropping and immediately retaking it unless capacity must be "
+                        "freed for an active need."
+                    )
                 safety_warning, requires_confirmation, irreversible, safety_reason = _safety_semantics(
                     descriptor["id"], arguments, visible, inventory, memory)
                 warning = safety_warning or warning
@@ -152,9 +204,17 @@ def shortlist(
         for tag in candidate.tags:
             by_tag.setdefault(tag, []).append(candidate)
     selected: list[AgencyCandidate] = []
+    direct_need = [
+        candidate for candidate in candidates
+        if "direct blocking-need action" in candidate.tags
+    ]
+    if direct_need:
+        selected.append(direct_need[randomizer.randrange(len(direct_need))])
     preferred = [candidate for candidate in candidates if "persona preference" in candidate.tags]
     if preferred:
-        selected.append(preferred[randomizer.randrange(len(preferred))])
+        preferred_choice = preferred[randomizer.randrange(len(preferred))]
+        if preferred_choice not in selected:
+            selected.append(preferred_choice)
     tags = list(by_tag)
     randomizer.shuffle(tags)
     for tag in tags:
@@ -235,6 +295,892 @@ def earned_progress(memory: dict[str, Any]) -> list[str]:
     return ledger[-8:]
 
 
+def direct_need_opportunities(
+        observation: dict[str, Any]) -> list[dict[str, Any]]:
+    self_state = observation.get("self") or {}
+    needs = [
+        need for need in self_state.get("needs") or []
+        if (
+            isinstance(need, dict)
+            and need.get("enabled")
+            and (
+                float(need.get("level") or 0) > 0
+                or bool(need.get("effects"))
+            )
+        )
+    ]
+    if not needs:
+        return []
+    inventory = {
+        item.get("id"): item for item in self_state.get("inventory") or []
+        if isinstance(item, dict) and item.get("id")
+    }
+    visible = {
+        entity.get("id"): entity for entity in observation.get("visible_entities") or []
+        if isinstance(entity, dict) and entity.get("id")
+    }
+    actions = {
+        action.get("id"): action for action in observation.get("actions") or []
+        if isinstance(action, dict)
+        and action.get("availability") != "blocked"
+        and action.get("id")
+    }
+    opportunities: list[dict[str, Any]] = []
+    for need in needs:
+        need_id = str(need.get("id") or "")
+        for target_id, item in {**visible, **inventory}.items():
+            action_id = None
+            if need_id == "food" and item.get("food"):
+                if target_id in inventory and "eat" in actions:
+                    action_id = "eat"
+                elif target_id in visible and "take" in actions:
+                    action_id = "take"
+            elif need_id and item.get(f"satisfies_{need_id}"):
+                recovery = next(
+                    name for name in ("recover", "rest", "use")
+                    if name in actions
+                ) if any(name in actions for name in ("recover", "rest", "use")) else None
+                action_id = recovery
+            if action_id is None:
+                continue
+            descriptor = actions[action_id]
+            targets = descriptor.get("targets") or []
+            properties = (
+                (descriptor.get("arguments_schema") or {}).get("properties") or {})
+            enum = (
+                (properties.get("target") or {}).get("enum") or []
+                if isinstance(properties.get("target"), dict) else []
+            )
+            if targets and target_id not in targets:
+                continue
+            if enum and target_id not in enum:
+                continue
+            opportunities.append({
+                "need_id": need_id,
+                "effects": list(need.get("effects") or []),
+                "target_id": target_id,
+                "action_id": action_id,
+                "carried": target_id in inventory,
+                "visible": target_id in visible,
+                "provenance": (
+                    f"{target_id} is "
+                    f"{'carried' if target_id in inventory else 'visible'}; "
+                    f"{action_id} is currently advertised for this blocking need."
+                ),
+            })
+    return opportunities[-10:]
+
+
+def earned_dependency_tracks(
+        goal: dict[str, Any],
+        observation: dict[str, Any],
+        memory: dict[str, Any]) -> list[dict[str, Any]]:
+    tracks: list[dict[str, Any]] = []
+    known = memory.get("known_entities") or {}
+    visible = {
+        entity.get("id"): entity
+        for entity in observation.get("visible_entities") or []
+        if isinstance(entity, dict) and entity.get("id")
+    }
+    entities = {**known, **visible}
+    actions = {
+        action.get("id") for action in observation.get("actions") or []
+        if isinstance(action, dict) and action.get("availability") != "blocked"
+    }
+    inventory = {
+        item.get("id") for item in (observation.get("self") or {}).get("inventory") or []
+        if isinstance(item, dict) and item.get("id")
+    }
+    progress = memory.get("goal_progress") or {}
+    completed = set(progress.get("completed") or [])
+
+    for entity_id, entity in entities.items():
+        if (
+            not isinstance(entity, dict)
+            or entity.get("jammed") is not True
+            or entity.get("open") is True
+            or entity.get("broken") is True
+            or entity.get("status") == "broken"
+        ):
+            continue
+        target_actions = [
+            action for action in observation.get("actions") or []
+            if isinstance(action, dict)
+            and entity_id in (action.get("targets") or [])
+        ]
+        hit_available = next((
+            action for action in target_actions if action.get("id") == "hit"
+        ), None)
+        carried_tools = [
+            item.get("id")
+            for item in (observation.get("self") or {}).get("inventory") or []
+            if isinstance(item, dict)
+            and item.get("id")
+            and int(item.get("damage") or 0) > 0
+        ]
+        if hit_available and carried_tools:
+            next_dependency = (
+                f"Resolve the jam on {entity_id} with earned carried tool "
+                f"{carried_tools[0]} and recheck its state."
+            )
+        else:
+            next_dependency = (
+                f"Find an earned action or carried tool capable of resolving "
+                f"the jam on {entity_id}."
+            )
+        tracks.append({
+            "id": f"obstacle:{entity_id}",
+            "objective": f"Unjam {entity.get('name') or entity_id}.",
+            "status": "active",
+            "blocker": (
+                f"{entity_id} is observed jammed and cannot be opened normally."
+            ),
+            "plan": [
+                next_dependency,
+                f"Recheck {entity_id} after each successful state-changing action.",
+                f"Open or inspect {entity_id} once the jam is removed.",
+            ],
+            "next_dependency": next_dependency,
+            "persist_until": (
+                "Observation shows the jam removed, the container open/broken, or "
+                "the jammed state disproven."
+            ),
+            "evidence": {
+                "entity_id": entity_id,
+                "jammed": True,
+                "open": entity.get("open"),
+                "available_actions": sorted({
+                    action.get("id") for action in target_actions if action.get("id")
+                }),
+                "carried_tools": carried_tools,
+            },
+        })
+
+    for need in (observation.get("self") or {}).get("needs") or []:
+        if (
+            not isinstance(need, dict)
+            or not need.get("enabled")
+            or (
+                float(need.get("level") or 0) <= 0
+                and not need.get("effects")
+            )
+        ):
+            continue
+        need_id = str(need.get("id") or "")
+        opportunities = [
+            item for item in direct_need_opportunities(observation)
+            if item.get("need_id") == need_id
+        ]
+        immediate = next((item for item in opportunities if item.get("carried")), None)
+        reachable = next((item for item in opportunities if not item.get("carried")), None)
+        if immediate:
+            blocker = (
+                f"{immediate['target_id']} is carried and the "
+                f"{immediate['action_id']} action is advertised."
+            )
+            next_dependency = (
+                f"Satisfy {need_id} with carried {immediate['target_id']} through "
+                f"{immediate['action_id']}."
+            )
+            plan = [
+                f"Recognize blocking {need_id} need.",
+                next_dependency,
+                "Recheck movement availability after need recovery.",
+            ]
+        elif reachable:
+            blocker = (
+                f"{reachable['target_id']} is visible and can satisfy {need_id} after "
+                f"{reachable['action_id']}."
+            )
+            next_dependency = (
+                f"Acquire {reachable['target_id']} so it can satisfy {need_id}."
+            )
+            plan = [
+                f"Recognize blocking {need_id} need.",
+                next_dependency,
+                f"Use {reachable['target_id']} to satisfy {need_id}.",
+                "Recheck movement availability after need recovery.",
+            ]
+        else:
+            known_source = next((
+                {
+                    "id": entity_id,
+                    **entity,
+                }
+                for entity_id, entity in known.items()
+                if (
+                    need_id == "food" and entity.get("food") is True
+                )
+            ), None)
+            if known_source:
+                source_location = (
+                    known_source.get("last_seen_location")
+                    or known_source.get("location")
+                )
+                blocker = (
+                    f"The {need_id} need is active; {known_source['id']} was last "
+                    f"observed at {source_location or 'an earned location'}."
+                )
+                next_dependency = (
+                    f"Reach the earned {need_id} source {known_source['id']} and "
+                    "satisfy the need before committing to travel."
+                )
+                plan = [
+                    f"Keep the active {need_id} need in the plan.",
+                    next_dependency,
+                    "Recheck movement availability after need recovery.",
+                ]
+                tracks.append({
+                    "id": f"need:{need_id}",
+                    "objective": f"Satisfy the active {need_id} need.",
+                    "status": "active",
+                    "blocker": blocker,
+                    "plan": plan,
+                    "next_dependency": next_dependency,
+                    "persist_until": (
+                        "The need is disabled/recovered, or the last observed source is "
+                        "disproven by world observation."
+                    ),
+                    "evidence": {
+                        "need_id": need_id,
+                        "effects": list(need.get("effects") or []),
+                        "source_id": known_source["id"],
+                        "last_seen_location": source_location,
+                        "opportunities": opportunities,
+                    },
+                })
+                continue
+            blocker = (
+                f"The {need_id} need is active, but no currently advertised satisfying "
+                "item/action is visible or carried."
+            )
+            next_dependency = (
+                f"Find an earned source or action for the active {need_id} need."
+            )
+            plan = [
+                f"Recognize blocking {need_id} need.",
+                next_dependency,
+                "Revalidate the track after each discovery.",
+            ]
+        tracks.append({
+            "id": f"need:{need_id}",
+            "objective": f"Satisfy the active {need_id} need.",
+            "status": "active",
+            "blocker": blocker,
+            "plan": plan,
+            "next_dependency": next_dependency,
+            "persist_until": (
+                "The need is no longer enabled/effective, or the current satisfying "
+                "item/action is disproven by world observation."
+            ),
+            "evidence": {
+                "need_id": need_id,
+                "effects": list(need.get("effects") or []),
+                "opportunities": opportunities,
+            },
+        })
+
+    pending = [
+        item for item in (progress.get("pending") or [])
+        if isinstance(item, str) and item not in completed
+    ]
+    pending_items = [item for item in pending if item != "returned_home"]
+    exit_goal = goal.get("type") in {
+        "actor_at_exit_location", "actor_outside_start_location",
+        "all_actors_at_exit_location",
+    }
+    if exit_goal:
+        pending_items = []
+    if pending_items:
+        for item_id in pending_items:
+            entity = entities.get(item_id) or {}
+            carried = item_id in inventory
+            location = entity.get("last_seen_location") or entity.get("location")
+            if carried:
+                blocker = f"{item_id} is carried but not yet delivered."
+                next_dependency = "Reach the earned objective destination and deliver it."
+                plan = [f"Keep {item_id} carried.", next_dependency]
+            elif location:
+                blocker = f"{item_id} was last observed at {location}."
+                next_dependency = f"Reach the earned location {location} and acquire it."
+                plan = [next_dependency, f"Deliver {item_id} at the objective location."]
+            else:
+                blocker = f"{item_id} has no earned location yet."
+                next_dependency = "Explore the earned untried frontier without guessing a location."
+                plan = [next_dependency, f"Acquire and deliver {item_id}."]
+            tracks.append({
+                "id": f"goal:{item_id}",
+                "objective": f"Complete {item_id}.",
+                "status": "active",
+                "blocker": blocker,
+                "plan": plan,
+                "next_dependency": next_dependency,
+                "persist_until": (
+                    "World verification completes this condition or observation disproves "
+                    "the current earned location."
+                ),
+                "evidence": {
+                    "pending_item": item_id,
+                    "carried": carried,
+                    "last_seen_location": location,
+                },
+            })
+    else:
+        if exit_goal:
+            doors = [
+                entity for entity in entities.values()
+                if isinstance(entity, dict)
+                and entity.get("kind") == "door"
+            ]
+            for index, door in enumerate(doors):
+                requirements = [
+                    str((action.get("target_requirements") or {}).get(door.get("id")) or "")
+                    for action in observation.get("actions") or []
+                    if isinstance(action, dict)
+                ]
+                if any("locked" in requirement.casefold() for requirement in requirements):
+                    doors[index] = {**door, "locked": True}
+            visible_doors = [
+                entity for entity in doors
+                if entity.get("id") in visible
+            ]
+            candidates = visible_doors or doors
+            locked = next((
+                entity for entity in candidates if entity.get("locked") is True
+            ), None)
+            closed = next((
+                entity for entity in candidates
+                if entity.get("locked") is not True and entity.get("open") is not True
+            ), None)
+            open_exit = next((
+                entity for entity in candidates
+                if entity.get("open") is True and entity.get("locked") is not True
+            ), None)
+            if locked:
+                lock_entity = entities.get(locked.get("lock_id")) or locked
+                lock_key_id = lock_entity.get("key_id") or locked.get("key_id")
+                matching_key = next((
+                    entity_id for entity_id, entity in entities.items()
+                    if entity_id
+                    and (entity.get("kind") == "item")
+                    and entity_id == lock_key_id
+                ), None)
+                if matching_key and matching_key in inventory:
+                    blocker = (
+                        f"{locked['id']} is locked and its matching key "
+                        f"{matching_key} is carried."
+                    )
+                    next_dependency = (
+                        f"Resolve the lock with carried {matching_key}."
+                    )
+                elif matching_key:
+                    blocker = (
+                        f"{locked['id']} is locked and matching key "
+                        f"{matching_key} is observed."
+                    )
+                    next_dependency = (
+                        f"Acquire observed {matching_key} to resolve the lock."
+                    )
+                else:
+                    blocker = f"{locked['id']} is locked; no matching key is earned yet."
+                    next_dependency = "Find the earned prerequisite for the locked exit."
+                plan = [
+                    next_dependency,
+                    f"Open {locked['id']} after the lock state changes.",
+                    f"Cross {locked['id']} when it is open.",
+                ]
+                evidence = locked
+            elif closed:
+                blocker = f"{closed['id']} is closed but not locked."
+                next_dependency = f"Open {closed['id']} using the advertised action."
+                plan = [next_dependency, f"Cross {closed['id']} when it is open."]
+                evidence = closed
+            elif open_exit:
+                blocker = f"{open_exit['id']} is open and ready to cross."
+                next_dependency = f"Use the open route {open_exit['id']}."
+                plan = [next_dependency]
+                evidence = open_exit
+            else:
+                blocker = "No exit-route state is currently earned."
+                next_dependency = "Explore the earned untried frontier."
+                plan = [next_dependency]
+                evidence = {}
+            tracks.append({
+                "id": "goal:exit",
+                "objective": str(goal.get("objective") or "Reach the exit."),
+                "status": "active",
+                "blocker": blocker,
+                "plan": plan,
+                "next_dependency": next_dependency,
+                "persist_until": (
+                    "World verification completes the exit goal or observation changes "
+                    "the route's earned lock/open state."
+                ),
+                "evidence": {
+                    "door": evidence.get("id"),
+                    "locked": evidence.get("locked"),
+                    "open": evidence.get("open"),
+                    "key_id": (
+                        entities.get(evidence.get("lock_id"), {}).get("key_id")
+                        or evidence.get("key_id")
+                    ),
+                    "available_actions": sorted(actions),
+                },
+            })
+    return tracks
+
+
+def frontier_summary(
+        observation: dict[str, Any], memory: dict[str, Any]) -> FrontierSummary:
+    current = (observation.get("self") or {}).get("location_id")
+    visited = list((memory.get("visited_locations") or {}).keys())
+    visited_set = set(visited)
+    recent = memory.get("recent") or []
+    route_memory = (memory.get("route_memory") or {}).get("edges") or {}
+    route_counts: dict[str, int] = {}
+    for edge in route_memory.values():
+        route_id = edge.get("route_id")
+        if isinstance(route_id, str):
+            route_counts[route_id] = route_counts.get(route_id, 0) + 1
+    go_actions = {
+        action.get("id"): action for action in observation.get("actions") or []
+        if action.get("id") == "go"
+    }.get("go")
+    requirements = (go_actions or {}).get("target_requirements") or {}
+    exits = []
+    for entity_id, entity in (memory.get("known_entities") or {}).items():
+        if not isinstance(entity, dict) or entity.get("kind") != "door":
+            continue
+        destination = entity.get("leads_to")
+        attempts = [
+            entry for entry in recent
+            if entry.get("action_id") == "go"
+            and (entry.get("arguments") or {}).get("target") == entity_id
+        ]
+        no_change = sum(not entry.get("made_progress", False) for entry in attempts)
+        blocked_reason = requirements.get(entity_id)
+        if blocked_reason:
+            state = "blocked"
+        elif entity.get("locked") is True:
+            state = "blocked"
+        elif no_change >= 3:
+            state = "exhausted"
+        elif destination in visited_set or attempts:
+            state = "traversed"
+        else:
+            state = "untried"
+        exits.append(FrontierExit(
+            id=entity_id,
+            location_id=entity.get("last_seen_location"),
+            destination_id=destination,
+            state=state,
+            open=entity.get("open"),
+            locked=entity.get("locked"),
+            blocked_reason=blocked_reason,
+            traversal_count=len(attempts),
+            no_change_count=no_change,
+            provenance=(
+                f"Observed at {entity.get('last_seen_location') or 'an earned location'}; "
+                f"{len(attempts)} recent attempts."
+            ),
+        ))
+    exhaustion = _exhausted_travel_cycles(recent, current)
+    exhausted_signatures = {
+        entry["route_id"] for entry in exhaustion
+        if isinstance(entry.get("route_id"), str)
+    }
+    for exit_item in exits:
+        if exit_item.id in exhausted_signatures:
+            exit_item.state = "exhausted"
+            exit_item.no_change_count = max(
+                exit_item.no_change_count,
+                next(entry["attempts"] for entry in exhaustion
+                     if entry.get("route_id") == exit_item.id))
+    return FrontierSummary(
+        current_location_id=current,
+        visited_location_ids=visited[-40:],
+        exits=sorted(exits, key=lambda item: item.id)[-16:],
+        exhausted_cycles=exhaustion[-2:],
+        new_frontier_locations=[
+            entity_id for entity_id in visited
+            if entity_id != current and entity_id not in {
+                entry.get("location_id") for entry in recent
+                if isinstance(entry, dict)
+            }
+        ][-8:],
+    )
+
+
+def _exhausted_travel_cycles(
+        recent: list[dict[str, Any]],
+        current_location: str | None) -> list[dict[str, Any]]:
+    movement = [
+        entry for entry in recent
+        if entry.get("action_id") == "go"
+    ][-12:]
+    cycles: list[dict[str, Any]] = []
+    for width in (2, 3, 4, 5, 6):
+        minimum_repeats = width * 2
+        if len(movement) < minimum_repeats:
+            continue
+        locations = [
+            entry.get("location_id") for entry in movement
+            if entry.get("location_id")
+        ]
+        if len(locations) < minimum_repeats:
+            continue
+        pattern = locations[-width:]
+        repetitions = 0
+        for end in range(len(locations), 0, -width):
+            if locations[max(0, end - width):end] != pattern:
+                break
+            repetitions += 1
+        if repetitions >= 2:
+            route_entries = movement[-width * min(repetitions, 3):]
+            route_ids = sorted({
+                str((entry.get("arguments") or {}).get("target"))
+                for entry in route_entries
+                if (entry.get("arguments") or {}).get("target")
+            })
+            for route_id in route_ids:
+                cycles.append({
+                    "route_id": route_id,
+                    "locations": pattern,
+                    "current_location_id": current_location,
+                    "attempts": sum(
+                        (entry.get("arguments") or {}).get("target") == route_id
+                        for entry in route_entries),
+                    "changed_state": any(
+                        entry.get("made_progress") for entry in route_entries),
+                    "retry_after": (
+                        "new discovery, newly opened route, changed capacity, "
+                        "new key/tool, or changed observation"
+                    ),
+                })
+            break
+    return cycles
+
+
+def missing_goal_frontiers(
+        observation: dict[str, Any], memory: dict[str, Any],
+        frontier: FrontierSummary) -> list[MissingGoalFrontier]:
+    pending = list((memory.get("goal_progress") or {}).get("pending") or [])
+    inventory = {
+        item.get("id") for item in (observation.get("self") or {}).get("inventory") or []
+        if item.get("id")
+    }
+    known = memory.get("known_entities") or {}
+    visited = set(frontier.visited_location_ids)
+    exits = frontier.exits
+    candidate_locations = [
+        exit_item.destination_id or exit_item.id
+        for exit_item in exits
+        if exit_item.state == "untried"
+    ]
+    candidate_locations += [
+        entity_id for entity_id, entity in known.items()
+        if isinstance(entity, dict)
+        and entity.get("kind") == "container"
+        and entity.get("open") is not True
+        and entity_id not in candidate_locations
+    ]
+    summaries = []
+    for item_id in pending:
+        if item_id == "returned_home":
+            summaries.append(MissingGoalFrontier(
+                pending_item=item_id,
+                state="last_seen",
+                last_seen_location_id=(
+                    memory.get("previous_location_id")
+                    if item_id in visited else None
+                ),
+                candidate_frontier_location_ids=[],
+                provenance="Required by current world goal verification.",
+            ))
+            continue
+        if item_id in inventory:
+            state = "carried"
+            location = None
+            blocked = None
+        elif item_id in known:
+            entity = known[item_id] or {}
+            location = entity.get("last_seen_location") or entity.get("location")
+            requirements = [
+                reason for exit_item in exits
+                for reason in [exit_item.blocked_reason]
+                if reason and exit_item.destination_id == location
+            ]
+            state = "unreachable" if requirements else "last_seen"
+            blocked = requirements[0] if requirements else None
+        else:
+            state = "unobserved"
+            location = None
+            blocked = None
+        summaries.append(MissingGoalFrontier(
+            pending_item=item_id,
+            state=state,
+            last_seen_location_id=location,
+            blocked_reason=blocked,
+            candidate_frontier_location_ids=(
+                    candidate_locations[:6] if state == "unobserved" else []),
+            provenance=(
+                "Carried in current observation." if state == "carried"
+                else f"Remembered from observation at {location}." if location
+                else "Listed as pending, but no earned entity location exists."
+            ),
+        ))
+    return summaries
+
+
+def earned_item_summaries(
+        observation: dict[str, Any],
+        memory: dict[str, Any]) -> list[EarnedItemSummary]:
+    inventory = observation.get("self", {}).get("inventory") or []
+    carried = {item.get("id"): item for item in inventory if item.get("id")}
+    known = memory.get("known_entities") or {}
+    pending = set((memory.get("goal_progress") or {}).get("pending") or [])
+    visible_items = {
+        entity.get("id"): entity
+        for entity in observation.get("visible_entities") or []
+        if isinstance(entity, dict) and entity.get("id")
+    }
+    relevant = [
+        *carried,
+        *(entity_id for entity_id in pending if entity_id in known),
+        *(entity_id for entity_id in visible_items if (
+            visible_items[entity_id].get("kind") != "door"
+            and (
+                visible_items[entity_id].get("kind") != "container"
+                or entity_id in carried
+            ))),
+    ]
+    summaries = []
+    for entity_id in dict.fromkeys(relevant):
+        item = {
+            **(known.get(entity_id) or {}),
+            **(visible_items.get(entity_id) or {}),
+            **(carried.get(entity_id) or {}),
+        }
+        if not isinstance(item, dict) or item.get("kind") == "door":
+            continue
+        name = str(item.get("name") or entity_id)
+        text = f"Observed {name}."
+        if entity_id in pending:
+            classification = "pending_objective"
+            use = "Required by the current world verification."
+        elif item.get("food"):
+            classification = "blocking_need_item"
+            use = "Observed as food."
+        elif any(term in name.casefold() for term in ("key", "tool")) and any(
+                lock.get("locked") is True
+                and (
+                    str((lock.get("id") or "")).casefold() in name.casefold()
+                    or "key" in name.casefold()
+                )
+                for lock in known.values()
+                if isinstance(lock, dict)
+                and lock.get("kind") in {"lock", "door"}):
+            classification = "observed_key_or_tool"
+            use = f"Observed {name.lower()} may operate an advertised lock or task."
+        else:
+            classification = "unknown"
+            use = None
+        summaries.append(EarnedItemSummary(
+            id=entity_id,
+            name=name,
+            location_id=item.get("location") or item.get("last_seen_location"),
+            carried=entity_id in carried,
+            inventory_units=int(item.get("inventory_units") or 1),
+            classification=classification,
+            remaining_observed_use=use,
+            provenance=text,
+        ))
+    ordered = sorted(summaries, key=lambda item: (
+        0 if item.classification == "pending_objective"
+        else 1 if item.classification == "blocking_need_item"
+        else 2 if item.classification == "observed_key_or_tool"
+        else 3,
+        item.id,
+    ))
+    return ordered[:10]
+
+
+def capacity_summary(
+        observation: dict[str, Any],
+        items: list[EarnedItemSummary]) -> CapacitySummary:
+    self_state = observation.get("self") or {}
+    body = self_state.get("body") or {}
+    carrying = body.get("carrying") or {}
+    limit = carrying.get("limit", self_state.get("capacity"))
+    used = carrying.get("used")
+    if not isinstance(used, int):
+        used = sum(
+            int(item.get("inventory_units") or 1)
+            for item in self_state.get("inventory") or []
+        )
+    remaining = max(0, int(limit) - used) if isinstance(limit, int) else None
+    by_id = {item.id: item for item in items}
+    carried_ids = [
+        item.get("id") for item in self_state.get("inventory") or []
+        if isinstance(item.get("id"), str)
+    ]
+    reserved = [
+        item_id for item_id in carried_ids
+        if by_id.get(item_id) and by_id[item_id].classification in {
+            "pending_objective", "blocking_need_item"}
+    ]
+    reusable = [
+        item_id for item_id in carried_ids
+        if by_id.get(item_id) and by_id[item_id].classification == "observed_key_or_tool"
+    ]
+    unclassified = [
+        item_id for item_id in carried_ids
+        if item_id not in set(reserved + reusable)
+    ]
+    drop_actions = []
+    descriptor = next((
+        action for action in observation.get("actions") or []
+        if action.get("id") == "drop"
+    ), None)
+    if descriptor is not None:
+        for target in descriptor.get("targets") or []:
+            if target in carried_ids:
+                drop_actions.append({
+                    "target": target,
+                    "units_freed": by_id.get(target).inventory_units if by_id.get(target) else 1,
+                })
+    fit_after_drop = {}
+    for drop in drop_actions:
+        item_id = str(drop["target"])
+        freed = int(drop["units_freed"])
+        fit_after_drop[item_id] = sorted({
+            item_id_candidate.id for item_id_candidate in items
+            if not item_id_candidate.carried
+            and (remaining is None
+                 or remaining + freed >= item_id_candidate.inventory_units)
+        })
+    remaining_use = {
+        item.id: item.remaining_observed_use
+        for item in items
+        if item.carried and item.remaining_observed_use
+    }
+    return CapacitySummary(
+        limit=int(limit) if isinstance(limit, int) else None,
+        used=used,
+        remaining=remaining,
+        reserved_item_ids=reserved,
+        reusable_item_ids=reusable,
+        unclassified_item_ids=unclassified,
+        drop_actions=drop_actions,
+        fit_after_drop=fit_after_drop,
+        remaining_observed_use=remaining_use,
+    )
+
+
+def _candidate_exhausted_travel(
+        action_id: str, arguments: dict[str, Any],
+        memory: dict[str, Any]) -> bool:
+    if action_id != "go":
+        return False
+    target = arguments.get("target")
+    recent = memory.get("recent") or []
+    current = (memory.get("last_observation") or {}).get(
+        "self", {}).get("location_id")
+    return any(
+        cycle.get("route_id") == target
+        for cycle in _exhausted_travel_cycles(recent, current)
+    )
+
+
+def _candidate_matches_route_intent(
+        action_id: str, arguments: dict[str, Any],
+        observation: dict[str, Any],
+        memory: dict[str, Any],
+        intent: dict[str, Any] | None = None) -> bool:
+    intent = intent if intent is not None else memory.get("route_intent")
+    if not isinstance(intent, dict):
+        return True
+    target_id = intent.get("target_id")
+    kind = intent.get("kind")
+    current = (observation.get("self") or {}).get("location_id")
+    known = memory.get("known_entities") or {}
+    visible = {
+        entity.get("id") for entity in observation.get("visible_entities") or []
+        if entity.get("id")
+    }
+    inventory = {
+        item.get("id") for item in observation.get("self", {}).get("inventory") or []
+        if item.get("id")
+    }
+    direct_target = arguments.get("target") == target_id
+    if kind == "acquire_known_item":
+        if target_id in visible:
+            if direct_target and action_id in {"take", "open", "read", "search"}:
+                return True
+            drop = next((
+                action for action in observation.get("actions") or []
+                if action.get("id") == "drop"
+            ), None)
+            if drop is not None and action_id == "drop":
+                return True
+            return False
+        destination = (known.get(target_id) or {}).get(
+            "last_seen_location") or (known.get(target_id) or {}).get("location")
+        return action_id == "go" and arguments.get("target") in _next_earned_route_targets(
+            memory, current, destination)
+    if kind == "return_to_objective_location":
+        if current == target_id:
+            return action_id in {"drop", "deliver", "place", "give"}
+        return action_id == "go" and arguments.get("target") in _next_earned_route_targets(
+            memory, current, target_id)
+    if kind == "explore_frontier":
+        if (
+            action_id == "go" and arguments.get("target") == target_id
+            or direct_target and action_id in {"open", "unlock", "look", "search"}
+        ):
+            return True
+        destination = (known.get(target_id) or {}).get(
+            "last_seen_location") or (known.get(target_id) or {}).get("location")
+        return action_id == "go" and arguments.get("target") in _next_earned_route_targets(
+            memory, current, destination)
+    if kind == "resolve_observed_prerequisite":
+        destination = (known.get(target_id) or {}).get(
+            "last_seen_location") or (known.get(target_id) or {}).get("location")
+        if target_id in visible or target_id in inventory:
+            return direct_target or arguments.get("item") == target_id
+        return action_id == "go" and arguments.get("target") in _next_earned_route_targets(
+            memory, current, destination)
+    return True
+
+
+def _next_earned_route_targets(
+        memory: dict[str, Any],
+        origin: str | None,
+        destination: str | None) -> set[str]:
+    if not origin or not destination or origin == destination:
+        return set()
+    graph: dict[str, list[tuple[str, str]]] = {}
+    for edge in ((memory.get("route_memory") or {}).get("edges") or {}).values():
+        start = edge.get("origin")
+        finish = edge.get("destination")
+        route = edge.get("route_id") or edge.get("arguments", {}).get("target")
+        if isinstance(start, str) and isinstance(finish, str) and isinstance(route, str):
+            graph.setdefault(start, []).append((finish, route))
+            graph.setdefault(finish, []).append((start, route))
+    queue = [(origin, [])]
+    seen = {origin}
+    while queue:
+        location, routes = queue.pop(0)
+        if location == destination:
+            return {routes[0]} if routes else set()
+        for next_location, route in graph.get(location, []):
+            if next_location in seen:
+                continue
+            seen.add(next_location)
+            queue.append((next_location, routes + [route]))
+    return set()
+
+
 def agency_messages(
         name: str,
         persona: dict[str, Any],
@@ -246,6 +1192,7 @@ def agency_messages(
         *, prompt_guardrails: bool = True,
         notebook_updates: bool = True,
         plan_steps: bool = True,
+        route_intents: bool = True,
         strict: bool = False) -> list[dict[str, str]]:
     documents = persona.get("documents") if isinstance(persona, dict) else None
     if isinstance(documents, dict):
@@ -266,15 +1213,31 @@ def agency_messages(
         optional.append('"notes":["short belief"]')
     if plan_steps:
         optional.append('"plan_steps":[...]')
-    response_contract = 'Return only {"choice":"A","reason":"one sentence"}'
+    if route_intents:
+        response_contract = (
+            'Return {"choice":"A","reason":"one sentence","route_intent":'
+            '{"kind":"acquire_known_item|return_to_objective_location|'
+            'explore_frontier|resolve_observed_prerequisite","target_id":"earned ID",'
+            '"evidence":"earned fact","reason":"short","max_turns":4}}')
+    else:
+        response_contract = 'Return only {"choice":"A","reason":"one sentence"}'
     if optional:
-        response_contract += " and optional " + " or ".join(optional)
-    response_contract += "."
+        response_contract += (" with optional " if route_intents else " and optional ") \
+            + " or ".join(optional)
+    response_contract += (
+        ' Include "dependency_plans":[{"track_id":"active track id",'
+        '"objective":"your concise objective","steps":["earned step"],'
+        '"next_dependency":"earned current blocker",'
+        '"invalidates_when":"world evidence that disproves the plan",'
+        '"evidence_ids":["earned ids"]}] for every active dependency_track.'
+    )
     strict_rule = (
         "The controller does not rank, recommend, veto for safety, or substitute an action in "
         "this mode. Choose for yourself from the legally advertised options; the world is the "
         "authority on what happens. Recent attempts are supplied only as earned memory so you can "
-        "recognize repeated unchanged results; they are not filtered for you."
+        "recognize repeated unchanged results; they are not filtered for you. Treat "
+        "inspection_ledger entries as authoritative: repeated inspection of an unchanged target "
+        "has already yielded no new facts and requires a genuine target-state change before retry."
         if strict else
         "Treat visible state and earned progress as facts. Do not repeat a state change "
         "already completed. If an exit is open, choose go rather than open when you are ready "
@@ -288,6 +1251,12 @@ def agency_messages(
         f"nothing. {strict_rule} "
         "Before dropping or using an item destructively, check Needed later and warnings. "
         "When an enabled body need blocks movement, satisfy that need before continuing the route. "
+        "If direct_need_opportunities identifies a carried or reachable item with an advertised "
+        "satisfying action, use that opportunity before discarding the item, acquiring a duplicate, "
+        "or pursuing unrelated work. "
+        "Keep each active dependency_track as an earned plan until world evidence completes or "
+        "disproves it. The controller supplies the blocker and evidence; derive the plan, "
+        "steps and next dependency yourself. Do not copy a controller-selected action. "
         "Do not risk an irreplaceable carried item unless the benefit is clear. Carrying goal items "
         "is not completion; put them down where the goal says. "
         f"{guardrails}\n\n"
@@ -318,21 +1287,28 @@ def agency_messages(
         entry = recent[-1]
         last = f"{entry.get('action_id')}: {entry.get('outcome')}, {entry.get('explanation', '')}"
     notes = memory.get("notebook") or []
-    nav = (memory.get("navigation") or {})
-    known_places = {
-        "unexplored_exits": [
-            {"id": entity_id, **{key: item[key] for key in ("name", "leads_to") if key in item}}
-            for entity_id, item in (memory.get("known_entities") or {}).items()
-            if isinstance(item, dict) and item.get("kind") == "door"
-            and item.get("leads_to") not in (memory.get("visited_locations") or {})
-        ],
-        "visited": list((memory.get("visited_locations") or {}).keys())[-10:],
-        "navigation": nav,
-    }
+    items = earned_item_summaries(observation, memory)
+    frontier = frontier_summary(observation, memory)
+    missing_frontiers = missing_goal_frontiers(observation, memory, frontier)
     user = {
         "goal": goal.get("objective"),
         "still_needed": current_situation.get("pending", []),
         "needed_later": current_situation.get("required_later", []),
+        "direct_need_opportunities": direct_need_opportunities(observation),
+        "dependency_tracks": earned_dependency_tracks(goal, observation, memory),
+        "authored_dependency_plans": list(
+            (memory.get("agency_dependency_plans") or {}).values()),
+        **({"active_route_intent": memory["route_intent"]}
+           if isinstance(memory.get("route_intent"), dict) else {}),
+        "frontier": frontier.model_dump(mode="json"),
+        "missing_goal_frontier": [
+            item.model_dump(mode="json") for item in missing_frontiers
+        ],
+        "earned_items": [
+            item.model_dump(mode="json") for item in items
+        ],
+        "capacity_state": capacity_summary(
+            observation, items).model_dump(mode="json"),
         **({"blocked_last_turn": current_situation["blocked_last_turn"]}
            if "blocked_last_turn" in current_situation else {}),
         "location": {
@@ -356,6 +1332,7 @@ def agency_messages(
             ],
         },
         "last_result": last,
+        "inspection_ledger": inspection_ledger(observation, memory),
         "recent_attempts": [
             {
                 "action": entry.get("action_id"),
@@ -385,7 +1362,6 @@ def agency_messages(
         ],
         "earned_progress": earned_progress(memory),
         "your_notes": list(notes)[-10:],
-        "known_places": known_places,
         "options": [
             {key: option[key] for key in ("letter", "candidate", "tags", "warning")
              if key in option}
@@ -411,6 +1387,117 @@ def persona_preferences(persona: Any) -> list[str]:
                     for match in re.finditer(r"(?im)^\\s*(?:[-*]\\s*)?prefers?\\s*[:\\-]\\s*(.+)$", content)
                 )
     return list(dict.fromkeys(values))[:4]
+
+
+def reflection_messages(
+        name: str,
+        goal: dict[str, Any],
+        observation: dict[str, Any],
+        memory: dict[str, Any],
+        options: list[dict[str, Any]],
+        proposed: dict[str, Any],
+        trigger_reason: str,
+        *,
+        route_intents: bool = True) -> list[dict[str, str]]:
+    response = (
+        '{"approved":true,"choice":"A","reason":"why the proposal should proceed"}'
+        if not route_intents else
+        '{"approved":true,"choice":"A","reason":"why the proposal should proceed",'
+        '"route_intent":{"kind":"acquire_known_item|return_to_objective_location|'
+        'explore_frontier|resolve_observed_prerequisite","target_id":"earned ID",'
+        '"evidence":"earned fact","reason":"short","max_turns":4}}'
+    )
+    response = response[:-1] + (
+        ',"dependency_plans":[{"track_id":"active track id",'
+        '"objective":"your concise objective","steps":["earned step"],'
+        '"next_dependency":"earned current blocker",'
+        '"invalidates_when":"world evidence that disproves the plan",'
+        '"evidence_ids":["earned ids"]}]}'
+    )
+    ledger = inspection_ledger(observation, memory)
+    unchanged_targets = sorted({
+        str(entry["target_id"]) for entry in ledger
+        if entry.get("state_unchanged")
+    })
+    reflected_options = []
+    for option in options:
+        target_id = option.get("arguments", {}).get("target")
+        warning = None
+        if (
+            option.get("action_id") in {"look", "read", "search"}
+            and target_id in unchanged_targets
+        ):
+            matching = [
+                entry for entry in ledger
+                if entry.get("target_id") == target_id
+                and entry.get("action") == option.get("action_id")
+            ]
+            if matching:
+                entry = matching[-1]
+                warning = (
+                    f"{entry['attempts']} prior {entry['action']} attempt(s); "
+                    f"last outcome {entry.get('last_outcome')}; target unchanged."
+                )
+        reflected_options.append({
+            **option,
+            **({"reflection_warning": warning} if warning else {}),
+        })
+    payload = {
+        "goal": goal.get("objective"),
+        "pending": list((memory.get("goal_progress") or {}).get("pending") or []),
+        "location_id": (observation.get("self") or {}).get("location_id"),
+        "proposed_action": proposed,
+        "reflection_trigger": trigger_reason,
+        "inspection_ledger": ledger,
+        "unchanged_inspection_targets": unchanged_targets,
+        "recent_attempts": [
+            {
+                "action": entry.get("action_id"),
+                "arguments": entry.get("arguments") or {},
+                "outcome": entry.get("outcome"),
+                "changed_state": bool(entry.get("made_progress")),
+            }
+            for entry in (memory.get("recent") or [])[-12:]
+            if isinstance(entry, dict)
+        ],
+        "active_route_intent": (
+            memory.get("route_intent")
+            if isinstance(memory.get("route_intent"), dict) else None
+        ),
+        "frontier": frontier_summary(observation, memory).model_dump(mode="json"),
+        "direct_need_opportunities": direct_need_opportunities(observation),
+        "dependency_tracks": earned_dependency_tracks(goal, observation, memory),
+        "authored_dependency_plans": list(
+            (memory.get("agency_dependency_plans") or {}).values()),
+        "options": reflected_options,
+    }
+    return [
+        {
+            "role": "system",
+            "content": (
+                f"You are {name}, reviewing one of your own proposed actions before it is executed. "
+                "The controller has not filtered the advertised options. Use only the earned facts "
+                "below. Reject a repeated inspection when its target is unchanged and its last "
+                "outcome was NO_CHANGE, reject an exhausted travel action, and avoid dropping a "
+                "pending objective item away from its destination. Do not switch from one "
+                "inspection verb to another on an unchanged target: choose a different target or "
+                "a genuinely state-changing action. If the proposal still has a reflection_warning, "
+                "approved must be false. "
+                "If a direct_need_opportunity matches the proposed target, reject dropping or "
+                "leaving that item when its satisfying action is advertised. If approved is false, "
+                "choose a different advertised letter. Prefer a proposal that advances the "
+                "next_dependency of an active dependency_track, unless the action creates a "
+                "necessary prerequisite such as capacity for a blocking need. "
+                "If approved is true, keep the proposed letter; "
+                "never approve an unchanged inspection or exhausted route. "
+                f"Return only {response}."
+            ),
+        },
+        {
+            "role": "user",
+            "content": json.dumps(payload, ensure_ascii=True, separators=(",", ":")),
+        },
+    ]
 
 
 def sampled_choice(
@@ -604,10 +1691,97 @@ def _candidate_is_futile(
     if action_id in {"look", "read", "search"} and isinstance(
             remembered.get("inspection"), dict):
         inspection = remembered["inspection"]
-        if inspection.get(action_id, 0) > 0 and not inspection.get(
-                "needs_reinspection", False):
-            return True
+        if inspection.get(action_id, 0) > 0:
+            fingerprint = inspection.get("state_fingerprint")
+            if (
+                fingerprint
+                and fingerprint == inspection_state_fingerprint(remembered)
+                and (
+                    not inspection.get("needs_reinspection", False)
+                    or inspection.get("invalidated_by") == "world_change"
+                )
+            ):
+                return True
+            if not fingerprint and not inspection.get("needs_reinspection", False):
+                return True
     return False
+
+
+def _candidate_has_exhausted_key_use(
+        action_id: str,
+        arguments: dict[str, Any],
+        known_entities: dict[str, Any],
+        memory: dict[str, Any] | None = None) -> bool:
+    if action_id != "take":
+        return False
+    target_id = arguments.get("target")
+    if target_id in set((memory or {}).get("exhausted_item_uses") or []):
+        return True
+    matched_locks = [
+        entity for entity in known_entities.values()
+        if isinstance(entity, dict) and entity.get("key_id") == target_id
+    ]
+    return bool(matched_locks) and not any(
+        entity.get("locked") is True for entity in matched_locks)
+
+
+def inspection_state_fingerprint(entity: dict[str, Any]) -> str:
+    state = {
+        key: value for key, value in entity.items()
+        if key not in {"inspection", "last_seen_location"}
+    }
+    return json.dumps(state, sort_keys=True, separators=(",", ":"))
+
+
+def inspection_ledger(
+        observation: dict[str, Any],
+        memory: dict[str, Any]) -> list[dict[str, Any]]:
+    visible = {
+        entity.get("id"): entity for entity in observation.get("visible_entities") or []
+        if isinstance(entity, dict) and entity.get("id")
+    }
+    ledger: list[dict[str, Any]] = []
+    for entity_id, remembered in (memory.get("known_entities") or {}).items():
+        if entity_id not in visible or not isinstance(remembered, dict):
+            continue
+        inspection = remembered.get("inspection")
+        if not isinstance(inspection, dict):
+            continue
+        current = {**remembered, **visible[entity_id]}
+        current_fingerprint = inspection_state_fingerprint(current)
+        state_fingerprint = inspection.get("state_fingerprint")
+        unchanged = (
+            bool(state_fingerprint)
+            and state_fingerprint == current_fingerprint
+            and (
+                not inspection.get("needs_reinspection", False)
+                or inspection.get("invalidated_by") == "world_change"
+            )
+        )
+        actions = [
+            action for action in ("look", "read", "search")
+            if int(inspection.get(action) or 0) > 0
+        ]
+        if not actions:
+            continue
+        for action in actions:
+            last_outcome = (
+                inspection.get("last_outcome")
+                if inspection.get("last_action") == action else None
+            )
+            ledger.append({
+                "target_id": entity_id,
+                "action": action,
+                "attempts": int(inspection.get(action) or 0),
+                "last_outcome": last_outcome,
+                "state_unchanged": unchanged,
+                "retry_condition": (
+                    "Only after the target's own state changes or a successful action "
+                    "changes its contents."
+                    if unchanged else "The target changed; one fresh inspection is reasonable."
+                ),
+            })
+    return ledger[-12:]
 
 
 def _candidate_warning(
@@ -615,6 +1789,12 @@ def _candidate_warning(
         current_inventory: list[Any] | None = None) -> str | None:
     target = arguments.get("target")
     required = memory.get("required_later") or []
+    pending = set((memory.get("goal_progress") or {}).get("pending") or [])
+    if action_id == "drop" and target in pending:
+        return (
+            f"{target} is still a pending goal item; drop it only at the required "
+            "objective location."
+        )
     if target:
         for entry in required:
             if isinstance(entry, dict) and entry.get("item") == target:

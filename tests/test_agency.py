@@ -6,7 +6,10 @@ import pytest
 
 from npc_sim import agency
 from npc_sim.controller import Controller
-from npc_sim.models import AgencyChoice, AgencyConfig, AppConfig, Decision, ExternalAgentConfig
+from npc_sim.models import (
+    AgencyChoice, AgencyConfig, AgencyDependencyPlan, AppConfig, Decision,
+    ExternalAgentConfig,
+)
 from npc_sim.storage import read_json
 from npc_sim.agency_training import CASES, export
 
@@ -29,7 +32,13 @@ class AgencyProxy:
             (option["letter"] for option in options if "open box" in option["candidate"]),
             options[0]["letter"],
         )
-        return AgencyChoice(choice=selected, reason="Open the visible container."), {
+        return AgencyChoice(
+            choice=selected, reason="Open the visible container.",
+            route_intent={
+                "kind": "explore_frontier", "target_id": "box",
+                "evidence": "The box is a visible untried container.",
+                "reason": "Inspect the box for useful progress.",
+            }), {
             "usage": {"prompt_tokens": 200, "completion_tokens": 12},
             "choice_logprobs": None,
         }
@@ -149,6 +158,37 @@ def test_agency_shortlist_excludes_exhausted_inspection():
     assert agency.decision_candidates(observation, memory, set()) == []
 
 
+def test_agency_shortlist_keeps_unchanged_chest_search_exhausted():
+    observation = {
+        "actions": [{
+            "id": "search", "availability": "available", "targets": ["green-chest"],
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "target": {"type": "string", "enum": ["green-chest"]}},
+                "required": ["target"], "additionalProperties": False},
+        }],
+        "visible_entities": [{
+            "id": "green-chest", "kind": "container", "open": True, "locked": False,
+        }],
+        "self": {"location_id": "old-workshop", "inventory": []},
+    }
+    chest = dict(observation["visible_entities"][0])
+    chest["last_seen_location"] = "old-workshop"
+    chest["inspection"] = {
+        "count": 1, "search": 1, "needs_reinspection": True,
+        "invalidated_by": "world_change",
+        "state_fingerprint": agency.inspection_state_fingerprint(chest),
+    }
+    memory = {
+        "known_entities": {"green-chest": chest},
+        "recent": [{
+            "action_id": "go", "outcome": "APPLIED", "made_progress": False,
+        }],
+    }
+
+    assert agency.decision_candidates(observation, memory, set()) == []
+
+
 def test_agency_shortlist_supports_observed_game_integer_domains():
     observation = {
         "actions": [{
@@ -203,6 +243,695 @@ def test_blocking_food_need_tags_capacity_and_food_recovery():
 
     assert "frees capacity for food recovery" in candidates["drop"].tags
     assert "food need recovery" in candidates["take"].tags
+
+
+def test_direct_need_preflight_prefers_carried_food_before_drop(
+        agency_controller):
+    observation = {
+        "location": {"id": "workshop", "description": "A dusty workshop."},
+        "actions": [
+            {
+                "id": "eat", "availability": "available", "targets": ["bread"],
+                "arguments_schema": {
+                    "type": "object", "properties": {
+                        "target": {"type": "string", "enum": ["bread"]}},
+                    "required": ["target"], "additionalProperties": False},
+            },
+            {
+                "id": "drop", "availability": "available", "targets": ["bread"],
+                "arguments_schema": {
+                    "type": "object", "properties": {
+                        "target": {"type": "string", "enum": ["bread"]}},
+                    "required": ["target"], "additionalProperties": False},
+            },
+        ],
+        "visible_entities": [{
+            "id": "bread", "name": "Bread roll", "food": True, "kind": "item",
+        }],
+        "self": {
+            "location_id": "workshop",
+            "inventory": [{"id": "bread", "name": "Bread roll", "food": True}],
+            "needs": [{
+                "id": "food", "enabled": True, "level": 100,
+                "effects": ["Movement is blocked."],
+            }],
+        },
+    }
+    memory = {
+        "goal_progress": {"pending": []},
+        "known_entities": {
+            "bread": {"id": "bread", "name": "Bread roll", "food": True},
+        },
+        "recent": [],
+        "agent_profile": {"name": "Traveler", "documents": {}},
+    }
+    opportunities = agency.direct_need_opportunities(observation)
+    messages = agency.agency_messages(
+        "Traveler", memory["agent_profile"], {"objective": "Leave."},
+        observation, memory, [], agency.situation(memory))
+    payload = json.loads(messages[1]["content"])
+    drop = next(
+        candidate for candidate in agency.decision_candidates(
+            observation, memory, set())
+        if candidate.action_id == "drop")
+    agency_controller.observation = observation
+    agency_controller.memory = memory
+    decision = agency.as_decision(
+        drop, AgencyChoice(
+            choice="A", reason="Discard the bread.",
+            route_intent={
+                "kind": "resolve_observed_prerequisite",
+                "target_id": "bread",
+                "evidence": "Bread is carried and edible.",
+                "reason": "Resolve hunger.",
+            }))
+
+    assert opportunities == [{
+        "need_id": "food",
+        "effects": ["Movement is blocked."],
+        "target_id": "bread",
+        "action_id": "eat",
+        "carried": True,
+        "visible": True,
+        "provenance": (
+            "bread is carried; eat is currently advertised for this blocking need."
+        ),
+    }]
+    assert payload["direct_need_opportunities"] == opportunities
+    assert drop.warning == (
+        "bread can currently satisfy the active food need via eat; "
+        "use it first instead of discarding it."
+    )
+    assert agency_controller._agency_reflection_reason(decision, drop).startswith(
+        "bread can satisfy the active food need through eat")
+
+
+def test_direct_need_preflight_retains_food_acquisition_commitment_after_freeing_capacity(
+        agency_controller):
+    observation = {
+        "location": {"id": "workshop"},
+        "actions": [
+            {
+                "id": "take", "availability": "available",
+                "targets": ["bread", "workshop-key"],
+                "arguments_schema": {
+                    "type": "object", "properties": {
+                        "target": {
+                            "type": "string",
+                            "enum": ["bread", "workshop-key"],
+                        }},
+                    "required": ["target"], "additionalProperties": False},
+            },
+        ],
+        "visible_entities": [
+            {
+                "id": "bread", "name": "Bread roll", "food": True,
+                "kind": "item", "inventory_units": 1,
+            },
+            {
+                "id": "workshop-key", "name": "Iron key",
+                "kind": "item", "inventory_units": 1,
+            },
+        ],
+        "self": {
+            "location_id": "workshop", "capacity": 1, "inventory_units": 0,
+            "inventory": [],
+            "body": {"carrying": {"limit": 1, "used": 0}},
+            "needs": [{
+                "id": "food", "enabled": True, "level": 100,
+                "effects": ["Movement is blocked."],
+            }],
+        },
+    }
+    memory = {
+        "known_entities": {
+            "bread": {"id": "bread", "food": True},
+            "workshop-key": {
+                "id": "workshop-key", "kind": "item",
+                "name": "Iron key",
+            },
+        },
+        "goal_progress": {"pending": []},
+        "recent": [],
+    }
+    agency_controller.observation = observation
+    agency_controller.memory = memory
+    candidates, _ = agency.shortlist(
+        observation, memory, set(), 7, 3, 6)
+    bread = next(
+        candidate for candidate in candidates
+        if candidate.action_id == "take"
+        and candidate.arguments == {"target": "bread"})
+    key = next(
+        candidate for candidate in candidates
+        if candidate.action_id == "take"
+        and candidate.arguments == {"target": "workshop-key"})
+
+    assert "direct blocking-need action" in bread.tags
+    reason = agency_controller._agency_reflection_reason(
+        agency.as_decision(
+            key, AgencyChoice(
+                choice="A", reason="Pick up the key again.",
+                route_intent={
+                    "kind": "resolve_observed_prerequisite",
+                    "target_id": "workshop-key",
+                    "evidence": "The key is visible.",
+                    "reason": "Prepare the door.",
+                })),
+        key)
+
+    assert reason and "direct earned action: take bread" in reason
+
+
+def test_direct_need_preflight_allows_drop_that_frees_capacity_for_food(
+        agency_controller):
+    observation = {
+        "actions": [
+            {
+                "id": "take", "availability": "available", "targets": ["bread"],
+                "arguments_schema": {
+                    "type": "object", "properties": {
+                        "target": {"type": "string", "enum": ["bread"]}},
+                    "required": ["target"], "additionalProperties": False},
+            },
+            {
+                "id": "drop", "availability": "available",
+                "targets": ["workshop-key"],
+                "arguments_schema": {
+                    "type": "object", "properties": {
+                        "target": {"type": "string", "enum": ["workshop-key"]}},
+                    "required": ["target"], "additionalProperties": False},
+            },
+        ],
+        "visible_entities": [
+            {
+                "id": "bread", "name": "Bread roll", "food": True,
+                "kind": "item", "inventory_units": 1,
+            },
+            {
+                "id": "workshop-key", "name": "Iron key",
+                "kind": "item", "inventory_units": 1,
+            },
+        ],
+        "self": {
+            "location_id": "workshop",
+            "inventory": [{
+                "id": "workshop-key", "name": "Iron key", "inventory_units": 1,
+            }],
+            "body": {"carrying": {"limit": 1, "used": 1}},
+            "needs": [{
+                "id": "food", "enabled": True, "level": 100,
+                "effects": ["Movement is blocked."],
+            }],
+        },
+    }
+    memory = {
+        "known_entities": {
+            "bread": {"id": "bread", "food": True},
+            "workshop-key": {
+                "id": "workshop-key", "kind": "item", "name": "Iron key",
+            },
+        },
+        "goal_progress": {"pending": []},
+        "recent": [],
+    }
+    agency_controller.observation = observation
+    agency_controller.memory = memory
+    candidate = next(
+        item for item in agency.decision_candidates(observation, memory, set())
+        if item.action_id == "drop")
+    decision = agency.as_decision(
+        candidate, AgencyChoice(
+            choice="A", reason="Free capacity for the bread.",
+            route_intent={
+                "kind": "resolve_observed_prerequisite",
+                "target_id": "bread",
+                "evidence": "Bread is visible and hunger blocks movement.",
+                "reason": "Make room to acquire the food.",
+            }))
+
+    assert agency_controller._agency_reflection_reason(decision, candidate) is None
+
+
+def test_dependency_track_preserves_known_food_source_before_travel():
+    observation = {
+        "actions": [{"id": "go", "availability": "available", "targets": ["door"]}],
+        "self": {
+            "location_id": "passage", "inventory": [],
+            "needs": [{
+                "id": "food", "enabled": True, "level": 85,
+                "effects": [],
+            }],
+        },
+        "visible_entities": [
+            {"id": "door", "kind": "door", "open": True, "locked": False},
+        ],
+    }
+    memory = {
+        "known_entities": {
+            "bread": {
+                "id": "bread", "food": True, "last_seen_location": "workshop",
+            },
+        },
+        "goal_progress": {"pending": [], "completed": []},
+    }
+
+    track = next(
+        item for item in agency.earned_dependency_tracks(
+            {"objective": "Find a way out.", "type": "actor_at_exit_location"},
+            observation, memory)
+        if item["id"] == "need:food")
+
+    assert track["evidence"]["source_id"] == "bread"
+    assert track["evidence"]["last_seen_location"] == "workshop"
+    assert "before committing to travel" in track["next_dependency"]
+
+
+def test_recovered_need_is_removed_from_dependency_tracks():
+    observation = {
+        "actions": [],
+        "self": {
+            "location_id": "workshop", "inventory": [],
+            "needs": [{
+                "id": "food", "enabled": True, "level": 0,
+                "effects": [],
+            }],
+        },
+        "visible_entities": [],
+    }
+    memory = {
+        "known_entities": {},
+        "goal_progress": {"pending": [], "completed": []},
+    }
+
+    tracks = agency.earned_dependency_tracks(
+        {"objective": "Rest.", "type": "none"},
+        observation, memory)
+
+    assert all(track["id"] != "need:food" for track in tracks)
+    assert agency.direct_need_opportunities(observation) == []
+
+
+def test_reflection_checks_travel_before_resolving_known_hunger(
+        agency_controller):
+    agency_controller.observation = {
+        "self": {
+            "location_id": "workshop", "inventory": [], "needs": [{
+                "id": "food", "enabled": True, "level": 85, "effects": [],
+            }],
+        },
+    }
+    agency_controller.memory = {
+        "known_entities": {
+            "bread": {
+                "id": "bread", "food": True, "last_seen_location": "workshop",
+            },
+        },
+        "recent": [],
+        "goal_progress": {"pending": []},
+    }
+    candidate = agency.AgencyCandidate(
+        "go", {"target": "workshop-door"}, ["open exit ready to cross"])
+    decision = agency.as_decision(
+        candidate, AgencyChoice(
+            choice="A", reason="Leave now.",
+            route_intent={
+                "kind": "return_to_objective_location",
+                "target_id": "workshop-door",
+                "evidence": "The exit is visible.",
+                "reason": "Leave.",
+            }))
+
+    assert agency_controller._agency_reflection_reason(
+        decision, candidate).startswith(
+            "Travel would leave an active food need unresolved")
+
+
+def test_completed_key_use_prevents_agency_reacquisition():
+    observation = {
+        "actions": [{
+            "id": "take", "availability": "available", "targets": ["workshop-key"],
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "target": {"type": "string", "enum": ["workshop-key"]}},
+                "required": ["target"], "additionalProperties": False},
+        }],
+        "visible_entities": [{
+            "id": "workshop-key", "kind": "item", "name": "Iron key",
+        }],
+        "self": {"inventory": [], "location_id": "workshop"},
+    }
+    memory = {
+        "known_entities": {"workshop-key": {
+            "id": "workshop-key", "kind": "item", "name": "Iron key",
+        }},
+        "exhausted_item_uses": ["workshop-key"],
+        "recent": [],
+    }
+
+    assert agency.decision_candidates(observation, memory, set()) == []
+
+
+def test_dependency_tracks_keep_parallel_food_and_exit_plans():
+    goal = {
+        "objective": "Find a way out.",
+        "type": "actor_at_exit_location",
+    }
+    observation = {
+        "actions": [
+            {"id": "eat", "availability": "available", "targets": ["bread"]},
+            {"id": "unlock", "availability": "available", "targets": ["door-lock"]},
+        ],
+        "self": {
+            "location_id": "workshop",
+            "inventory": [{"id": "bread", "food": True}],
+            "needs": [{
+                "id": "food", "enabled": True, "level": 100,
+                "effects": ["Movement is blocked."],
+            }],
+        },
+        "visible_entities": [
+            {
+                "id": "workshop-door", "kind": "door", "open": False,
+                "locked": True, "lock_id": "door-lock",
+            },
+            {
+                "id": "door-lock", "kind": "lock", "locked": True,
+                "key_id": "workshop-key",
+            },
+            {"id": "workshop-key", "kind": "item"},
+            {"id": "bread", "kind": "item", "food": True},
+        ],
+    }
+    memory = {
+        "known_entities": {
+            entity["id"]: entity for entity in observation["visible_entities"]
+        },
+        "goal_progress": {"pending": [], "completed": []},
+        "recent": [],
+    }
+
+    tracks = agency.earned_dependency_tracks(goal, observation, memory)
+
+    need = next(track for track in tracks if track["id"] == "need:food")
+    exit_track = next(track for track in tracks if track["id"] == "goal:exit")
+    assert all(track["id"] != "goal:objective" for track in tracks)
+    assert need["next_dependency"] == "Satisfy food with carried bread through eat."
+    assert need["plan"][-1] == "Recheck movement availability after need recovery."
+    assert "workshop-key" in exit_track["next_dependency"]
+    assert exit_track["evidence"]["key_id"] == "workshop-key"
+    assert exit_track["persist_until"].startswith("World verification completes")
+
+
+def test_dependency_track_uses_earned_locked_action_requirement():
+    goal = {
+        "objective": "Find a way out.",
+        "type": "actor_at_exit_location",
+    }
+    observation = {
+        "actions": [{
+            "id": "open", "availability": "unknown",
+            "targets": ["workshop-door"],
+            "target_requirements": {
+                "workshop-door": "The container or door is locked; unlock it first.",
+            },
+        }],
+        "self": {"location_id": "workshop", "inventory": [], "needs": []},
+        "visible_entities": [{
+            "id": "workshop-door", "kind": "door", "open": False,
+        }],
+    }
+    memory = {
+        "known_entities": {
+            "workshop-door": {
+                "id": "workshop-door", "kind": "door", "open": False,
+            },
+        },
+        "goal_progress": {"pending": ["objective"], "completed": []},
+    }
+
+    track = agency.earned_dependency_tracks(
+        goal, observation, memory)[0]
+
+    assert track["id"] == "goal:exit"
+    assert track["evidence"]["locked"] is True
+    assert track["next_dependency"] == "Find the earned prerequisite for the locked exit."
+    assert "Cross workshop-door when it is open." in track["plan"]
+
+
+def test_jammed_container_creates_persistent_obstacle_objective():
+    observation = {
+        "actions": [
+            {"id": "hit", "availability": "available", "targets": ["cabinet"]},
+        ],
+        "self": {
+            "location_id": "workshop",
+            "inventory": [{"id": "mallet", "name": "Mallet", "damage": 20}],
+            "needs": [],
+        },
+        "visible_entities": [{
+            "id": "cabinet", "name": "Wooden cabinet", "kind": "container",
+            "jammed": True, "open": False, "broken": False,
+        }],
+    }
+    memory = {
+        "known_entities": {
+            "cabinet": observation["visible_entities"][0],
+        },
+        "goal_progress": {"pending": [], "completed": []},
+    }
+
+    track = next(
+        item for item in agency.earned_dependency_tracks(
+            {"objective": "Find a way out.", "type": "actor_at_exit_location"},
+            observation, memory)
+        if item["id"] == "obstacle:cabinet"
+    )
+
+    assert track["objective"] == "Unjam Wooden cabinet."
+    assert "carried tool mallet" in track["next_dependency"]
+    assert track["evidence"]["jammed"] is True
+    assert track["persist_until"].startswith("Observation shows the jam removed")
+
+
+def test_post_action_reconciliation_emits_updated_tracks(agency_controller):
+    agency_controller.run = {
+        "decision_policy": "agency",
+        "actor_id": "npc-001",
+        "goal": {"objective": "Find a way out.", "type": "actor_at_exit_location"},
+    }
+    agency_controller.observation = {
+        "actions": [],
+        "self": {"actor_id": "npc-001", "location_id": "workshop",
+                 "inventory": [], "needs": []},
+        "visible_entities": [{
+            "id": "workshop-door", "kind": "door", "open": True, "locked": False,
+        }],
+    }
+    agency_controller.memory = {
+        "known_entities": {},
+        "goal_progress": {"pending": [], "completed": []},
+        "dependency_tracks": [],
+    }
+    events = []
+    agency_controller.emit = lambda kind, payload: events.append((kind, payload))
+
+    tracks = agency_controller._refresh_agency_dependency_tracks(
+        phase="post_action",
+        request={"action_id": "open", "arguments": {"target": "workshop-door"}},
+        result={"outcome": "APPLIED", "code": "APPLIED"})
+
+    assert tracks
+    reconciliation = next(
+        payload for kind, payload in events
+        if kind == "agency_post_action_reconciliation"
+    )
+    assert reconciliation["action_id"] == "open"
+    assert reconciliation["outcome"] == "APPLIED"
+    assert reconciliation["changed_tracks"][0]["change"] == "created"
+    assert reconciliation["tracks"] == tracks
+
+
+def test_post_action_reconciliation_continues_effective_jam_damage(
+        agency_controller):
+    agency_controller.run = {
+        "decision_policy": "agency",
+        "actor_id": "npc-001",
+        "goal": {"objective": "Find a way out.", "type": "actor_at_exit_location"},
+    }
+    agency_controller.observation = {
+        "actions": [
+            {"id": "hit", "availability": "available", "targets": ["cabinet"]},
+        ],
+        "self": {
+            "actor_id": "npc-001", "location_id": "workshop",
+            "inventory": [{"id": "mallet", "damage": 20}], "needs": [],
+        },
+        "visible_entities": [{
+            "id": "cabinet", "name": "Wooden cabinet", "kind": "container",
+            "jammed": True, "open": False, "broken": False,
+            "health": 20, "max_health": 40,
+        }],
+    }
+    agency_controller.memory = {
+        "known_entities": {
+            "cabinet": {
+                "id": "cabinet", "name": "Wooden cabinet", "kind": "container",
+                "jammed": True, "open": False, "broken": False,
+                "health": 40, "max_health": 40,
+            },
+        },
+        "goal_progress": {"pending": [], "completed": []},
+        "dependency_tracks": [{
+            "id": "obstacle:cabinet",
+            "objective": "Unjam Wooden cabinet.",
+            "next_dependency": "Test a carried tool on the cabinet.",
+        }],
+        "agency_dependency_plans": {
+            "obstacle:cabinet": {
+                "track_id": "obstacle:cabinet",
+                "steps": ["Try another approach."],
+            },
+        },
+    }
+    agency_controller.emit = lambda *_args, **_kwargs: None
+
+    tracks = agency_controller._refresh_agency_dependency_tracks(
+        phase="post_action",
+        request={"action_id": "hit", "arguments": {
+            "target": "cabinet", "item": "mallet"}},
+        result={"outcome": "APPLIED", "code": "DAMAGED"})
+
+    obstacle = next(
+        track for track in tracks if track["id"] == "obstacle:cabinet")
+    assert obstacle["next_dependency"].startswith(
+        "Continue the effective damage/unjamming action")
+    assert obstacle["evidence"]["continue_effective_action"] is True
+    assert "obstacle:cabinet" not in \
+        agency_controller.memory["agency_dependency_plans"]
+
+
+def test_npc_authored_dependency_plan_is_validated_and_persisted(
+        agency_controller):
+    agency_controller.run = {
+        "decision_policy": "agency",
+        "actor_id": "npc-001",
+        "goal": {"objective": "Find a way out.", "type": "actor_at_exit_location"},
+    }
+    agency_controller.observation = {
+        "self": {"location_id": "workshop", "inventory": [], "needs": []},
+        "visible_entities": [
+            {"id": "workshop-door", "kind": "door", "open": False, "locked": True},
+        ],
+        "actions": [{"id": "open", "targets": ["workshop-door"]}],
+    }
+    agency_controller.memory = {
+        "known_entities": {
+            "workshop-door": {
+                "id": "workshop-door", "kind": "door",
+                "open": False, "locked": True,
+            },
+        },
+        "visited_locations": {"workshop": "Workshop"},
+        "goal_progress": {"pending": [], "completed": []},
+        "dependency_tracks": [],
+        "agency_dependency_plans": {},
+    }
+    agency_controller.emit = lambda *_args, **_kwargs: None
+    agency_controller._refresh_agency_dependency_tracks(phase="pre_action")
+    plan = AgencyDependencyPlan(
+        track_id="goal:exit",
+        objective="Escape through the workshop door.",
+        steps=[
+            "Find the earned prerequisite for the locked workshop door.",
+            "Open the door after the lock state changes.",
+            "Cross the open door.",
+        ],
+        next_dependency="Find the earned prerequisite for the locked door.",
+        invalidates_when="The door is observed open, or a different exit is revealed.",
+        evidence_ids=["workshop-door"],
+    )
+
+    accepted = agency_controller._accept_agency_dependency_plans([plan])
+    displayed = agency_controller._display_agency_dependency_tracks()
+
+    assert accepted[0]["source"] == "npc"
+    assert displayed[0]["plan_source"] == "npc"
+    assert displayed[0]["next_dependency"] == plan.next_dependency
+    assert displayed[0]["agent_plan"]["track_id"] == "goal:exit"
+
+
+def test_reflection_rejects_immediate_key_take_after_drop(agency_controller):
+    agency_controller.observation = {
+        "self": {"location_id": "workshop", "inventory": []},
+        "visible_entities": [
+            {"id": "workshop-key", "kind": "item", "name": "Iron key"},
+        ],
+        "actions": [],
+    }
+    agency_controller.memory = {
+        "recent": [{
+            "action_id": "drop", "arguments": {"target": "workshop-key"},
+            "outcome": "APPLIED",
+        }],
+        "known_entities": {
+            "workshop-key": {
+                "id": "workshop-key", "kind": "item", "name": "Iron key",
+            },
+        },
+        "goal_progress": {"pending": []},
+    }
+    candidate = agency.AgencyCandidate(
+        "take", {"target": "workshop-key"}, ["possible goal prerequisite"])
+    decision = agency.as_decision(
+        candidate, AgencyChoice(
+            choice="A", reason="Take the key again.",
+            route_intent={
+                "kind": "resolve_observed_prerequisite",
+                "target_id": "workshop-key",
+                "evidence": "The key is visible.",
+                "reason": "Prepare to unlock the door.",
+            }))
+
+    assert agency_controller._agency_reflection_reason(decision, candidate) == (
+        "take workshop-key reverses a recent inventory change for the same item "
+        "without an intervening successful use."
+    )
+
+
+def test_agency_does_not_reacquire_key_after_observed_matching_lock_is_unlocked():
+    observation = {
+        "actions": [{
+            "id": "take", "availability": "available", "targets": ["workshop-key"],
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "target": {"type": "string", "enum": ["workshop-key"]}},
+                "required": ["target"], "additionalProperties": False},
+        }],
+        "visible_entities": [{
+            "id": "workshop-key", "name": "Iron key", "kind": "item",
+        }],
+        "self": {"inventory": [], "location_id": "workshop"},
+    }
+    memory = {
+        "known_entities": {
+            "workshop-key": {
+                "id": "workshop-key", "name": "Iron key", "kind": "item",
+            },
+            "door-lock": {
+                "id": "door-lock", "kind": "lock",
+                "key_id": "workshop-key", "locked": False,
+            },
+        },
+        "goal_progress": {"pending": []},
+        "recent": [],
+    }
+
+    assert agency.decision_candidates(observation, memory, set()) == []
+    strict = agency.decision_candidates(
+        observation, memory, set(), law_only=True)
+    assert [(item.action_id, item.arguments) for item in strict] == [
+        ("take", {"target": "workshop-key"})]
 
 
 def test_strict_agency_prompt_reports_capacity_and_blocked_transitions():
@@ -269,6 +998,244 @@ def test_strict_agency_exposes_full_legal_menu_without_safety_steering():
     assert not candidates[0].requires_confirmation
 
 
+def test_p0_earned_frontier_item_and_capacity_contracts_are_observation_only():
+    observation = {
+        "self": {
+            "location_id": "room",
+            "body": {"carrying": {"used": 2, "limit": 3}},
+            "inventory": [
+                {"id": "brass-key", "name": "Brass key", "inventory_units": 1},
+                {"id": "relic", "name": "Relic", "inventory_units": 1},
+            ],
+        },
+        "actions": [
+            {
+                "id": "go", "availability": "available", "targets": ["north-door"],
+                "target_requirements": {"north-door": "Open it first."},
+            },
+            {
+                "id": "drop", "availability": "available",
+                "targets": ["brass-key", "relic"],
+            },
+        ],
+        "visible_entities": [],
+    }
+    memory = {
+        "visited_locations": {"room": "Room"},
+        "known_entities": {
+            "north-door": {
+                "id": "north-door", "name": "North door", "kind": "door",
+                "last_seen_location": "room", "leads_to": "hall",
+                "open": False, "locked": True,
+            },
+            "brass-key": {
+                "id": "brass-key", "name": "Brass key", "kind": "item",
+                "inventory_units": 1, "last_seen_location": "room",
+            },
+            "relic": {
+                "id": "relic", "name": "Relic", "kind": "item",
+                "inventory_units": 1, "last_seen_location": "room",
+            },
+        },
+        "goal_progress": {"pending": ["relic"]},
+        "recent": [],
+    }
+
+    frontier = agency.frontier_summary(observation, memory)
+    items = agency.earned_item_summaries(observation, memory)
+    capacity = agency.capacity_summary(observation, items)
+
+    assert frontier.exits[0].state == "blocked"
+    assert frontier.exits[0].destination_id == "hall"
+    assert capacity.limit == 3 and capacity.used == 2 and capacity.remaining == 1
+    assert capacity.reserved_item_ids == ["relic"]
+    assert capacity.reusable_item_ids == ["brass-key"]
+    assert capacity.drop_actions == [
+        {"target": "brass-key", "units_freed": 1},
+        {"target": "relic", "units_freed": 1},
+    ]
+    assert all("scenario" not in item.provenance.casefold() for item in items)
+
+
+def test_p1_exhausted_travel_is_fact_for_strict_and_filtered_for_agency():
+    recent = []
+    for index in range(6):
+        recent.append({
+            "action_id": "go",
+            "arguments": {"target": "door"},
+            "location_id": "a" if index % 2 == 0 else "b",
+            "made_progress": False,
+        })
+    memory = {
+        "visited_locations": {"a": "A", "b": "B"},
+        "known_entities": {
+            "door": {
+                "id": "door", "kind": "door", "name": "Door",
+                "last_seen_location": "a", "leads_to": "b", "open": True,
+            },
+        },
+        "recent": recent,
+    }
+    observation = {
+        "self": {"location_id": "a", "inventory": []},
+        "visible_entities": [],
+        "actions": [{
+            "id": "go", "availability": "available", "targets": ["door"],
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "target": {"type": "string", "enum": ["door"]}},
+                "required": ["target"], "additionalProperties": False,
+            },
+        }],
+    }
+
+    summary = agency.frontier_summary(observation, memory)
+    assert summary.exits[0].state == "exhausted"
+    assert summary.exhausted_cycles[0]["route_id"] == "door"
+    assert agency.decision_candidates(observation, memory, set()) == []
+    assert len(agency.decision_candidates(
+        observation, memory, set(), law_only=True)) == 1
+
+
+def test_p1_detects_suffix_cycle_after_other_recent_travel():
+    recent = [
+        {"action_id": "go", "arguments": {"target": "old"},
+         "location_id": "c", "made_progress": False},
+        {"action_id": "go", "arguments": {"target": "door"},
+         "location_id": "a", "made_progress": False},
+        {"action_id": "go", "arguments": {"target": "door"},
+         "location_id": "b", "made_progress": False},
+        {"action_id": "go", "arguments": {"target": "door"},
+         "location_id": "a", "made_progress": False},
+        {"action_id": "go", "arguments": {"target": "door"},
+         "location_id": "b", "made_progress": False},
+    ]
+
+    cycles = agency._exhausted_travel_cycles(recent, "b")
+
+    assert cycles[0]["route_id"] == "door"
+    assert cycles[0]["attempts"] == 4
+
+
+def test_p2_missing_goal_frontier_never_guesses_location():
+    observation = {
+        "self": {"location_id": "room", "inventory": []},
+        "visible_entities": [],
+    }
+    memory = {
+        "goal_progress": {"pending": ["copper-bell"]},
+        "known_entities": {
+            "door": {
+                "id": "door", "kind": "door", "last_seen_location": "room",
+                "leads_to": "hall",
+            },
+        },
+    }
+    frontier = agency.frontier_summary(observation, memory)
+
+    missing = agency.missing_goal_frontiers(observation, memory, frontier)
+
+    assert missing[0].state == "unobserved"
+    assert missing[0].last_seen_location_id is None
+    assert "copper-bell" not in missing[0].provenance
+    assert missing[0].pending_item == "copper-bell"
+
+
+def test_closed_unlocked_exit_remains_an_earned_frontier():
+    observation = {
+        "self": {"location_id": "gallery", "inventory": []},
+        "visible_entities": [],
+        "actions": [{
+            "id": "open", "availability": "available", "targets": ["cellar-door"],
+        }],
+    }
+    memory = {
+        "visited_locations": {"gallery": "Gallery"},
+        "known_entities": {
+            "cellar-door": {
+                "id": "cellar-door", "kind": "door",
+                "last_seen_location": "gallery", "open": False, "locked": False,
+            },
+        },
+        "goal_progress": {"pending": ["copper-bell"]},
+        "recent": [],
+    }
+
+    frontier = agency.frontier_summary(observation, memory)
+    missing = agency.missing_goal_frontiers(observation, memory, frontier)
+
+    assert frontier.exits[0].state == "untried"
+    assert missing[0].candidate_frontier_location_ids == ["cellar-door"]
+
+
+def test_p2_unopened_container_is_unobserved_goal_frontier():
+    observation = {
+    "self": {"location_id": "workshop", "inventory": []},
+    "visible_entities": [],
+    }
+    memory = {
+    "goal_progress": {"pending": ["moss-seal"]},
+    "known_entities": {
+        "green-chest": {
+            "id": "green-chest", "kind": "container",
+            "name": "Green chest", "open": False,
+            "last_seen_location": "workshop",
+        },
+    },
+    "visited_locations": {"workshop": "Workshop"},
+    "recent": [],
+    }
+    frontier = agency.frontier_summary(observation, memory)
+
+    missing = agency.missing_goal_frontiers(observation, memory, frontier)
+
+    assert missing[0].state == "unobserved"
+    assert missing[0].candidate_frontier_location_ids == ["green-chest"]
+
+
+def test_p3_capacity_fit_after_drop_and_reserved_use():
+    observation = {
+        "self": {
+            "body": {"carrying": {"used": 3, "limit": 3}},
+            "inventory": [
+                {"id": "key", "inventory_units": 1},
+                {"id": "relic", "inventory_units": 2},
+            ],
+        },
+        "actions": [{
+            "id": "drop", "availability": "available", "targets": ["key", "relic"],
+        }],
+        "visible_entities": [
+            {"id": "food", "name": "Bread", "food": True,
+             "inventory_units": 1, "kind": "item"},
+        ],
+    }
+    memory = {
+        "goal_progress": {"pending": ["relic"]},
+        "known_entities": {
+            "key": {"id": "key", "name": "Brass key", "kind": "item",
+                    "inventory_units": 1},
+            "relic": {"id": "relic", "name": "Relic", "kind": "item",
+                      "inventory_units": 2},
+            "food": {"id": "food", "name": "Bread", "kind": "item",
+                     "food": True, "inventory_units": 1},
+            "door-lock": {
+                "id": "door-lock", "name": "Door lock", "kind": "lock",
+                "locked": True,
+            },
+        },
+    }
+    items = agency.earned_item_summaries(observation, memory)
+
+    capacity = agency.capacity_summary(observation, items)
+
+    assert capacity.reserved_item_ids == ["relic"]
+    assert capacity.reusable_item_ids == ["key"]
+    assert capacity.remaining == 0
+    assert capacity.fit_after_drop["key"] == ["food"]
+    assert capacity.remaining_observed_use["key"].startswith("Observed brass key")
+
+
 def test_agency_prompt_is_observation_only_and_warns_for_required_later_item():
     observation = {
         "location": {"id": "room", "name": "Room", "description": "A stone room."},
@@ -322,6 +1289,110 @@ def test_agency_prompt_includes_earned_progress_ledger():
 
     assert agency.earned_progress(memory) == [
         "Unlocked door with key.", "Opened door."]
+
+
+def test_strict_agency_prompt_states_repeated_inspection_is_unchanged():
+    chest = {
+        "id": "green-chest", "name": "Green work chest", "kind": "container",
+        "open": False,
+        "last_seen_location": "old-workshop",
+        "inspection": {
+            "count": 11,
+            "search": 11,
+            "last_action": "search",
+            "last_outcome": "NO_CHANGE",
+            "needs_reinspection": False,
+        },
+    }
+    chest["inspection"]["state_fingerprint"] = agency.inspection_state_fingerprint(chest)
+    observation = {
+        "location": {"id": "old-workshop", "name": "Old workshop"},
+        "self": {"location_id": "old-workshop", "inventory": []},
+        "visible_entities": [{
+            "id": "green-chest", "name": "Green work chest",
+            "kind": "container", "open": False,
+        }],
+        "actions": [],
+    }
+    memory = {
+        "known_entities": {"green-chest": chest},
+        "goal_progress": {"pending": ["moss-seal"]},
+        "agent_profile": {"name": "Traveler", "documents": {}},
+    }
+
+    messages = agency.agency_messages(
+        "Traveler", memory["agent_profile"], {"objective": "Find relics."},
+        observation, memory, [], agency.situation(memory), strict=True)
+    payload = json.loads(messages[1]["content"])
+
+    assert payload["inspection_ledger"] == [{
+        "target_id": "green-chest",
+        "action": "search",
+        "attempts": 11,
+        "last_outcome": "NO_CHANGE",
+        "state_unchanged": True,
+        "retry_condition": (
+            "Only after the target's own state changes or a successful action "
+            "changes its contents."
+        ),
+    }]
+    assert "inspection_ledger entries as authoritative" in messages[0]["content"]
+
+
+def test_strict_agency_reflection_reconsiders_unchanged_inspection(
+        agency_controller):
+    agency_controller.observation = {
+        "self": {"location_id": "old-workshop", "inventory": []},
+        "visible_entities": [{
+            "id": "green-chest", "kind": "container", "open": False,
+        }],
+        "actions": [],
+    }
+    chest = {
+        "id": "green-chest", "kind": "container", "open": False,
+        "inspection": {
+            "count": 11, "search": 11, "last_action": "search",
+            "last_outcome": "NO_CHANGE", "needs_reinspection": False,
+        },
+    }
+    chest["inspection"]["state_fingerprint"] = agency.inspection_state_fingerprint(chest)
+    agency_controller.memory = {
+        "known_entities": {"green-chest": chest},
+        "goal_progress": {"pending": ["moss-seal"]},
+        "recent": [],
+    }
+    candidate = agency.AgencyCandidate(
+        "search", {"target": "green-chest"}, ["advertised legal action"])
+    decision = agency.as_decision(
+        candidate, AgencyChoice(
+            choice="A", reason="Search again.",
+            route_intent={
+                "kind": "acquire_known_item", "target_id": "green-chest",
+                "evidence": "The chest is visible.",
+                "reason": "Look for the relic.",
+            }))
+
+    reason = agency_controller._agency_reflection_reason(decision, candidate)
+    messages = agency.reflection_messages(
+        "Traveler", {"objective": "Find relics."},
+        agency_controller.observation, agency_controller.memory,
+        [{"letter": "A", "candidate": "search green chest",
+          "action_id": "search", "arguments": {"target": "green-chest"}}],
+        {
+            "letter": "A", "candidate": "search green chest",
+            "action_id": "search", "arguments": {"target": "green-chest"},
+            "reason": "Search again.",
+        },
+        reason or "")
+    payload = json.loads(messages[-1]["content"])
+
+    assert reason and "11 earned attempt" in reason
+    assert payload["inspection_ledger"][0]["state_unchanged"] is True
+    assert payload["unchanged_inspection_targets"] == ["green-chest"]
+    assert payload["options"][0]["reflection_warning"].startswith(
+        "11 prior search attempt")
+    assert "Do not switch from one inspection verb" in messages[0]["content"]
+    assert "If approved is false, choose a" in messages[0]["content"]
 
 
 def test_hit_candidate_warns_when_carried_item_can_be_damaged():
@@ -523,6 +1594,7 @@ def test_agency_guardrail_and_optional_controls_are_configurable():
 
     assert "Protect keys, tools" in enabled
     assert '"notes"' in enabled and '"plan_steps"' in enabled
+    assert '"dependency_plans"' in enabled
     assert "Protect keys, tools" not in disabled
     assert '"notes"' not in disabled and '"plan_steps"' not in disabled
 
@@ -562,6 +1634,400 @@ def test_agency_plan_boundary_and_training_manifest(tmp_path):
     assert manifest["cases"] == CASES
     assert len(manifest["cases"]) >= 4
     assert read_json(output) == manifest
+
+
+def test_p4_route_intent_requires_earned_target_and_expires_on_acquisition(
+        agency_controller):
+    agency_controller.run = {"cycles": 3}
+    agency_controller.observation = {
+        "self": {"inventory": [], "location_id": "room"},
+        "visible_entities": [{"id": "door"}],
+        "actions": [{"targets": ["door"]}],
+    }
+    agency_controller.memory = {
+        "known_entities": {
+            "door": {
+                "id": "door", "kind": "door", "last_seen_location": "room",
+                "open": False,
+            }},
+        "visited_locations": {"room": "Room"},
+        "discoveries": ["door"],
+        "recent": [],
+    }
+
+    choice = AgencyChoice(
+        choice="A", reason="Return.",
+        route_intent={
+            "kind": "explore_frontier", "target_id": "door",
+            "evidence": "Door observed in room.", "reason": "Try earned frontier.",
+            "max_turns": 3,
+        })
+    agency_controller._update_agency_route_intent(choice)
+    assert agency_controller.memory["route_intent"]["target_id"] == "door"
+
+    agency_controller.observation["self"]["location_id"] = "door"
+    agency_controller._expire_agency_route_intent()
+    assert "route_intent" not in agency_controller.memory
+
+
+def test_p4_route_intent_rejects_unseen_target(agency_controller):
+    agency_controller.run = {"cycles": 1}
+    agency_controller.observation = {
+        "self": {"inventory": [], "location_id": "room"},
+        "visible_entities": [],
+        "actions": [],
+    }
+    agency_controller.memory = {
+        "known_entities": {}, "visited_locations": {"room": "Room"},
+        "discoveries": [], "recent": [],
+    }
+
+    agency_controller._update_agency_route_intent(AgencyChoice(
+        choice="A", reason="Find hidden.", route_intent={
+            "kind": "acquire_known_item", "target_id": "copper-bell",
+            "evidence": "Goal asks for it.", "reason": "Retrieve it.",
+        }))
+
+    assert "route_intent" not in agency_controller.memory
+
+
+def test_p4_explore_intent_requires_untried_frontier_target(agency_controller):
+    agency_controller.run = {"cycles": 1}
+    agency_controller.observation = {
+        "self": {"inventory": [], "location_id": "entry"},
+        "visible_entities": [],
+        "actions": [{"targets": ["crossed-gallery", "recovered-bridge"]}],
+    }
+    agency_controller.memory = {
+        "known_entities": {
+            "crossed-gallery": {
+                "id": "crossed-gallery", "kind": "door",
+                "last_seen_location": "entry", "leads_to": "gallery",
+                "open": True,
+            },
+            "recovered-bridge": {
+                "id": "recovered-bridge", "kind": "door",
+                "last_seen_location": "cellar", "open": False,
+            },
+        },
+        "visited_locations": {"entry": "Entry"},
+        "discoveries": ["crossed-gallery", "recovered-bridge"],
+        "goal_progress": {"pending": ["copper-bell"]},
+        "recent": [],
+    }
+
+    invalid = agency_controller._update_agency_route_intent(AgencyChoice(
+        choice="A", reason="Explore.", route_intent={
+            "kind": "explore_frontier", "target_id": "entry",
+            "evidence": "Current entry.", "reason": "Explore.",
+        }))
+    valid = agency_controller._update_agency_route_intent(AgencyChoice(
+        choice="A", reason="Explore.", route_intent={
+            "kind": "explore_frontier", "target_id": "recovered-bridge",
+            "evidence": "Observed untried bridge.", "reason": "Explore.",
+        }))
+
+    assert invalid is False
+    assert valid is True
+    assert agency_controller.memory["route_intent"]["target_id"] == "recovered-bridge"
+
+
+def test_p4_preserves_active_intent_until_expiry(agency_controller):
+    agency_controller.run = {"cycles": 3}
+    agency_controller.observation = {
+        "self": {"inventory": [], "location_id": "room"},
+        "visible_entities": [{"id": "door"}],
+        "actions": [{"targets": ["door", "hall"]}],
+    }
+    agency_controller.memory = {
+        "known_entities": {
+            "door": {"id": "door"}, "hall": {"id": "hall"}},
+        "visited_locations": {"room": "Room"},
+        "discoveries": ["door", "hall"], "recent": [],
+        "route_intent": {
+            "kind": "explore_frontier", "target_id": "door",
+            "evidence": "Observed door.", "reason": "Explore.",
+            "max_turns": 4, "remaining_turns": 3,
+        },
+    }
+    proposed = AgencyChoice(
+        choice="A", reason="Change focus.", route_intent={
+            "kind": "explore_frontier", "target_id": "hall",
+            "evidence": "Known hall.", "reason": "Change.",
+        })
+
+    agency_controller._update_agency_route_intent(proposed)
+
+    assert agency_controller.memory["route_intent"]["target_id"] == "door"
+
+
+def test_p4_rejects_drop_when_return_intent_target_is_not_reached(
+        agency_controller):
+    agency_controller.run = {"cycles": 12}
+    agency_controller.observation = {
+        "self": {
+            "inventory": [{"id": "copper-bell"}],
+            "location_id": "root-cellar",
+        },
+        "visible_entities": [{"id": "copper-bell"}, {"id": "recovered-bridge"}],
+        "actions": [
+            {"id": "drop", "targets": ["copper-bell"]},
+            {"id": "go", "targets": ["recovered-bridge"]},
+        ],
+    }
+    agency_controller.memory = {
+        "known_entities": {
+            "entry-hall": {"id": "entry-hall"},
+            "copper-bell": {
+                "id": "copper-bell", "last_seen_location": "root-cellar",
+            },
+        },
+        "visited_locations": {"entry-hall": "Entry", "root-cellar": "Cellar"},
+        "discoveries": [],
+        "recent": [],
+    }
+    choice = AgencyChoice(
+        choice="A", reason="Return the relic.",
+        route_intent={
+            "kind": "return_to_objective_location",
+            "target_id": "entry-hall",
+            "evidence": "The objective requires delivery there.",
+            "reason": "Return and deliver.",
+        })
+    candidate = agency.AgencyCandidate(
+        action_id="drop", arguments={"target": "copper-bell"}, tags=[])
+
+    accepted = agency_controller._update_agency_route_intent(choice, candidate)
+
+    assert accepted is False
+    assert "route_intent" not in agency_controller.memory
+
+
+def test_strict_agency_route_intent_validates_earned_target_without_action_filter(
+        agency_controller):
+    agency_controller.run = {"cycles": 12}
+    agency_controller.observation = {
+        "self": {"inventory": [], "location_id": "old-workshop"},
+        "visible_entities": [
+            {"id": "green-chest"}, {"id": "climbing-rope"},
+        ],
+        "actions": [
+            {"id": "search", "targets": ["climbing-rope"]},
+        ],
+    }
+    agency_controller.memory = {
+        "known_entities": {
+            "green-chest": {
+                "id": "green-chest", "last_seen_location": "old-workshop",
+            },
+            "climbing-rope": {
+                "id": "climbing-rope", "last_seen_location": "old-workshop",
+            },
+        },
+        "visited_locations": {"old-workshop": "Old workshop"},
+        "discoveries": ["green-chest", "climbing-rope"],
+        "recent": [],
+    }
+    choice = AgencyChoice(
+        choice="A", reason="Inspect another earned object.",
+        route_intent={
+            "kind": "resolve_observed_prerequisite",
+            "target_id": "green-chest",
+            "evidence": "The chest is a visible objective candidate.",
+            "reason": "Resolve the chest prerequisite by checking related evidence.",
+        })
+    candidate = agency.AgencyCandidate(
+        "search", {"target": "climbing-rope"}, ["advertised legal action"])
+
+    assert agency_controller._update_agency_route_intent(choice, candidate) is False
+    assert agency_controller._update_agency_route_intent(choice, None) is True
+    assert agency_controller.memory["route_intent"]["target_id"] == "green-chest"
+
+
+def test_p4_return_intent_remains_active_while_pending_relic_is_carried(
+        agency_controller):
+    agency_controller.observation = {
+        "self": {
+            "inventory": [{"id": "moss-seal"}],
+            "location_id": "entry-hall",
+        },
+    }
+    agency_controller.memory = {
+        "discoveries": [],
+        "goal_progress": {"pending": ["moss-seal", "copper-bell"]},
+        "recent": [],
+        "route_intent": {
+            "kind": "return_to_objective_location",
+            "target_id": "entry-hall",
+            "remaining_turns": 4,
+        },
+    }
+
+    agency_controller._expire_agency_route_intent()
+
+    assert agency_controller.memory["route_intent"]["remaining_turns"] == 3
+
+
+def test_p4_acquisition_advances_to_observed_objective_location(
+        agency_controller):
+    agency_controller.run = {"cycles": 8}
+    agency_controller.observation = {
+        "self": {
+            "inventory": [{"id": "copper-bell"}],
+            "location_id": "root-cellar",
+        },
+    }
+    agency_controller.memory = {
+        "discoveries": [],
+        "visited_locations": {
+            "entry-hall": "Entry hall", "root-cellar": "Root cellar",
+        },
+        "known_entities": {
+            "sun-medallion": {
+                "id": "sun-medallion", "location": "entry-hall",
+                "last_seen_location": "entry-hall",
+            },
+        },
+        "goal_progress": {
+            "pending": ["returned_home", "copper-bell"],
+            "completed": ["sun-medallion"],
+        },
+        "recent": [],
+        "route_intent": {
+            "kind": "acquire_known_item",
+            "target_id": "copper-bell",
+            "max_turns": 4,
+            "remaining_turns": 4,
+            "discovery_count": 0,
+        },
+    }
+
+    agency_controller._expire_agency_route_intent()
+
+    assert agency_controller.memory["route_intent"]["kind"] == \
+        "return_to_objective_location"
+    assert agency_controller.memory["route_intent"]["target_id"] == "entry-hall"
+
+
+def test_p4_agency_shortlist_honors_active_earned_intent():
+    observation = {
+        "self": {"location_id": "room", "inventory": []},
+        "visible_entities": [{
+            "id": "sun-medallion", "name": "Sun medallion", "kind": "item",
+        }],
+        "actions": [
+            {
+                "id": "take", "availability": "available", "targets": ["sun-medallion"],
+                "arguments_schema": {
+                    "type": "object", "properties": {
+                        "target": {"type": "string", "enum": ["sun-medallion"]}},
+                    "required": ["target"], "additionalProperties": False},
+            },
+            {
+                "id": "search", "availability": "available", "targets": ["room"],
+                "arguments_schema": {
+                    "type": "object", "properties": {
+                        "target": {"type": "string", "enum": ["room"]}},
+                    "required": ["target"], "additionalProperties": False},
+            },
+        ],
+    }
+    memory = {
+        "known_entities": {
+            "sun-medallion": {
+                "id": "sun-medallion", "kind": "item",
+                "last_seen_location": "room",
+            },
+        },
+        "route_intent": {
+            "kind": "acquire_known_item", "target_id": "sun-medallion",
+        },
+        "recent": [],
+    }
+
+    candidates = agency.decision_candidates(observation, memory, set())
+
+    assert [(item.action_id, item.arguments) for item in candidates] == [
+        ("take", {"target": "sun-medallion"})]
+
+
+def test_p4_agency_does_not_reacquire_completed_goal_item_but_strict_can():
+    observation = {
+        "self": {"location_id": "entry-hall", "inventory": []},
+        "visible_entities": [{"id": "sun-medallion", "kind": "item"}],
+        "actions": [{
+            "id": "take", "availability": "available", "targets": ["sun-medallion"],
+            "arguments_schema": {
+                "type": "object",
+                "properties": {
+                    "target": {
+                        "type": "string", "enum": ["sun-medallion"],
+                    },
+                },
+                "required": ["target"], "additionalProperties": False,
+            },
+        }],
+    }
+    memory = {
+        "goal_progress": {
+            "pending": ["copper-bell"],
+            "completed": ["sun-medallion"],
+        },
+        "known_entities": {
+            "sun-medallion": {
+                "id": "sun-medallion", "location": "entry-hall",
+            },
+        },
+        "recent": [],
+    }
+
+    assert agency.decision_candidates(observation, memory, set()) == []
+    strict = agency.decision_candidates(observation, memory, set(), law_only=True)
+    assert [(item.action_id, item.arguments) for item in strict] == [
+        ("take", {"target": "sun-medallion"})]
+
+
+def test_p4_explore_intent_allows_earned_path_to_remote_frontier():
+    observation = {
+        "self": {"location_id": "entry", "inventory": []},
+        "visible_entities": [],
+        "actions": [
+            {
+                "id": "go", "availability": "available", "targets": ["arch"],
+                "arguments_schema": {
+                    "type": "object", "properties": {
+                        "target": {"type": "string", "enum": ["arch"]}},
+                    "required": ["target"], "additionalProperties": False},
+            },
+        ],
+    }
+    memory = {
+        "known_entities": {
+            "bridge": {
+                "id": "bridge", "kind": "door",
+                "last_seen_location": "cellar",
+            },
+        },
+        "route_memory": {"edges": {
+            "entry:arch:gallery": {
+                "origin": "entry", "destination": "gallery",
+                "route_id": "arch",
+            },
+            "gallery:cellar-door:cellar": {
+                "origin": "gallery", "destination": "cellar",
+                "route_id": "cellar-door",
+            },
+        }},
+        "route_intent": {
+            "kind": "explore_frontier", "target_id": "bridge",
+        },
+        "recent": [],
+    }
+
+    candidates = agency.decision_candidates(observation, memory, set())
+
+    assert [(item.action_id, item.arguments) for item in candidates] == [
+        ("go", {"target": "arch"})]
 
 
 def test_required_later_uses_observed_text_even_before_item_discovery():
@@ -606,6 +2072,7 @@ async def test_agency_policy_dispatches_selected_shortlist_action_and_records_de
         assert decisions[-1]["action_id"] == "open"
         assert decisions[-1]["arguments"] == {"target": "box"}
         assert decisions[-1]["seed"] == 7
+        assert decisions[-1]["dependency_tracks"]
         assert len(decisions[-1]["shortlist"]) <= 7
         assert requests[-1]["issued_by"] == "npc"
         assert controller.run["agency_result"] == {
@@ -615,6 +2082,50 @@ async def test_agency_policy_dispatches_selected_shortlist_action_and_records_de
         assert '"arguments"' not in prompt
         assert controller.memory.get("objective_brief") is None
         assert "situation" in controller.memory
+    finally:
+        await controller.shutdown()
+
+
+@pytest.mark.asyncio
+async def test_reflection_failure_falls_back_without_blocking_strict_agency(
+        agency_controller, monkeypatch):
+    controller = agency_controller
+    proxy = AgencyProxy(controller.proxy)
+
+    async def fail_reflection(*_args, **_kwargs):
+        raise ValueError("Reflection did not produce an alternative.")
+
+    proxy.reflect_agency = fail_reflection
+    controller.proxy = proxy
+    monkeypatch.setattr(
+        controller, "_agency_reflection_reason",
+        lambda _decision, _candidate: "The proposed action deserves reflection.")
+    await controller.start_worker()
+    try:
+        await controller.command("start", {
+            "scenario_id": "escape-room",
+            "decision_mode": "llm",
+            "decision_policy": "strict_agency",
+            "agency": {
+                "seed": 7, "shortlist_min": 3, "shortlist_max": 6,
+                "action_reflection": True,
+            },
+        })
+        await controller.command("step")
+
+        requests = [
+            event["payload"] for event in controller.events.events
+            if event["kind"] == "action_request"
+        ]
+        skipped = [
+            event for event in controller.events.events
+            if event["kind"] == "agency_reflection_skipped"
+        ]
+        assert requests[-1]["issued_by"] == "npc"
+        assert controller.run["status"] == "paused"
+        assert controller.run["agency_result"]["controller_issued_actions"] == 0
+        assert len(skipped) == 2
+        assert skipped[-1]["payload"]["skipped"] is True
     finally:
         await controller.shutdown()
 
@@ -658,6 +2169,32 @@ async def test_strict_agency_policy_forces_law_only_configuration(agency_control
         assert config["max_safety_confirmations"] == 0
     finally:
         await controller.shutdown()
+
+
+def test_empty_agency_shortlist_can_expand_to_full_legal_menu():
+    observation = {
+        "actions": [{
+            "id": "go", "availability": "available", "targets": ["door"],
+            "arguments_schema": {
+                "type": "object", "properties": {
+                    "target": {"type": "string", "enum": ["door"]}},
+                "required": ["target"], "additionalProperties": False,
+            },
+        }],
+        "visible_entities": [{
+            "id": "door", "kind": "door", "open": True, "locked": False,
+        }],
+        "self": {"inventory": []},
+    }
+    failed = {agency.failure_signature("go", {"target": "door"})}
+
+    filtered, _ = agency.shortlist(
+        observation, {}, failed, 1, 3, 6, expanded=False)
+    expanded, _ = agency.shortlist(
+        observation, {}, set(), 1, 3, 6, expanded=True)
+
+    assert filtered == []
+    assert expanded and expanded[0].action_id == "go"
 
 
 def test_deterministic_mode_bypasses_independent_service_dispatch(agency_controller):

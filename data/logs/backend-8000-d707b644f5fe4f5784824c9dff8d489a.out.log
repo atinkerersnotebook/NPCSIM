@@ -1,0 +1,34 @@
+INFO:     127.0.0.1:53488 - "GET /api/stream?compact=true&run_id=87e1942488574af9bc012a552a0e8efb&after=480 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52611 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52612 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62455 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62455 - "GET /assets/index-BuBTJ6Sj.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63943 - "GET /assets/index-Cebr6n7B.css HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63943 - "GET /api/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63943 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63943 - "GET /api/scenarios HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62455 - "GET /api/agents HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54054 - "GET /api/dungeon-master HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62455 - "GET /api/events?compact=true&limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62455 - "GET /api/stream?compact=true&run_id=371d05ea64a146338e2417f1a1debaaa&after=513 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63943 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63943 - "GET /?view=world HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63943 - "GET /api/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63943 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63943 - "GET /api/stream?compact=true&run_id=371d05ea64a146338e2417f1a1debaaa&after=513 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54054 - "GET /api/events/1?run_id=371d05ea64a146338e2417f1a1debaaa HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54054 - "GET /api/events?compact=true&after=1&limit=500 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58136 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54054 - "GET /api/events?compact=true&after=501&limit=12 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58158 - "GET / HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58158 - "GET /assets/index-BuBTJ6Sj.js HTTP/1.1" 304 Not Modified
+INFO:     127.0.0.1:52824 - "GET /assets/index-Cebr6n7B.css HTTP/1.1" 304 Not Modified
+INFO:     127.0.0.1:52824 - "GET /api/state HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52824 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52824 - "GET /api/scenarios HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58158 - "GET /api/agents HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51952 - "GET /api/dungeon-master HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58158 - "GET /api/events?compact=true&limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58158 - "GET /api/stream?compact=true&run_id=371d05ea64a146338e2417f1a1debaaa&after=513 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52824 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
+INFO:     127.0.0.1:52824 - "GET /api/story/371d05ea64a146338e2417f1a1debaaa?after=0&format=narrative&actor=npc-001 HTTP/1.1" 200 OK

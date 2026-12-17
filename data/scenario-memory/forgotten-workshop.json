@@ -310,6 +310,159 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "7ed59bf8f3304c5d925cc372a7d0788d",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-12-17T11:31:37.105730+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "7ed59bf8f3304c5d925cc372a7d0788d:568"
+          ]
+        },
+        {
+          "reason": "The objective is to find a way out, but the final verification confirms the character is still in the workshop with no exit unlocked or accessed. The workshop door remains locked, the cabinet is jammed and damaged, and no action successfully unlocks the door or provides a path to exit.",
+          "evidence_ids": [
+            "7ed59bf8f3304c5d925cc372a7d0788d:568"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "e2c71028c7da478e992f9b30cb1d8195",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-12-17T11:38:17.541425+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "e2c71028c7da478e992f9b30cb1d8195:22"
+          ]
+        },
+        {
+          "reason": "The objective was to find a way out, but no action to open the workshop door or any other exit was taken, and the final observation confirms the actor is still in the workshop with no evidence of exiting.",
+          "evidence_ids": [
+            "e2c71028c7da478e992f9b30cb1d8195:22"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "2803b5fd419d412a9fb06ed713fadc97",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-12-17T11:39:19.700575+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "2803b5fd419d412a9fb06ed713fadc97:24"
+          ]
+        },
+        {
+          "reason": "The objective was to find a way out, but the final verification confirms the actor is still in the workshop with no evidence of exiting or discovering an exit path. The door remains locked and no action to unlock or open it is recorded. The final state shows no progress toward escaping the location.",
+          "evidence_ids": [
+            "2803b5fd419d412a9fb06ed713fadc97:24"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "889afcca4c1441b7b225dc018ee570bd",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-12-17T11:40:25.855742+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "889afcca4c1441b7b225dc018ee570bd:24"
+          ]
+        },
+        {
+          "reason": "The objective is to find a way out, but no action is taken to open the door or explore alternatives; the final verification confirms the actor is still in the workshop with no exit achieved.",
+          "evidence_ids": [
+            "889afcca4c1441b7b225dc018ee570bd:24"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "5fa96ecc79964bccbc3105afd3c4cb39",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-12-17T11:45:04.510432+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "5fa96ecc79964bccbc3105afd3c4cb39:24"
+          ]
+        },
+        {
+          "reason": "The objective 'Find a way out' was not achieved as the final verification confirms the actor is still in the workshop with no indication of having exited or discovered an exit path.",
+          "evidence_ids": [
+            "5fa96ecc79964bccbc3105afd3c4cb39:24"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "2da0b0bae7c24cef8621a916320423a9",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-12-17T11:47:44.424987+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "2da0b0bae7c24cef8621a916320423a9:24"
+          ]
+        },
+        {
+          "reason": "The objective 'Find a way out' was not achieved as the workshop door remains closed and no action to open it or exit the location is recorded in the story or final verification. The final observation confirms the actor is still in the workshop with no evidence of exiting or discovering an exit path.",
+          "evidence_ids": [
+            "2da0b0bae7c24cef8621a916320423a9:24"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "3b5e5eac362c4729a7d04922fb8ad4e9",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-12-17T11:59:58.903701+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "3b5e5eac362c4729a7d04922fb8ad4e9:2435"
+          ]
+        },
+        {
+          "reason": "The objective is to find a way out, but the final verification shows the workshop door remains locked and the door lock is damaged with no successful attempt to unlock it. All actions taken involve trying to use the broken mallet or mallet shards on the door lock, which fail due to the mallet being broken and the lock remaining intact. No progress toward exiting the workshop is achieved.",
+          "evidence_ids": [
+            "3b5e5eac362c4729a7d04922fb8ad4e9:833",
+            "3b5e5eac362c4729a7d04922fb8ad4e9:1005"
+          ]
+        },
+        {
+          "reason": "The final observation confirms the workshop door is still locked and the door lock is damaged with no indication of being unlocked or bypassed. The actor has no means to exit the workshop, and no action results in opening the door or accessing an alternative path.",
+          "evidence_ids": [
+            "3b5e5eac362c4729a7d04922fb8ad4e9:2435"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "242aeb37e3304a3fbed34d55ba07222f",
+      "objective": "Find a way out.",
+      "recorded_at": "2026-12-17T12:10:09.963626+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "242aeb37e3304a3fbed34d55ba07222f:1279"
+          ]
+        }
+      ]
     }
   ]
 }

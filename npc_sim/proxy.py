@@ -7,7 +7,10 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from npc_sim.models import ActionContext, AgencyChoice, Decision, DependencyPlan, DependencyStep, ProxyConfig
+from npc_sim.models import (
+    ActionContext, AgencyChoice, AgencyReflection, Decision, DependencyPlan,
+    DependencyStep, ProxyConfig,
+)
 from npc_sim.assessment import StoryReview
 from npc_sim.dungeon_master import DungeonMasterReview
 from npc_sim.interactions import NpcReply, WorldEditPlan
@@ -369,7 +372,8 @@ class Proxy:
             self, model: str, messages: list[dict[str, str]], correlation_id: str, timeout: float,
             *, letters: list[str], seed: int, temperature: float,
             allow_notes: bool = True,
-            plan_steps_max: int = 5) -> tuple[AgencyChoice, dict[str, Any]]:
+            plan_steps_max: int = 5,
+            require_route_intent: bool = True) -> tuple[AgencyChoice, dict[str, Any]]:
         schema = AgencyChoice.model_json_schema()
         schema["properties"]["choice"] = {"type": "string", "enum": letters}
         if not allow_notes:
@@ -378,6 +382,13 @@ class Proxy:
             schema["properties"].pop("plan_steps", None)
         elif isinstance(schema["properties"].get("plan_steps"), dict):
             schema["properties"]["plan_steps"]["maxItems"] = plan_steps_max
+        if require_route_intent:
+            schema.setdefault("required", [])
+            if "route_intent" not in schema["required"]:
+                schema["required"].append("route_intent")
+        schema.setdefault("required", [])
+        if "dependency_plans" not in schema["required"]:
+            schema["required"].append("dependency_plans")
         text, metadata = await self._completion(
             model, messages, correlation_id, timeout,
             response_schema=schema, schema_name="npcsim_agency_choice",
@@ -385,6 +396,29 @@ class Proxy:
         if not text.strip():
             raise EmptyModelResponse("Model returned an empty agency choice")
         return AgencyChoice.model_validate_json(text), metadata
+
+    async def reflect_agency(
+            self, model: str, messages: list[dict[str, str]], correlation_id: str,
+            timeout: float, *, letters: list[str], seed: int,
+            temperature: float, require_route_intent: bool = True
+    ) -> tuple[AgencyReflection, dict[str, Any]]:
+        schema = AgencyReflection.model_json_schema()
+        schema["properties"]["choice"] = {"type": "string", "enum": letters}
+        if require_route_intent:
+            schema.setdefault("required", [])
+            if "route_intent" not in schema["required"]:
+                schema["required"].append("route_intent")
+        schema.setdefault("required", [])
+        if "dependency_plans" not in schema["required"]:
+            schema["required"].append("dependency_plans")
+        text, metadata = await self._completion(
+            model, messages, correlation_id, timeout,
+            response_schema=schema, schema_name="npcsim_agency_reflection",
+            seed=seed, temperature=temperature, logprobs=True,
+            top_logprobs=min(20, len(letters)))
+        if not text.strip():
+            raise EmptyModelResponse("Model returned an empty agency reflection")
+        return AgencyReflection.model_validate_json(text), metadata
 
     def dependency_context(self, goal: dict[str, Any], observation: dict[str, Any],
                            memory: dict[str, Any]) -> list[dict[str, str]]:

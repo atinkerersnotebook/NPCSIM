@@ -349,6 +349,240 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "c11784f830584695b6ec9dd518dd4d41",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-16T17:28:52.182362+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "c11784f830584695b6ec9dd518dd4d41:3335"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that the moss seal and copper bell are not in the inventory or located at the entry hall, and the sun medallion is present but the moss seal and copper bell are missing from the required checks. The objective requires returning to the entry hall and placing all three relics on its floor, but the final verification shows only the sun medallion is accounted for, with moss seal and copper bell missing.",
+          "evidence_ids": [
+            "c11784f830584695b6ec9dd518dd4d41:3335"
+          ]
+        },
+        {
+          "reason": "The moss seal is in inventory but not confirmed as delivered to the entry hall; the final verification explicitly states 'moss-seal': false, indicating it has not been placed at the entry hall hooks as required by the objective.",
+          "evidence_ids": [
+            "c11784f830584695b6ec9dd518dd4d41:3335"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "f5bd1b3d391746c69daecc95f1f5dfe6",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-16T21:47:03.850352+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "f5bd1b3d391746c69daecc95f1f5dfe6:318"
+          ]
+        },
+        {
+          "reason": "The objective requires returning to the entry hall and placing the sun medallion, moss seal, and copper bell on its floor, but no evidence confirms that any of the three relics were found or placed in the entry hall. The final verification explicitly states that all three relics are missing (sun-medallion: false, moss-seal: false, copper-bell: false), and the actor ends in the old workshop without having completed the task.",
+          "evidence_ids": [
+            "f5bd1b3d391746c69daecc95f1f5dfe6:318"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "4c920c01f0074916b6b60b566ea83c21",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-16T21:57:45.661386+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "4c920c01f0074916b6b60b566ea83c21:492"
+          ]
+        },
+        {
+          "reason": "The objective requires finding the sun medallion, moss seal, and copper bell, and placing all three relics on the entry hall floor. The final verification confirms that none of the relics have been found or placed (sun-medallion: false, moss-seal: false, copper-bell: false), and the attempt ends in the old workshop without completing the task.",
+          "evidence_ids": [
+            "4c920c01f0074916b6b60b566ea83c21:492"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "5e6059808d674dcb977100c588d9e4ab",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-16T22:08:12.585607+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "5e6059808d674dcb977100c588d9e4ab:2413"
+          ]
+        },
+        {
+          "reason": "The objective requires finding the sun medallion, moss seal, and copper bell, then returning to the entry hall to place all three relics on its floor. The final verification confirms that the sun medallion and moss seal are found, but the copper bell is not located or placed, as evidenced by the final_verification.checks.copper-bell: false.",
+          "evidence_ids": [
+            "5e6059808d674dcb977100c588d9e4ab:2413"
+          ]
+        },
+        {
+          "reason": "The final verification explicitly states that the actor has not returned to the entry hall to place the relics on the floor, as the 'returned_home' check is false in the final observation.",
+          "evidence_ids": [
+            "5e6059808d674dcb977100c588d9e4ab:2413"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "659ddec2eaeb43dba161245fd127c874",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-16T22:12:50.368492+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "659ddec2eaeb43dba161245fd127c874:1173"
+          ]
+        },
+        {
+          "reason": "The objective requires finding the sun medallion, moss seal, and copper bell, and placing all three relics on the entry hall floor. The final verification confirms that none of the relics have been found (sun-medallion: false, moss-seal: false, copper-bell: false), and the actor has not returned to the entry hall.",
+          "evidence_ids": [
+            "659ddec2eaeb43dba161245fd127c874:1173"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "9c6bfc71f1a64be682d23292b5880647",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-16T22:21:10.067213+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "9c6bfc71f1a64be682d23292b5880647:703"
+          ]
+        },
+        {
+          "reason": "The final verification confirms that none of the required relics\u2014sun medallion, moss seal, or copper bell\u2014have been found or placed in the entry hall. The story ends in the sun chamber with the sun reliquary sealed and no evidence of retrieving or returning the three specified relics.",
+          "evidence_ids": [
+            "9c6bfc71f1a64be682d23292b5880647:703"
+          ]
+        },
+        {
+          "reason": "The objective requires returning to the entry hall and placing all three relics on its floor, but the final verification shows no such action has occurred, and no relics are recorded as found or delivered.",
+          "evidence_ids": [
+            "9c6bfc71f1a64be682d23292b5880647:703"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "ca9b839b1fdf4f638968b0021f2c4c52",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-16T22:21:48.434343+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "ca9b839b1fdf4f638968b0021f2c4c52:123"
+          ]
+        },
+        {
+          "reason": "The objective requires finding the sun medallion, moss seal, and copper bell, then returning to the entry hall and placing all three relics on its floor. The final verification confirms that none of the relics have been found or placed (sun-medallion: false, moss-seal: false, copper-bell: false), and the actor is still located in the old workshop, not in the entry hall.",
+          "evidence_ids": [
+            "ca9b839b1fdf4f638968b0021f2c4c52:123"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "976f085241ed43d7b23f1caf52d9bffb",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-16T22:24:42.853093+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "976f085241ed43d7b23f1caf52d9bffb:106"
+          ]
+        },
+        {
+          "reason": "The objective requires finding the sun medallion, moss seal, and copper bell, and placing all three relics on the entry hall floor, but no evidence shows that any of the relics were found or brought back to the entry hall. The final verification confirms that all three relics are still missing (sun-medallion: false, moss-seal: false, copper-bell: false), and the actor is still located in the old workshop.",
+          "evidence_ids": [
+            "976f085241ed43d7b23f1caf52d9bffb:106"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "a48da3c5f0474a92b08581858568ee05",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-16T22:27:43.990804+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "a48da3c5f0474a92b08581858568ee05:165"
+          ]
+        },
+        {
+          "reason": "The objective requires finding the sun medallion, moss seal, and copper bell, and returning to the entry hall to place all three relics on its floor. The final verification confirms that none of the relics have been found or placed (sun-medallion: false, moss-seal: false, copper-bell: false), and the actor is still located in the old workshop, not at the entry hall.",
+          "evidence_ids": [
+            "a48da3c5f0474a92b08581858568ee05:165"
+          ]
+        },
+        {
+          "reason": "The attempt ended without completing any of the required actions; the actor did not explore further to locate the relics, and no evidence exists of retrieving or placing any of the three relics at the entry hall.",
+          "evidence_ids": [
+            "a48da3c5f0474a92b08581858568ee05:162",
+            "a48da3c5f0474a92b08581858568ee05:133"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "c6806e42692c4b38b80fe3046f3d3474",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-16T22:53:32.617002+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "c6806e42692c4b38b80fe3046f3d3474:480"
+          ]
+        },
+        {
+          "reason": "The objective requires finding the sun medallion, moss seal, and copper bell, and placing all three relics on the entry hall floor. The final verification confirms that none of the relics have been found or placed (sun-medallion: false, moss-seal: false, copper-bell: false), and the actor is still located in the old workshop, not in the entry hall.",
+          "evidence_ids": [
+            "c6806e42692c4b38b80fe3046f3d3474:480"
+          ]
+        }
+      ]
+    },
+    {
+      "run_id": "2cb72567201849078cff7a6ae9882f31",
+      "objective": "Find the sun medallion, moss seal and copper bell, then return to the entry hall and put all three relics on its floor.",
+      "recorded_at": "2026-12-17T00:32:48.785547+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "2cb72567201849078cff7a6ae9882f31:332"
+          ]
+        },
+        {
+          "reason": "The objective requires finding the sun medallion, moss seal, and copper bell, then returning to the entry hall and placing all three relics on its floor. The final verification confirms that none of the relics have been found (sun-medallion: false, moss-seal: false, copper-bell: false), and the actor is still located in the old workshop, not at the entry hall.",
+          "evidence_ids": [
+            "2cb72567201849078cff7a6ae9882f31:332"
+          ]
+        }
+      ]
     }
   ]
 }

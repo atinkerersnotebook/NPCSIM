@@ -1,0 +1,12 @@
+INFO:     127.0.0.1:62403 - "GET /api/stream?compact=true&run_id=7ed59bf8f3304c5d925cc372a7d0788d&after=572 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49275 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49280 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49275 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49275 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50643 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49291 - "POST /api/control/reset HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49295 - "POST /api/adventure/run-mode HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50643 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49296 - "POST /api/control/step HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50643 - "GET /api/town-supply/playback HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49303 - "GET /api/history/5fa96ecc79964bccbc3105afd3c4cb39 HTTP/1.1" 200 OK

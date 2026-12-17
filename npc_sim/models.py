@@ -2091,11 +2091,98 @@ class Decision(StrictModel):
     plan_steps: list[VillagePlanStep] = Field(default_factory=list, max_length=12)
 
 
+class AgencyRouteIntent(StrictModel):
+    kind: Literal[
+        "explore_frontier", "resolve_observed_prerequisite",
+        "acquire_known_item", "return_to_objective_location",
+    ]
+    target_id: str = Field(min_length=1, max_length=120)
+    evidence: str = Field(min_length=1, max_length=240)
+    reason: str = Field(min_length=1, max_length=240)
+    max_turns: int = Field(default=4, ge=1, le=6)
+
+
 class AgencyChoice(StrictModel):
     choice: str = Field(pattern=r"^[A-Z]$")
     reason: str = Field(min_length=1, max_length=400)
     notes: list[str] | None = Field(default=None, max_length=3)
     plan_steps: list[VillagePlanStep] = Field(default_factory=list, max_length=5)
+    route_intent: AgencyRouteIntent | None = None
+    dependency_plans: list["AgencyDependencyPlan"] = Field(default_factory=list, max_length=6)
+
+
+class AgencyReflection(StrictModel):
+    approved: bool
+    choice: str = Field(pattern=r"^[A-Z]$")
+    reason: str = Field(min_length=1, max_length=400)
+    route_intent: AgencyRouteIntent | None = None
+    dependency_plans: list["AgencyDependencyPlan"] = Field(default_factory=list, max_length=6)
+
+
+class AgencyDependencyPlan(StrictModel):
+    track_id: str = Field(min_length=1, max_length=120)
+    objective: str = Field(min_length=1, max_length=240)
+    steps: list[str] = Field(min_length=1, max_length=6)
+    next_dependency: str = Field(min_length=1, max_length=240)
+    invalidates_when: str = Field(min_length=1, max_length=240)
+    evidence_ids: list[str] = Field(default_factory=list, max_length=12)
+
+
+class FrontierExit(StrictModel):
+    id: str
+    location_id: str | None = None
+    destination_id: str | None = None
+    state: Literal["untried", "traversed", "exhausted", "blocked", "unavailable"]
+    open: bool | None = None
+    locked: bool | None = None
+    blocked_reason: str | None = None
+    traversal_count: int = Field(default=0, ge=0)
+    no_change_count: int = Field(default=0, ge=0)
+    provenance: str = Field(min_length=1)
+
+
+class FrontierSummary(StrictModel):
+    schema_version: Literal["0.1"] = "0.1"
+    current_location_id: str | None = None
+    visited_location_ids: list[str] = Field(default_factory=list)
+    exits: list[FrontierExit] = Field(default_factory=list)
+    exhausted_cycles: list[dict[str, Any]] = Field(default_factory=list)
+    new_frontier_locations: list[str] = Field(default_factory=list)
+
+
+class MissingGoalFrontier(StrictModel):
+    pending_item: str
+    state: Literal["carried", "last_seen", "unreachable", "unobserved"]
+    last_seen_location_id: str | None = None
+    blocked_reason: str | None = None
+    candidate_frontier_location_ids: list[str] = Field(default_factory=list)
+    provenance: str = Field(min_length=1)
+
+
+class EarnedItemSummary(StrictModel):
+    id: str
+    name: str
+    location_id: str | None = None
+    carried: bool = False
+    inventory_units: int = Field(default=1, ge=1)
+    classification: Literal[
+        "pending_objective", "observed_key_or_tool", "blocking_need_item", "unknown"
+    ] = "unknown"
+    remaining_observed_use: str | None = None
+    provenance: str = Field(min_length=1)
+
+
+class CapacitySummary(StrictModel):
+    schema_version: Literal["0.1"] = "0.1"
+    limit: int | None = None
+    used: int = Field(default=0, ge=0)
+    remaining: int | None = None
+    reserved_item_ids: list[str] = Field(default_factory=list)
+    reusable_item_ids: list[str] = Field(default_factory=list)
+    unclassified_item_ids: list[str] = Field(default_factory=list)
+    drop_actions: list[dict[str, Any]] = Field(default_factory=list)
+    fit_after_drop: dict[str, list[str]] = Field(default_factory=dict)
+    remaining_observed_use: dict[str, str] = Field(default_factory=dict)
 
 
 class AgencyConfig(StrictModel):
@@ -2114,6 +2201,8 @@ class AgencyConfig(StrictModel):
     prompt_guardrails: bool = True
     notebook_updates: bool = True
     plan_steps: bool = True
+    route_intents: bool = True
+    action_reflection: bool = True
     record_solver_choice: bool = True
     scenario_recoveries: bool = False
 

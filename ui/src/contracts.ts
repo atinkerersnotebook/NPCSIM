@@ -70,6 +70,8 @@ export const agencyConfigSchema = z.strictObject({
   prompt_guardrails: z.boolean().default(true),
   notebook_updates: z.boolean().default(true),
   plan_steps: z.boolean().default(true),
+  route_intents: z.boolean().default(true),
+  action_reflection: z.boolean().default(true),
   record_solver_choice: z.boolean(),
   scenario_recoveries: z.boolean()
 }).refine(value => value.shortlist_min <= value.shortlist_max, {

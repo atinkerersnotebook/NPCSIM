@@ -1421,6 +1421,10 @@ class Controller:
                     inspection["invalidated_by"] = "world_change"
                     inspection["invalidated_at_revision"] = value.get("observation_revision")
             known[entity["id"]] = {**entity, "last_seen_location": location}
+            if entity.get("locked") is True and entity.get("key_id"):
+                exhausted = set(self.memory.get("exhausted_item_uses") or [])
+                exhausted.discard(entity["key_id"])
+                self.memory["exhausted_item_uses"] = sorted(exhausted)
             if inspection is not None:
                 known[entity["id"]]["inspection"] = inspection
             if entity["id"] not in self.memory["discoveries"]:
@@ -2749,12 +2753,15 @@ class Controller:
         if not self.run or not self.observation or not self.world or not self.events:
             raise ValueError("No active agency episode")
         policy = AgencyConfig.model_validate(self.run.get("agency") or {})
+        self._expire_agency_route_intent()
         strict = self.run.get("decision_policy") == "strict_agency"
+        self._refresh_agency_dependency_tracks(phase="pre_action")
         seed = int(self.run.get("decision_seed", policy.seed))
         failed = set() if strict else self._agency_failed_signatures()
         self.memory.pop("objective_brief", None)
         solver_choice = self._agency_solver_choice() if policy.record_solver_choice else None
         expanded = False
+        full_law_expansion = False
         blocked: dict[str, Any] | None = None
         vetoes = 0
         failures = 0
@@ -2763,6 +2770,8 @@ class Controller:
         choice_details: dict[str, Any] | None = (
             {
                 "situation": agency.situation(self.memory),
+                "dependency_tracks": copy.deepcopy(
+                    self.memory.get("dependency_tracks") or []),
                 "shortlist": [],
                 "probability_distribution": {},
                 "temperature": policy.temperature,
@@ -2780,9 +2789,34 @@ class Controller:
                 policy.shortlist_min, policy.shortlist_max,
                 expanded=expanded or strict,
                 semantic_candidate_tags=policy.semantic_candidate_tags,
-                law_only=strict)
+                law_only=strict or full_law_expansion)
+            frontier = agency.frontier_summary(self.observation, self.memory)
+            if frontier.exhausted_cycles and not strict:
+                key = json.dumps(frontier.exhausted_cycles, sort_keys=True)
+                if self.memory.get("last_frontier_cycle_event") != key:
+                    self.memory["last_frontier_cycle_event"] = key
+                    self.emit("agency_frontier_cycle", {
+                        "cycles": [cycle for cycle in frontier.exhausted_cycles],
+                    })
             options = agency.option_record(candidates, include_other=not expanded and not strict)
             if not candidates:
+                active_intent = self.memory.pop("route_intent", None)
+                if active_intent is not None:
+                    self.emit("agency_route_intent_expired", {
+                        "intent": active_intent,
+                        "reason": (
+                            "No advertised action currently advances the earned intent."
+                        ),
+                    })
+                    continue
+                if not expanded and not strict:
+                    expanded = True
+                    full_law_expansion = True
+                    self.emit("agency_menu_expanded", {
+                        "reason": "Filtered shortlist contained no candidates.",
+                        "full_legal_menu": True,
+                    })
+                    continue
                 break
             situation_block = agency.situation(self.memory, blocked=blocked)
             self.memory["situation"] = situation_block
@@ -2794,6 +2828,7 @@ class Controller:
                 prompt_guardrails=policy.prompt_guardrails,
                 notebook_updates=policy.notebook_updates,
                 plan_steps=policy.plan_steps and policy.plan_steps_max > 0,
+                route_intents=policy.route_intents,
                 strict=strict)
             letters = [option["letter"] for option in options]
             decision_model = self.task_model("decision") or self.run.get("model")
@@ -2822,7 +2857,8 @@ class Controller:
                         decision_model, messages, request_id, max(0.1, self.remaining()),
                         letters=letters, seed=seed, temperature=policy.temperature,
                         allow_notes=policy.notebook_updates,
-                        plan_steps_max=policy.plan_steps_max if policy.plan_steps else 0),
+                        plan_steps_max=policy.plan_steps_max if policy.plan_steps else 0,
+                        require_route_intent=policy.route_intents),
                     purpose="decision" if not failures and not vetoes else "decision_repair",
                     request_id=request_id)
                 sampled_letter, distribution = agency.sampled_choice(
@@ -2843,6 +2879,59 @@ class Controller:
                     item for item in candidates
                     if item.action_id == option["action_id"] and item.arguments == option["arguments"])
                 candidate_decision = agency.as_decision(candidate, choice)
+                original_reflection_choice = choice
+                original_reflection_candidate = candidate
+                original_reflection_decision = candidate_decision
+                original_reflection_option = option
+                reflection_metadata = []
+                for reflection_attempt in range(2):
+                    reflection_reason = self._agency_reflection_reason(
+                        candidate_decision, candidate)
+                    if not policy.action_reflection or not reflection_reason:
+                        break
+                    try:
+                        choice, candidate, candidate_decision, detail = (
+                            await self._reflect_agency_choice(
+                                agency_proxy, decision_model, letters, seed, policy,
+                                options, candidates, option, choice, candidate,
+                                reflection_reason, request_id,
+                                failures + vetoes + reflection_attempt)
+                        )
+                        reflection_metadata.append(detail)
+                        option = next(
+                            item for item in options
+                            if item["action_id"] == candidate.action_id
+                            and item["arguments"] == candidate.arguments)
+                    except (LLMUnavailable, EmptyModelResponse, ValidationError, ValueError) as error:
+                        reflection_metadata.append({
+                            "trigger": reflection_reason,
+                            "skipped": True,
+                            "reason": self.safe_error(error),
+                        })
+                        choice = original_reflection_choice
+                        candidate = original_reflection_candidate
+                        candidate_decision = original_reflection_decision
+                        option = original_reflection_option
+                        self.emit("agency_reflection_skipped", reflection_metadata[-1])
+                        if reflection_attempt == 0:
+                            continue
+                        break
+                remaining_reflection_reason = self._agency_reflection_reason(
+                    candidate_decision, candidate)
+                if (
+                    candidate is not original_reflection_candidate
+                    and remaining_reflection_reason
+                ):
+                    reflection_metadata.append({
+                        "trigger": remaining_reflection_reason,
+                        "skipped": True,
+                        "reason": "The reflected alternative remained suspicious.",
+                    })
+                    self.emit("agency_reflection_skipped", reflection_metadata[-1])
+                    choice = original_reflection_choice
+                    candidate = original_reflection_candidate
+                    candidate_decision = original_reflection_decision
+                    option = original_reflection_option
                 veto_reason = self._agency_veto_reason(candidate_decision, candidate, policy)
                 if veto_reason is not None:
                     failed.add(agency.failure_signature(
@@ -2889,12 +2978,37 @@ class Controller:
                     continue
                 selected = candidate_decision
                 self._update_agency_notebook(choice, policy)
+                self._accept_agency_dependency_plans(choice.dependency_plans)
+                if policy.route_intents and not self._update_agency_route_intent(
+                        choice, None if strict else candidate):
+                    if candidate is not original_reflection_candidate:
+                        reflection_metadata.append({
+                            "trigger": "reflected_route_intent",
+                            "skipped": True,
+                            "reason": (
+                                "The reflected action did not have a valid earned route intent."
+                            ),
+                        })
+                        self.emit(
+                            "agency_reflection_skipped", reflection_metadata[-1])
+                        choice = original_reflection_choice
+                        candidate = original_reflection_candidate
+                        candidate_decision = original_reflection_decision
+                        option = original_reflection_option
+                    if not self._update_agency_route_intent(choice, candidate):
+                        raise ValueError(
+                            "Route intent must cite an earned frontier, item, prerequisite, "
+                            "or objective location."
+                        )
+                    selected = candidate_decision
                 if policy.plan_steps and choice.plan_steps and self._agency_at_subgoal_boundary():
                     self.memory["agency_plan_steps"] = [
                         step.model_dump(mode="json") for step in choice.plan_steps[:policy.plan_steps_max]
                     ]
                 choice_details = {
                     "situation": situation_block,
+                    "dependency_tracks": copy.deepcopy(
+                        self.memory.get("dependency_tracks") or []),
                     "shortlist": options,
                     "probability_distribution": distribution,
                     "temperature": policy.temperature,
@@ -2902,12 +3016,17 @@ class Controller:
                     "sampled_letter": sampled_letter,
                     "reason": choice.reason,
                     "usage": metadata.get("usage"),
+                    "reflection": reflection_metadata,
                     "vetoes": vetoes,
                     "safety_confirmations": len(safety_confirmations),
                     "confirmed_destructive_action": safety_signature in safety_confirmations,
                     "npc_plan_steps": [
                         step.model_dump(mode="json") for step in choice.plan_steps
                     ],
+                    "route_intent": (
+                        choice.route_intent.model_dump(mode="json")
+                        if choice.route_intent is not None else None
+                    ),
                 }
             except (LLMUnavailable, EmptyModelResponse, ValidationError, ValueError) as error:
                 failures += 1
@@ -2930,6 +3049,8 @@ class Controller:
             self._agency_mark_controller_action()
             choice_details = {
                 "situation": agency.situation(self.memory, blocked=blocked),
+                "dependency_tracks": copy.deepcopy(
+                    self.memory.get("dependency_tracks") or []),
                 "shortlist": [],
                 "probability_distribution": {},
                 "temperature": policy.temperature,
@@ -2953,6 +3074,8 @@ class Controller:
         decision_event = {
             **selected.model_dump(mode="json"),
             **(choice_details or {}),
+            "dependency_tracks": copy.deepcopy(
+                self._display_agency_dependency_tracks()),
             "issued_by": issued_by,
             "solver_choice": solver_record,
             "matches_solver_choice": matches,
@@ -3024,6 +3147,165 @@ class Controller:
         incoming = [line.strip() for line in choice.notes if line.strip()][:3]
         self.memory["notebook"] = (kept + regular + incoming)[-policy.notebook_lines:]
         self.memory["notebook_discovery_count"] = discoveries
+
+    def _update_agency_route_intent(
+            self, choice: AgencyChoice,
+            candidate: agency.AgencyCandidate | None = None) -> bool:
+        if choice.route_intent is None:
+            return False
+        intent = choice.route_intent
+        active = self.memory.get("route_intent")
+        effective = active if isinstance(active, dict) else intent.model_dump(mode="json")
+        if (
+            candidate is not None
+            and not agency._candidate_matches_route_intent(
+                candidate.action_id, candidate.arguments,
+                self.observation or {}, self.memory, effective)
+        ):
+            self.emit("agency_route_intent_rejected", {
+                "intent": intent.model_dump(mode="json"),
+                "active_target_id": active.get("target_id")
+                    if isinstance(active, dict) else None,
+                "action_id": candidate.action_id,
+                "arguments": candidate.arguments,
+                "reason": "The selected action did not advance the effective route intent.",
+            })
+            return False
+        if isinstance(active, dict):
+            self.emit("agency_route_intent_reused", {
+                "active_target_id": active.get("target_id"),
+                "proposed_target_id": intent.target_id,
+            })
+            return True
+        known = set(self.memory.get("known_entities") or {})
+        known.update(self.memory.get("visited_locations") or {})
+        visible = {
+            entity.get("id") for entity in (self.observation or {}).get(
+                "visible_entities") or []
+            if entity.get("id")
+        }
+        inventory = {
+            item.get("id") for item in (self.observation or {}).get(
+                "self", {}).get("inventory") or []
+            if item.get("id")
+        }
+        advertised = {
+            target
+            for action in (self.observation or {}).get("actions") or []
+            for target in action.get("targets") or []
+        }
+        if intent.target_id not in known | visible | inventory | advertised:
+            self.emit("agency_route_intent_rejected", {
+                "intent": intent.model_dump(mode="json"),
+                "reason": "Target was not earned in current observations or advertised actions.",
+            })
+            return False
+        location = (self.observation or {}).get("self", {}).get("location_id")
+        if (
+            intent.kind == "acquire_known_item" and intent.target_id in inventory
+            or intent.kind in {
+                "explore_frontier", "return_to_objective_location"
+            } and intent.target_id == location
+        ):
+            self.emit("agency_route_intent_rejected", {
+                "intent": intent.model_dump(mode="json"),
+                "reason": "The proposed intent is already satisfied in current observation.",
+            })
+            return False
+        if intent.kind == "explore_frontier":
+            frontier = agency.frontier_summary(self.observation or {}, self.memory)
+            allowed = {
+                item.id for item in frontier.exits if item.state == "untried"
+            } | set(frontier.new_frontier_locations)
+            for missing in agency.missing_goal_frontiers(
+                    self.observation or {}, self.memory, frontier):
+                allowed.update(missing.candidate_frontier_location_ids)
+            if intent.target_id not in allowed:
+                self.emit("agency_route_intent_rejected", {
+                    "intent": intent.model_dump(mode="json"),
+                    "reason": "Explore intent did not cite the current earned frontier.",
+                })
+                return False
+        record = intent.model_dump(mode="json")
+        record.update(
+            created_cycle=int((self.run or {}).get("cycles") or 0),
+            discovery_count=len(self.memory.get("discoveries") or []),
+            remaining_turns=intent.max_turns,
+        )
+        self.memory["route_intent"] = record
+        self.emit("agency_route_intent", record)
+        return True
+
+    def _expire_agency_route_intent(self) -> None:
+        intent = self.memory.get("route_intent")
+        if not isinstance(intent, dict):
+            return
+        target = intent.get("target_id")
+        kind = intent.get("kind")
+        location = (self.observation or {}).get("self", {}).get("location_id")
+        inventory = {
+            item.get("id") for item in (self.observation or {}).get(
+                "self", {}).get("inventory") or []
+            if item.get("id")
+        }
+        recent = (self.memory.get("recent") or [])[-1:]
+        expired_reason = None
+        if kind == "acquire_known_item" and target in inventory:
+            pending = set((self.memory.get("goal_progress") or {}).get("pending") or [])
+            completed = list((self.memory.get("goal_progress") or {}).get("completed") or [])
+            known = self.memory.get("known_entities") or {}
+            objective_locations = {
+                entity.get("last_seen_location") or entity.get("location")
+                for item_id in completed
+                if isinstance((entity := known.get(item_id)), dict)
+                and (entity.get("last_seen_location") or entity.get("location"))
+                in (self.memory.get("visited_locations") or {})
+            }
+            if target in pending and len(objective_locations) == 1:
+                next_intent = {
+                    "kind": "return_to_objective_location",
+                    "target_id": next(iter(objective_locations)),
+                    "evidence": (
+                        f"{target} is now carried; completed goal items were last observed "
+                        "at this visited destination."
+                    ),
+                    "reason": "Carry the acquired goal item to its observed delivery location.",
+                    "max_turns": int(intent.get("max_turns") or 4),
+                    "created_cycle": int((self.run or {}).get("cycles") or 0),
+                    "discovery_count": len(self.memory.get("discoveries") or []),
+                    "remaining_turns": int(intent.get("max_turns") or 4),
+                }
+                self.memory["route_intent"] = next_intent
+                self.emit("agency_route_intent_advanced", {
+                    "from": intent, "to": next_intent,
+                    "reason": "The target item is now carried and must be delivered.",
+                })
+                return
+            expired_reason = "The target item is now carried."
+        elif kind == "explore_frontier" and target == location:
+            expired_reason = "The intended location has been reached."
+        elif kind == "return_to_objective_location" and target == location:
+            pending = set((self.memory.get("goal_progress") or {}).get("pending") or [])
+            carried_pending = bool(pending & inventory)
+            if not carried_pending:
+                expired_reason = (
+                    "The intended location has been reached and no pending goal item remains carried."
+                )
+        elif len(self.memory.get("discoveries") or []) > int(
+                intent.get("discovery_count") or 0):
+            expired_reason = "A new discovery changed the route frontier."
+        elif recent and recent[-1].get("outcome") in {"REJECTED", "NO_CHANGE"}:
+            expired_reason = "The last action failed or changed nothing."
+        remaining = int(intent.get("remaining_turns") or 0) - 1
+        if expired_reason is None and remaining <= 0:
+            expired_reason = "The bounded intent window elapsed."
+        if expired_reason is not None:
+            self.memory.pop("route_intent", None)
+            self.emit("agency_route_intent_expired", {
+                "intent": intent, "reason": expired_reason,
+            })
+        else:
+            intent["remaining_turns"] = remaining
 
     def _agency_at_subgoal_boundary(self) -> bool:
         pending = list((self.memory.get("goal_progress") or {}).get("pending") or [])
@@ -3113,6 +3395,440 @@ class Controller:
                 signatures.add(agency.failure_signature(
                     str(recent.get("action_id")), recent.get("arguments") or {}))
         return signatures
+
+    def _refresh_agency_dependency_tracks(
+            self,
+            *,
+            phase: str,
+            request: dict[str, Any] | None = None,
+            result: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+        if (
+            not self.run
+            or not self.observation
+            or self.run.get("decision_policy") not in {"agency", "strict_agency"}
+        ):
+            return []
+        tracks = agency.earned_dependency_tracks(
+            self._decision_goal_for_actor(), self.observation, self.memory)
+        if (
+            phase == "post_action"
+            and (request or {}).get("action_id") == "hit"
+            and (result or {}).get("outcome") == "APPLIED"
+        ):
+            target = (request or {}).get("arguments", {}).get("target")
+            target_track_id = f"obstacle:{target}"
+            for track in tracks:
+                if track.get("id") != target_track_id:
+                    continue
+                track["next_dependency"] = (
+                    f"Continue the effective damage/unjamming action on {target}; "
+                    "the previous hit changed the target state."
+                )
+                track["plan"] = [
+                    track["next_dependency"],
+                    f"Recheck {target} after the next hit or state change.",
+                    f"Open or inspect {target} as soon as the jam is removed.",
+                ]
+                track["evidence"] = {
+                    **(track.get("evidence") or {}),
+                    "last_effective_action": "hit",
+                    "last_outcome": result.get("outcome"),
+                    "last_code": result.get("code"),
+                    "continue_effective_action": True,
+                }
+        previous = [
+            track for track in (self.memory.get("dependency_tracks") or [])
+            if isinstance(track, dict)
+        ]
+        self.memory["dependency_tracks"] = tracks
+        active_track_ids = {
+            track.get("id") for track in tracks if isinstance(track.get("id"), str)
+        }
+        authored = self.memory.get("agency_dependency_plans") or {}
+        self.memory["agency_dependency_plans"] = {
+            track_id: plan for track_id, plan in authored.items()
+            if track_id in active_track_ids
+        }
+        previous_by_id = {track.get("id"): track for track in previous}
+        current_by_id = {track.get("id"): track for track in tracks}
+        changes = []
+        for track_id in sorted(
+                set(previous_by_id) | set(current_by_id), key=str):
+            before = previous_by_id.get(track_id)
+            after = current_by_id.get(track_id)
+            if before != after:
+                changes.append({
+                    "track_id": track_id,
+                    "change": (
+                        "created" if before is None
+                        else "completed" if after is None
+                        else "updated"
+                    ),
+                    "previous_next_dependency": (
+                        before.get("next_dependency") if before else None),
+                    "current_next_dependency": (
+                        after.get("next_dependency") if after else None),
+                })
+        if phase == "post_action" and changes:
+            changed_ids = {
+                change["track_id"] for change in changes
+                if change.get("track_id")
+            }
+            self.memory["agency_dependency_plans"] = {
+                track_id: plan
+                for track_id, plan in (
+                    self.memory.get("agency_dependency_plans") or {}).items()
+                if track_id not in changed_ids
+            }
+        if tracks != previous:
+            self.emit("agency_dependency_tracks_updated", {
+                "tracks": tracks,
+                "previous_track_ids": [
+                    track.get("id") for track in previous
+                    if isinstance(track, dict)
+                ],
+                "phase": phase,
+                "changes": changes,
+            })
+        if phase == "post_action":
+            self.emit("agency_post_action_reconciliation", {
+                "action_id": (request or {}).get("action_id"),
+                "arguments": copy.deepcopy((request or {}).get("arguments") or {}),
+                "outcome": (result or {}).get("outcome"),
+                "code": (result or {}).get("code"),
+                "changed_tracks": changes,
+                "tracks": tracks,
+            })
+        return tracks
+
+    def _accept_agency_dependency_plans(
+            self, plans: list[Any]) -> list[dict[str, Any]]:
+        tracks = list(self.memory.get("dependency_tracks") or [])
+        by_id = {
+            track.get("id"): track for track in tracks
+            if isinstance(track, dict) and isinstance(track.get("id"), str)
+        }
+        earned = set(self.memory.get("known_entities") or {})
+        earned.update((self.memory.get("visited_locations") or {}).keys())
+        earned.update(
+            entity.get("id")
+            for entity in (self.observation or {}).get("visible_entities") or []
+            if entity.get("id")
+        )
+        earned.update(
+            item.get("id")
+            for item in (self.observation or {}).get("self", {}).get("inventory") or []
+            if item.get("id")
+        )
+        earned.update(
+            target
+            for action in (self.observation or {}).get("actions") or []
+            for target in action.get("targets") or []
+        )
+        progress = self.memory.get("goal_progress") or {}
+        earned.update(progress.get("pending") or [])
+        accepted: dict[str, dict[str, Any]] = dict(
+            self.memory.get("agency_dependency_plans") or {})
+        for plan in plans:
+            record = plan.model_dump(mode="json")
+            track = by_id.get(record["track_id"])
+            if track is None:
+                self.emit("agency_dependency_plan_rejected", {
+                    "plan": record,
+                    "reason": "The plan cited no active earned dependency track.",
+                })
+                continue
+            unknown = sorted(set(record.get("evidence_ids") or []) - earned)
+            if unknown:
+                self.emit("agency_dependency_plan_rejected", {
+                    "plan": record,
+                    "reason": "The plan cited evidence that was not earned.",
+                    "unknown_evidence_ids": unknown,
+                })
+                continue
+            record["source"] = "npc"
+            record["validated_track_snapshot"] = {
+                "blocker": track.get("blocker"),
+                "evidence": copy.deepcopy(track.get("evidence") or {}),
+            }
+            accepted[record["track_id"]] = record
+        self.memory["agency_dependency_plans"] = accepted
+        if plans:
+            self.emit("agency_dependency_plans_updated", {
+                "plans": list(accepted.values()),
+                "active_track_ids": list(by_id),
+            })
+        return list(accepted.values())
+
+    def _display_agency_dependency_tracks(self) -> list[dict[str, Any]]:
+        authored = self.memory.get("agency_dependency_plans") or {}
+        displayed = []
+        for track in self.memory.get("dependency_tracks") or []:
+            plan = authored.get(track.get("id"))
+            displayed.append({
+                **copy.deepcopy(track),
+                **({
+                    "agent_plan": copy.deepcopy(plan),
+                    "plan": copy.deepcopy(plan.get("steps") or track.get("plan") or []),
+                    "next_dependency": plan.get("next_dependency")
+                        or track.get("next_dependency"),
+                    "plan_source": "npc",
+                } if plan else {
+                    "plan_source": "earned_constraints",
+                }),
+            })
+        return displayed
+
+    def _agency_reflection_reason(
+            self, decision: Decision, candidate: agency.AgencyCandidate) -> str | None:
+        if self._repeats_confirmed_no_change(decision):
+            return (
+                f"{decision.action_id} {decision.arguments.get('target') or ''} has already "
+                "produced no change under the same interaction state."
+            )
+        target_id = decision.arguments.get("target")
+        recent = [
+            entry for entry in (self.memory.get("recent") or [])[-6:]
+            if isinstance(entry, dict)
+            and (entry.get("arguments") or {}).get("target") == target_id
+        ]
+        opposite = {
+            "take": {"drop", "give", "place"},
+            "give": {"take"},
+            "place": {"take"},
+        }.get(decision.action_id, set())
+        if opposite and any(entry.get("action_id") in opposite for entry in recent):
+            return (
+                f"{decision.action_id} {target_id} reverses a recent inventory change "
+                "for the same item without an intervening successful use."
+            )
+        if decision.action_id == "drop":
+            known = self.memory.get("known_entities") or {}
+            unresolved_lock = any(
+                isinstance(entity, dict)
+                and entity.get("key_id") == target_id
+                and entity.get("locked") is True
+                for entity in known.values()
+            )
+            if unresolved_lock:
+                opportunity = agency.direct_need_opportunities(
+                    self.observation or {})
+                if not any(
+                    entry.get("action_id") == "take"
+                    and not entry.get("carried")
+                    for entry in opportunity
+                ):
+                    return (
+                        f"{target_id} still matches an observed locked obstacle and no "
+                        "currently available need item requires freeing capacity."
+                    )
+        direct_need_opportunities = agency.direct_need_opportunities(
+            self.observation or {})
+        direct_need_opportunity = next((
+            entry for entry in direct_need_opportunities
+            if entry.get("target_id") == target_id
+        ), None)
+        if (
+            direct_need_opportunity is not None
+            and decision.action_id in {"drop", "give", "place"}
+        ):
+            return (
+                f"{target_id} can satisfy the active "
+                f"{direct_need_opportunity['need_id']} need through "
+                f"{direct_need_opportunity['action_id']}; discarding it now is inconsistent "
+                "with the earned need state."
+            )
+        selected_need_opportunity = next((
+            entry for entry in direct_need_opportunities
+            if entry.get("action_id") == decision.action_id
+            and entry.get("target_id") == target_id
+        ), None)
+        if direct_need_opportunities and selected_need_opportunity is None:
+            capacity_setup = False
+            if decision.action_id == "drop":
+                self_state = (self.observation or {}).get("self") or {}
+                inventory = {
+                    item.get("id"): item for item in self_state.get("inventory") or []
+                    if item.get("id")
+                }
+                carrying = (self_state.get("body") or {}).get("carrying") or {}
+                limit = carrying.get("limit", self_state.get("capacity"))
+                used = carrying.get("used")
+                if not isinstance(used, int):
+                    used = sum(
+                        int(item.get("inventory_units") or 1)
+                        for item in inventory.values()
+                    )
+                remaining = max(0, int(limit) - used) if isinstance(limit, int) else None
+                freed = int((inventory.get(target_id) or {}).get("inventory_units") or 1)
+                visible = {
+                    entity.get("id"): entity
+                    for entity in (self.observation or {}).get("visible_entities") or []
+                    if entity.get("id")
+                }
+                capacity_setup = any(
+                    entry.get("action_id") == "take"
+                    and not entry.get("carried")
+                    and remaining is not None
+                    and remaining < int(
+                        (visible.get(entry.get("target_id")) or {}).get(
+                            "inventory_units") or 1)
+                    <= remaining + freed
+                    for entry in direct_need_opportunities
+                )
+            if not capacity_setup:
+                opportunity = direct_need_opportunities[0]
+                return (
+                    f"The active {opportunity['need_id']} need has a direct earned action: "
+                    f"{opportunity['action_id']} {opportunity['target_id']}. "
+                    "The proposal does not advance that blocking-need sequence."
+                )
+        if decision.action_id in {"look", "read", "search"}:
+            for entry in agency.inspection_ledger(self.observation or {}, self.memory):
+                if (
+                    entry.get("target_id") == target_id
+                    and entry.get("action") == decision.action_id
+                    and entry.get("state_unchanged")
+                ):
+                    return (
+                        f"{decision.action_id} {target_id} has {entry['attempts']} earned attempt(s) "
+                        "and its state remains unchanged."
+                    )
+        if agency._candidate_exhausted_travel(
+                decision.action_id, decision.arguments, self.memory):
+            return "The proposed route belongs to an earned exhausted travel cycle."
+        if decision.action_id in {"go", "teleport", "sail"}:
+            self_state = (self.observation or {}).get("self") or {}
+            active_needs = [
+                str(need.get("id") or "")
+                for need in self_state.get("needs") or []
+                if (
+                    isinstance(need, dict)
+                    and need.get("enabled")
+                    and (
+                        float(need.get("level") or 0) > 0
+                        or bool(need.get("effects"))
+                    )
+                )
+            ]
+            if active_needs:
+                known = self.memory.get("known_entities") or {}
+                known_need_source = next((
+                    entity_id for entity_id, entity in known.items()
+                    if (
+                        "food" in active_needs
+                        and isinstance(entity, dict)
+                        and entity.get("food") is True
+                    )
+                ), None)
+                if known_need_source:
+                    return (
+                        f"Travel would leave an active {active_needs[0]} need unresolved "
+                        f"while the earned source {known_need_source} remains available."
+                    )
+        if (
+            decision.action_id in {"drop", "give", "place"}
+            and target_id in set((self.memory.get("goal_progress") or {}).get("pending") or [])
+            and (self.observation or {}).get("self", {}).get("location_id")
+                != "entry-hall"
+        ):
+            return "The proposal drops a pending goal item away from its objective destination."
+        return None
+
+    async def _reflect_agency_choice(
+            self,
+            proxy: Proxy,
+            model: str,
+            letters: list[str],
+            seed: int,
+            policy: AgencyConfig,
+            options: list[dict[str, Any]],
+            candidates: list[agency.AgencyCandidate],
+            proposed_option: dict[str, Any],
+            proposed_choice: AgencyChoice,
+            proposed_candidate: agency.AgencyCandidate,
+            trigger_reason: str,
+            request_id: str,
+            attempt: int,
+    ) -> tuple[AgencyChoice, agency.AgencyCandidate, Decision, dict[str, Any]]:
+        messages = agency.reflection_messages(
+            str((self.memory.get("agent_profile") or {}).get(
+                "name") or (self.run or {}).get("actor_id") or "the NPC"),
+            self._decision_goal_for_actor(),
+            self.observation or {}, self.memory, options,
+            {
+                "letter": proposed_option["letter"],
+                "candidate": proposed_option.get("candidate"),
+                "action_id": proposed_candidate.action_id,
+                "arguments": proposed_candidate.arguments,
+                "reason": proposed_choice.reason,
+            },
+            trigger_reason, route_intents=policy.route_intents)
+        reflection_id = f"{request_id}:reflection:{attempt}"
+        self.emit("proxy_request", {
+            "model": model,
+            "messages": public_proxy_messages(messages),
+            "repair": False,
+            "memory_tier": "agency-reflection",
+            "compression": {"effective_mode": "agency_reflection"},
+        })
+        self.run["model_calls"] += 1
+        self.checkpoint()
+        reflection, metadata = await self._call_proxy(
+            proxy.reflect_agency(
+                model, messages, reflection_id, max(0.1, self.remaining()),
+                letters=letters, seed=seed + attempt + 1,
+                temperature=policy.temperature,
+                require_route_intent=policy.route_intents),
+            purpose="decision_reflection", request_id=reflection_id)
+        _, distribution = agency.sampled_choice(
+            reflection, letters, metadata.get("choice_logprobs"),
+            policy.temperature,
+            seed + (self.run or {}).get("cycles", 0) * 10_000 + attempt + 5000)
+        final_letter = reflection.choice
+        effective_approved = final_letter == proposed_option["letter"]
+        if not reflection.approved and effective_approved:
+            raise ValueError("Rejected reflection must choose a different advertised option.")
+        final_option = next(item for item in options if item["letter"] == final_letter)
+        if final_option["action_id"] == "other":
+            raise ValueError("Reflection cannot select an expansion placeholder.")
+        final_candidate = next(
+            item for item in candidates
+            if item.action_id == final_option["action_id"]
+            and item.arguments == final_option["arguments"])
+        remaining_reason = self._agency_reflection_reason(
+            agency.as_decision(final_candidate, proposed_choice), final_candidate)
+        if effective_approved and remaining_reason:
+            raise ValueError(
+                f"Reflection approved a suspicious action: {remaining_reason}")
+        final_choice = (
+            proposed_choice.model_copy(update={
+                "dependency_plans": reflection.dependency_plans
+                or proposed_choice.dependency_plans,
+            })
+            if effective_approved
+            else AgencyChoice(
+                choice=final_letter,
+                reason=reflection.reason,
+                route_intent=reflection.route_intent,
+                dependency_plans=reflection.dependency_plans,
+            )
+        )
+        detail = {
+            "trigger": trigger_reason,
+            "approved": effective_approved,
+            "reported_approved": reflection.approved,
+            "proposed_action_id": proposed_candidate.action_id,
+            "proposed_arguments": proposed_candidate.arguments,
+            "final_action_id": final_candidate.action_id,
+            "final_arguments": final_candidate.arguments,
+            "reason": reflection.reason,
+            "usage": metadata.get("usage"),
+            "probability_distribution": distribution,
+        }
+        self.emit("agency_reflection", detail)
+        return final_choice, final_candidate, agency.as_decision(
+            final_candidate, final_choice), detail
 
     def _agency_veto_reason(
             self, decision: Decision, candidate: agency.AgencyCandidate | None = None,
@@ -4690,6 +5406,17 @@ class Controller:
             return False
         inspection = ((self.memory.get("known_entities") or {}).get(target) or {}).get(
             "inspection") or {}
+        entity = (self.memory.get("known_entities") or {}).get(target) or {}
+        fingerprint = inspection.get("state_fingerprint")
+        if fingerprint:
+            return (
+                inspection.get("count", 0) > 0
+                and fingerprint == agency.inspection_state_fingerprint(entity)
+                and (
+                    not inspection.get("needs_reinspection", False)
+                    or inspection.get("invalidated_by") == "world_change"
+                )
+            )
         return inspection.get("count", 0) > 0 and not inspection.get(
             "needs_reinspection", False)
 
@@ -6345,6 +7072,14 @@ class Controller:
                                for term in satisfied_terms)
                 ]
         self.remember(self.observation)
+        if (
+            request["action_id"] == "unlock"
+            and result["outcome"] == "APPLIED"
+            and isinstance(request.get("arguments", {}).get("item"), str)
+        ):
+            exhausted = set(self.memory.get("exhausted_item_uses") or [])
+            exhausted.add(request["arguments"]["item"])
+            self.memory["exhausted_item_uses"] = sorted(exhausted)
         if request["action_id"] in {"look", "read", "search"}:
             target = request.get("arguments", {}).get("target")
             target_id = target if isinstance(target, str) else None
@@ -6363,6 +7098,8 @@ class Controller:
                 inspection["last_code"] = result["code"]
                 inspection["last_revision"] = observed_after.get("observation_revision")
                 inspection["last_location"] = location_after
+                inspection["state_fingerprint"] = agency.inspection_state_fingerprint(
+                    remembered)
                 inspection["needs_reinspection"] = False
         elif result["outcome"] == "APPLIED":
             target = request.get("arguments", {}).get("target")
@@ -6517,6 +7254,9 @@ class Controller:
                 typed.pop(0)
 
         self._dependency_result(request, result, before_fingerprint)
+        if self.run.get("decision_policy") in {"agency", "strict_agency"}:
+            self._refresh_agency_dependency_tracks(
+                phase="post_action", request=request, result=result)
         external = self.config.external_agents.get(self.run["actor_id"])
         lease_id = self.run.get("active_agent_lease_id")
         if external is not None and lease_id:

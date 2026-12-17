@@ -600,6 +600,50 @@ export function startWorldMonitor(app: HTMLDivElement): void {
       reasoning.append(element("small", "", "Why this action"), element("p", "", text("reasoning")));
       bubble.append(reasoning);
     }
+    if (text("dependency-plans")) {
+      let plans: {
+        objective?: string;
+        blocker?: string;
+        plan?: string[];
+        next_dependency?: string;
+        persist_until?: string;
+        plan_source?: string;
+      }[] = [];
+      try { plans = JSON.parse(text("dependency-plans")); } catch { plans = []; }
+      if (plans.length) {
+        const section = element("div", "gantt-tooltip-result gantt-dependency-plans", "");
+        section.append(element("small", "", "Active dependency plans"));
+        for (const plan of plans) {
+          const card = element("div", "gantt-dependency-plan", "");
+          card.append(element("strong", "", plan.objective ?? "Objective"));
+          card.append(element(
+            "small", "",
+            plan.plan_source === "npc"
+              ? "Plan authored by NPC"
+              : "Earned constraints / plan pending"));
+          if (plan.blocker) {
+            card.append(element("p", "", `Blocker: ${plan.blocker}`));
+          }
+          if (plan.plan?.length) {
+            const list = document.createElement("ol");
+            for (const step of plan.plan) {
+              const row = document.createElement("li");
+              row.textContent = step;
+              list.append(row);
+            }
+            card.append(list);
+          }
+          if (plan.next_dependency) {
+            card.append(element("p", "", `Next: ${plan.next_dependency}`));
+          }
+          if (plan.persist_until) {
+            card.append(element("small", "", `Persist until: ${plan.persist_until}`));
+          }
+          section.append(card);
+        }
+        bubble.append(section);
+      }
+    }
     if (title) {
       const request = element("div", "gantt-tooltip-result", "");
       request.classList.add("gantt-recorded-request");

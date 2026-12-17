@@ -115,6 +115,8 @@ app.innerHTML = `
           <label><input id="agency-prompt-guardrails" type="checkbox" checked /> Include preserve-keys/tools prompt guardrails</label>
           <label><input id="agency-notebook-updates" type="checkbox" checked /> Allow earned notebook updates</label>
           <label><input id="agency-plan-steps" type="checkbox" checked /> Allow NPC plan-step follow-through</label>
+          <label><input id="agency-route-intents" type="checkbox" checked /> Require bounded earned route intents</label>
+          <label><input id="agency-action-reflection" type="checkbox" checked /> Reconsider suspicious repeated actions up to twice</label>
           <label><input id="agency-record-solver" type="checkbox" checked /> Record solver choice for measurement</label>
           <label><input id="agency-scenario-recoveries" type="checkbox" /> Allow scenario-specific recoveries</label>
         </div>
@@ -470,6 +472,7 @@ let agencyConfig: AgencyConfig = {
   semantic_candidate_tags: true, destructive_action_confirmation: true,
   protect_required_items: true, max_safety_confirmations: 1,
   prompt_guardrails: true, notebook_updates: true, plan_steps: true,
+  route_intents: true, action_reflection: true,
   record_solver_choice: true, scenario_recoveries: false
 };
 let dungeonMasterConfig: DungeonMasterConfig | null = null;
@@ -794,6 +797,8 @@ function setAgencyControls(): void {
   element<HTMLInputElement>("agency-prompt-guardrails").checked = agencyConfig.prompt_guardrails;
   element<HTMLInputElement>("agency-notebook-updates").checked = agencyConfig.notebook_updates;
   element<HTMLInputElement>("agency-plan-steps").checked = agencyConfig.plan_steps;
+  element<HTMLInputElement>("agency-route-intents").checked = agencyConfig.route_intents;
+  element<HTMLInputElement>("agency-action-reflection").checked = agencyConfig.action_reflection;
   element<HTMLInputElement>("agency-record-solver").checked = agencyConfig.record_solver_choice;
   element<HTMLInputElement>("agency-scenario-recoveries").checked = agencyConfig.scenario_recoveries;
 }
@@ -815,6 +820,8 @@ function readAgencyControls(): AgencyConfig {
     prompt_guardrails: element<HTMLInputElement>("agency-prompt-guardrails").checked,
     notebook_updates: element<HTMLInputElement>("agency-notebook-updates").checked,
     plan_steps: element<HTMLInputElement>("agency-plan-steps").checked,
+    route_intents: element<HTMLInputElement>("agency-route-intents").checked,
+    action_reflection: element<HTMLInputElement>("agency-action-reflection").checked,
     record_solver_choice: element<HTMLInputElement>("agency-record-solver").checked,
     scenario_recoveries: element<HTMLInputElement>("agency-scenario-recoveries").checked
   });
@@ -1731,6 +1738,41 @@ function outcomeVerificationMarkup(source: readonly RunEvent[]): {
   };
 }
 
+function dependencyTracksMarkup(
+  payload: Record<string, unknown>,
+  events: readonly RunEvent[],
+  sequence: number,
+): string {
+  let tracks: unknown = payload.dependency_tracks;
+  if (!Array.isArray(tracks) || !tracks.length) {
+    const update = [...events].reverse().find(event =>
+      event.sequence < sequence
+      && event.kind === "agency_dependency_tracks_updated");
+    const updatePayload = update ? record(update.payload) : {};
+    tracks = updatePayload.tracks;
+  }
+  if (!Array.isArray(tracks) || !tracks.length) return "";
+  return `<section class="dependency-plans">
+    <span class="eyebrow">ACTIVE DEPENDENCY PLANS</span>
+    <div class="dependency-plan-list">${tracks.map(value => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) return "";
+      const track = record(value);
+      const plan = Array.isArray(track.plan)
+        ? track.plan.filter(item => typeof item === "string").map(item =>
+          `<li>${escape(String(item))}</li>`).join("")
+        : "";
+      return `<article class="dependency-plan">
+        <strong>${escape(String(track.objective ?? track.id ?? "Objective"))}</strong>
+        <small>${track.plan_source === "npc" ? "Plan authored by NPC" : "Earned constraints / plan pending"}</small>
+        <p><b>Current blocker:</b> ${escape(String(track.blocker ?? "None recorded"))}</p>
+        ${plan ? `<ol>${plan}</ol>` : ""}
+        <p><b>Next dependency:</b> ${escape(String(track.next_dependency ?? "Re-evaluate from current evidence."))}</p>
+        <small>Persist until: ${escape(String(track.persist_until ?? "world evidence changes"))}</small>
+      </article>`;
+    }).join("")}</div>
+  </section>`;
+}
+
 function renderTimeline(updateStory = true): void {
   renderTriage();
   if (updateStory) {
@@ -1767,7 +1809,7 @@ function renderTimeline(updateStory = true): void {
       completionAnalysisSchema.shape.story.optional().parse(payload.story) ?? [] : [];
     return `<details class="event ${summary.tone}" data-event-id="${escape(event.id)}" ${expanded.has(event.id) ? "open" : ""}>
       <summary><span class="event-marker"></span><div class="event-body"><div class="event-meta">CYCLE ${event.cycle.toString().padStart(2, "0")} <span>${escape(villageTimeline(event, state?.run?.agent_profiles) ?? event.actor_name ?? event.actor_id)}</span>      ${event.free_action ? "<span>FREE MILESTONE</span>" : ""}<span>${new Date(event.timestamp).toLocaleTimeString()}</span><span>#${event.sequence}</span></div><strong>${escape(summary.title)}</strong><p>${escape(summary.text)}</p></div><span class="expand-icon">＋</span></summary>
-      <div class="event-detail">${event.kind === "world_state_context" ? worldStateDetailMarkup(payload) : ""}${event.kind === "decision" ? `<div class="expected"><span class="eyebrow">EXPECTED OUTCOME</span><p>${escape(payload.expected_outcome)}</p></div>` : ""}${evidence.length ? `<h4>Evidence explained</h4>${evidenceMarkup(evidence, timelineEvents, story)}` : ""}<details data-technical-id="${escape(event.id)}"><summary>Original technical JSON</summary><pre></pre></details></div>
+      <div class="event-detail">${event.kind === "world_state_context" ? worldStateDetailMarkup(payload) : ""}${event.kind === "decision" ? `<div class="expected"><span class="eyebrow">EXPECTED OUTCOME</span><p>${escape(payload.expected_outcome)}</p></div>${dependencyTracksMarkup(payload, timelineEvents, event.sequence)}` : ""}${evidence.length ? `<h4>Evidence explained</h4>${evidenceMarkup(evidence, timelineEvents, story)}` : ""}<details data-technical-id="${escape(event.id)}"><summary>Original technical JSON</summary><pre></pre></details></div>
     </details>`;
   }).join("");
 }
