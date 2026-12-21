@@ -52,6 +52,31 @@
           ]
         }
       ]
+    },
+    {
+      "run_id": "44ec3c279bd14bbca8afea56f08e3495",
+      "objective": "Use the shift slip and pawn claim to find Nell Voss, free her from the boathouse, and bring both agents to the streetcar platform.",
+      "recorded_at": "2026-12-17T23:25:14.598083+00:00",
+      "findings": [
+        {
+          "reason": "Final world verification did not confirm the objective.",
+          "evidence_ids": [
+            "44ec3c279bd14bbca8afea56f08e3495:1262"
+          ]
+        },
+        {
+          "reason": "The objective requires freeing Nell Voss from the boathouse and bringing both agents to the streetcar platform, but the final verification confirms that Nell is still held behind a stubborn inner lock and the boathouse street door remains closed with no evidence of being opened or the lockpicks being used to pick it.",
+          "evidence_ids": [
+            "44ec3c279bd14bbca8afea56f08e3495:1262"
+          ]
+        },
+        {
+          "reason": "The shift slip and pawn claim were read and used to trace the route to Black Gull Yard and identify C. Bell, but there is no evidence that Nell was freed or that the agents moved to the streetcar platform. The final verification shows Nell is still in the tidal boathouse and the required action to free her has not been completed.",
+          "evidence_ids": [
+            "44ec3c279bd14bbca8afea56f08e3495:1262"
+          ]
+        }
+      ]
     }
   ]
 }
