@@ -39,6 +39,109 @@ privileged data. World view remains read-only.
   scrolling. Verify each tab fits a manageable viewport-level layout without
   hiding lengthy logs, stories, or village data behind an unbounded page.
 
+## Hollow Hill epistemic integrity and decision provenance (future / open)
+
+Use the proposed objective spec in `Hollow-Hill-Spec.md` as the authoritative
+requirements source for this backlog slice. Keep the existing map, puzzle
+mechanics, costs, capacity, and physical completion rule. Improve correctness
+by separating world truth, actor-learned knowledge, and action-selection
+ownership.
+
+- [ ] (P0) HH-01 episode-memory reset and restore correctness: initialize
+  location, inventory, visited-room state, and route history from the episode
+  start snapshot; scope mutable facts by run/scenario/episode/branch/actor;
+  restore resume state exactly once; prevent cross-scenario leakage.
+- [ ] (P0) HH-02 objective learning from evidence: mark the ledger as an
+  instruction source; keep objective unknown until earned by `look_at` on the
+  source; track each objective relic as outstanding, carried, or deposited from
+  observed results; keep world completion independent from learned-objective
+  narration.
+- [ ] (P0) HH-03 repeat and travel guardrails based on applied outcomes: never
+  treat replaced/rejected proposals as executed travel; allow legal transit
+  through known junctions; only flag repeats from equivalent interaction state;
+  clear flags when evidence changes.
+- [ ] (P0) HH-04 atomic puzzle state transitions: apply challenge effects in a
+  single revision (item transfer, mechanism state, linked-open state, challenge
+  record); failed checks leave state unchanged; replay/idempotency does not
+  consume items twice.
+- [ ] (P1) HH-05 room-work history: maintain per-room observed exits, completed
+  interactions, blockers, and unexplored options; derive visited flags from one
+  canonical trip history.
+- [ ] (P1) HH-06 observation/menu consistency: render room text, inspect text,
+  and legal menu from the same authoritative revision and visibility scope;
+  normalize `args.target` and `args.door`; suppress malformed labels and log
+  diagnostics without guessing targets.
+- [ ] (P1) HH-07 decision provenance chain: store original proposal,
+  deterministic review/rewrite steps, final selector, and world result in one
+  reconstructible chain per decision turn.
+- [ ] (P2) HH-08 rejection feedback quality: return explicit reason codes (for
+  example `NOT_ADJACENT`), current location, and visible legal exits for
+  rejected moves; never mutate world state on rejection.
+- [ ] Controlled comparison and release evidence: run paired assisted vs
+  independent seeds with fixed settings; report completion and ledger-read
+  completion rates, median decisions/moves, rejected proposals, changed actions,
+  failed reviews, model calls, and tokens without treating missing token metrics
+  as zero.
+
+### Acceptance checks
+
+- [ ] T01 validates scenario-switch and resume memory isolation and single
+  replay restore.
+- [ ] T02 validates ledger-read objective learning, skip behavior, and
+  deposit-state transitions.
+- [ ] T03 validates legal transit and repeat-loop detection thresholds with
+  evidence-based clearing.
+- [ ] T04 validates puzzle prerequisite enforcement, single-consume success,
+  and no-op retries.
+- [ ] T05 validates post-puzzle observation/menu consistency and rejected-move
+  wording for turns equivalent to 29, 30, and 57.
+- [ ] T06 validates decision-chain reconciliation of proposal, review,
+  selector, and world execution accounting.
+
+See `HOLLOW-HILL-DEVELOPMENT-PLAN.md` for sequencing, ownership, and rollout.
+
+## NPC attributes and skill-gated decisions (future / open)
+
+Add explicit RPG-style actor capabilities and make them first-class inputs to
+supervisor and world decisions, while preserving deterministic world legality
+checks and earned-knowledge constraints.
+
+- [ ] Define a versioned actor capability schema with baseline attributes
+  (for example perception, strength, dexterity, agility, intelligence,
+  resilience, charisma) and explicit skills (for example lockpicking,
+  climbing, lore, stealth, survival, medicine). Include defaults, bounds,
+  and migration rules for legacy scenarios.
+- [ ] Extend scenario and actor data so capabilities can be authored per NPC,
+  with clear separation between permanent attributes, trained skills, temporary
+  modifiers, and equipment-based bonuses.
+- [ ] Update supervisor decision context to include only actor-visible,
+  authoritative capability facts when evaluating candidate plans and action
+  translations. Capabilities may influence ranking and explanations but must
+  never fabricate legal actions.
+- [ ] Add optional capability requirements to world actions/challenges (for
+  example minimum skill level, attribute checks, or advantage conditions),
+  with deterministic pass/fail behavior for test mode and configurable
+  stochastic policy for simulation mode.
+- [ ] Surface capability-aware feedback on rejection and challenge outcomes,
+  including reason codes that distinguish missing prerequisite items from
+  insufficient skill/attribute.
+- [ ] Ensure reflection and assisted policies can reference capability facts in
+  rationale text without leaking hidden world state or bypassing earned
+  observations.
+- [ ] Add focused tests covering schema migration, legal menu filtering,
+  supervisor translation/ranking with capabilities, challenge resolution, and
+  replay determinism across seeds.
+- [ ] Add benchmark reporting dimensions for capability influence: completion
+  rate by archetype, failed checks by reason, retries, and token/call impact.
+
+### Acceptance checks
+
+- [ ] A capability-enabled scenario can require a skill-gated action while
+  preserving deterministic world validation and replay consistency.
+- [ ] Two NPC archetypes with different attributes produce different legal best
+  choices in the same observed state, without changing objective truth.
+- [ ] Legacy scenarios without capability data continue to run unchanged.
+
 ## Incremental adventure story building (future / open)
 
 The live Story feed and the readable adventure narrative currently rebuild from

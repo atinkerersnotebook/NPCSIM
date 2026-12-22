@@ -1,0 +1,44 @@
+{"reset_episode_id": "episode-0001", "reset_scenario_id": "hollow-hill", "reset_clock": 480}
+{
+  "error": "HTTP 503 for http://127.0.0.1:8130/v1/run: {\"error\": \"http://127.0.0.1:8120/v1/decide: [WinError 10054] An existing connection was forcibly closed by the remote host\"}",
+  "agent_model_calls_tail": [],
+  "state_turn": null,
+  "state_history_tail": [],
+  "evaluate": {}
+}
+Traceback (most recent call last):
+  File "c:\Repos\NPCSIM\tmp_hollow_hill_hosted_once.py", line 29, in post
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\urllib\request.py", line 187, in urlopen
+    return opener.open(url, data, timeout)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\urllib\request.py", line 493, in open
+    response = meth(req, response)
+  File "C:\Program Files\Python314\Lib\urllib\request.py", line 602, in http_response
+    response = self.parent.error(
+        'http', request, response, code, msg, hdrs)
+  File "C:\Program Files\Python314\Lib\urllib\request.py", line 531, in error
+    return self._call_chain(*args)
+           ~~~~~~~~~~~~~~~~^^^^^^^
+  File "C:\Program Files\Python314\Lib\urllib\request.py", line 464, in _call_chain
+    result = func(*args)
+  File "C:\Program Files\Python314\Lib\urllib\request.py", line 611, in http_error_default
+    raise HTTPError(req.full_url, code, msg, hdrs, fp)
+urllib.error.HTTPError: HTTP Error 503: Service Unavailable
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "c:\Repos\NPCSIM\tmp_hollow_hill_hosted_once.py", line 152, in <module>
+    main()
+    ~~~~^^
+  File "c:\Repos\NPCSIM\tmp_hollow_hill_hosted_once.py", line 88, in main
+    run = post(
+        "http://127.0.0.1:8130/v1/run",
+        {"actor_id": "Ada", "max_actions": args.max_actions},
+        timeout=run_timeout,
+    )
+  File "c:\Repos\NPCSIM\tmp_hollow_hill_hosted_once.py", line 33, in post
+    raise RuntimeError(f"HTTP {error.code} for {url}: {detail}") from error
+RuntimeError: HTTP 503 for http://127.0.0.1:8130/v1/run: {"error": "http://127.0.0.1:8120/v1/decide: [WinError 10054] An existing connection was forcibly closed by the remote host"}

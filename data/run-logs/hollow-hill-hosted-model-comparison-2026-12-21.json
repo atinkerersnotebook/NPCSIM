@@ -1,0 +1,48 @@
+{
+  "timestamp": "2026-12-21",
+  "endpoint": "http://192.168.1.15:9901/v1",
+  "scenario": "hollow-hill",
+  "notes": [
+    "Both models completed a bounded hosted run with max-actions=5 after parser hardening.",
+    "A prior full-length attempt on gpt-6.2-sol failed at /v1/plan with WinError 10054 from the proxy and reported one-room evaluate state in that failed trace.",
+    "Full 220-action hosted runs are long at current latency and should be executed as a dedicated long-run job."
+  ],
+  "runs": [
+    {
+      "model": "gpt-6.2-sol",
+      "max_actions": 5,
+      "status": "succeeded",
+      "run_turn": 5,
+      "history_count": 5,
+      "eval_complete": false,
+      "pending": [
+        "Recover and return: sun_medallion, moss_seal, copper_bell"
+      ],
+      "state_turn": 5,
+      "elapsed_seconds": 99.998,
+      "actions_per_minute": 3.0
+    },
+    {
+      "model": "gpt-6.1-terra",
+      "max_actions": 5,
+      "status": "succeeded",
+      "run_turn": 5,
+      "history_count": 5,
+      "eval_complete": false,
+      "pending": [
+        "Recover and return: sun_medallion, moss_seal, copper_bell"
+      ],
+      "state_turn": 5,
+      "elapsed_seconds": 227.854,
+      "actions_per_minute": 1.32
+    }
+  ],
+  "full_run_attempts": [
+    {
+      "model": "gpt-6.2-sol",
+      "max_actions": 220,
+      "status": "failed",
+      "error": "HTTP 503 from supervisor wrapping agent /v1/plan connection reset: WinError 10054"
+    }
+  ]
+}

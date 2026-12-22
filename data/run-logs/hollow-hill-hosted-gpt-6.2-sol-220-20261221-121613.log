@@ -1,0 +1,182 @@
+{"reset_episode_id": "episode-0001", "reset_scenario_id": "hollow-hill", "reset_clock": 480}
+{
+  "error": "timed out",
+  "agent_model_calls_tail": [
+    {
+      "operation": "assessment",
+      "turn_id": "turn-67",
+      "attempt": 1,
+      "elapsed_ms": 6752.64,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "total_tokens": 0,
+      "finish_reason": "stop",
+      "raw_response": "{\n  \"facts\": [\"Ada took the brass_key and glass_lens, opened the ancient_bookcase, and discovered and opened the bookcase_stair.\"],\n  \"uncertainties\": [\"The sun_chamber is unvisited; its contents and the overall objective remain unknown.\"],\n  \"blockers\": [\"No known blocker to entering the sun_chamber. The cellar_door was last known to be locked and closed.\"],\n  \"new_information\": [\"The bookcase_stair is open, making the untried route to the sun_chamber the next useful lead.\"]\n}"
+    },
+    {
+      "operation": "tactics",
+      "turn_id": "turn-67",
+      "attempt": 1,
+      "elapsed_ms": 5056.21,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "total_tokens": 0,
+      "finish_reason": "stop",
+      "raw_response": "{\n  \"objectives\": [\n    {\n      \"objective\": \"Explore the sun_chamber for clues about what needs to be accomplished.\",\n      \"intention\": \"go to the sun_chamber\",\n      \"priority\": \"high\",\n      \"destination\": \"sun_chamber\",\n      \"visited\": false\n    }\n  ]\n}"
+    },
+    {
+      "operation": "decide",
+      "turn_id": "turn-67",
+      "attempt": 1,
+      "elapsed_ms": 1383.72,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "total_tokens": 0,
+      "finish_reason": "stop",
+      "raw_response": "I want to go to the sun chamber."
+    },
+    {
+      "operation": "critique",
+      "turn_id": "turn-67",
+      "attempt": 1,
+      "elapsed_ms": 3808.04,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "total_tokens": 0,
+      "finish_reason": "stop",
+      "raw_response": "{\"approve\":true,\"reason\":\"The bookcase stair is open, and entering the unvisited sun_chamber advances the plan.\",\"replacement_intention\":null}"
+    },
+    {
+      "operation": "rationale",
+      "turn_id": "turn-67",
+      "attempt": 1,
+      "elapsed_ms": 1306.7,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "total_tokens": 0,
+      "finish_reason": "stop",
+      "raw_response": "I want to find out what needs doing, and the newly opened bookcase stair is my best untried lead."
+    },
+    {
+      "operation": "reflect",
+      "turn_id": "turn-67",
+      "attempt": 1,
+      "elapsed_ms": 1349.51,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "total_tokens": 0,
+      "finish_reason": "stop",
+      "raw_response": "I want to take the open bookcase stair to the sun chamber."
+    },
+    {
+      "operation": "rationale",
+      "turn_id": "turn-67",
+      "attempt": 1,
+      "elapsed_ms": 1531.36,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "total_tokens": 0,
+      "finish_reason": "stop",
+      "raw_response": "The unlocked, open stair still offers a way to search for the relic, while the repeated route has yielded no progress."
+    },
+    {
+      "operation": "assessment",
+      "turn_id": "turn-68",
+      "attempt": 1,
+      "elapsed_ms": 6158.27,
+      "prompt_tokens": 0,
+      "completion_tokens": 0,
+      "total_tokens": 0,
+      "finish_reason": "stop",
+      "raw_response": "{\n  \"facts\": [\"Ada took the brass_key and glass_lens, opened the ancient_bookcase and bookcase_stair, and has not visited the sun_chamber.\"],\n  \"uncertainties\": [\"What is in the sun_chamber and what the objective requires.\"],\n  \"blockers\": [\"No known blocker to entering the sun_chamber. The cellar_door was last known to be locked and closed.\"],\n  \"new_information\": []\n}"
+    }
+  ],
+  "state_turn": 67,
+  "state_history_tail": [
+    {
+      "turn": 62,
+      "type": "ADJUDICATION_REJECTED",
+      "action": null,
+      "result_code": null
+    },
+    {
+      "turn": 63,
+      "type": "ADJUDICATION_REJECTED",
+      "action": null,
+      "result_code": null
+    },
+    {
+      "turn": 64,
+      "type": "ADJUDICATION_REJECTED",
+      "action": null,
+      "result_code": null
+    },
+    {
+      "turn": 65,
+      "type": "ADJUDICATION_REJECTED",
+      "action": null,
+      "result_code": null
+    },
+    {
+      "turn": 66,
+      "type": "ADJUDICATION_REJECTED",
+      "action": null,
+      "result_code": null
+    },
+    {
+      "turn": 67,
+      "type": "ADJUDICATION_REJECTED",
+      "action": null,
+      "result_code": null
+    }
+  ],
+  "evaluate": {
+    "complete": false,
+    "pending": [
+      "Recover and return: sun_medallion, moss_seal, copper_bell"
+    ],
+    "clock": 545,
+    "scenario_id": "hollow-hill"
+  }
+}
+Traceback (most recent call last):
+  File "c:\Repos\NPCSIM\tmp_hollow_hill_hosted_once.py", line 151, in <module>
+    main()
+    ~~~~^^
+  File "c:\Repos\NPCSIM\tmp_hollow_hill_hosted_once.py", line 87, in main
+    run = post(
+        "http://127.0.0.1:8130/v1/run",
+        {"actor_id": "Ada", "max_actions": args.max_actions},
+        timeout=1800,
+    )
+  File "c:\Repos\NPCSIM\tmp_hollow_hill_hosted_once.py", line 29, in post
+    with urllib.request.urlopen(req, timeout=timeout) as response:
+         ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\urllib\request.py", line 187, in urlopen
+    return opener.open(url, data, timeout)
+           ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\urllib\request.py", line 487, in open
+    response = self._open(req, data)
+  File "C:\Program Files\Python314\Lib\urllib\request.py", line 504, in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+                              '_open', req)
+  File "C:\Program Files\Python314\Lib\urllib\request.py", line 464, in _call_chain
+    result = func(*args)
+  File "C:\Program Files\Python314\Lib\urllib\request.py", line 1350, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+           ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\urllib\request.py", line 1325, in do_open
+    r = h.getresponse()
+  File "C:\Program Files\Python314\Lib\http\client.py", line 1459, in getresponse
+    response.begin()
+    ~~~~~~~~~~~~~~^^
+  File "C:\Program Files\Python314\Lib\http\client.py", line 336, in begin
+    version, status, reason = self._read_status()
+                              ~~~~~~~~~~~~~~~~~^^
+  File "C:\Program Files\Python314\Lib\http\client.py", line 297, in _read_status
+    line = str(self.fp.readline(_MAXLINE + 1), "iso-8859-1")
+               ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^
+  File "C:\Program Files\Python314\Lib\socket.py", line 729, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+TimeoutError: timed out
